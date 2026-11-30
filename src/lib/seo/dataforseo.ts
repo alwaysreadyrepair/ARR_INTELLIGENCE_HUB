@@ -8,7 +8,7 @@
  * Every live call is billed when DataForSEO accepts it, so billed calls are never retried: a 5xx doesn't prove the
  * charge was skipped. Only the free model-catalog GET retries. */
 
-import type { CompetitorProfile, KeywordMetric, LocalPackResult, RankObservation } from '../../domain/seo.ts';
+import type { CompetitorProfile, KeywordIntent, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SerpResult } from '../../domain/seo.ts';
 import { citationsFrom, markdownToText, ownedDomain, type ParsedAiAnswer } from './match.ts';
 
 export const API_BASE = 'https://api.dataforseo.com';
@@ -107,6 +107,9 @@ export const PATH = {
   searchVolume: '/v3/keywords_data/google_ads/search_volume/live',
   domainRank: '/v3/dataforseo_labs/google/domain_rank_overview/live',
   backlinks: '/v3/backlinks/summary/live',
+  searchIntent: '/v3/dataforseo_labs/google/search_intent/live',
+  keywordDifficulty: '/v3/dataforseo_labs/google/bulk_keyword_difficulty/live',
+  aiMode: '/v3/serp/google/ai_mode/live/advanced',
   llmModels: (slug: string) => `/v3/ai_optimization/${slug}/llm_responses/models`,
   llm: (slug: string) => `/v3/ai_optimization/${slug}/llm_responses/live`
 } as const;
@@ -114,11 +117,14 @@ export const PATH = {
 /** DataForSEO decodes %-escapes in keywords, so a literal % or + has to be escaped. */
 const keywordField = (k: string) => k.replace(/%/g, '%25').replace(/\+/g, '%2B');
 
-export const organicTask = (keyword: string, locationName: string, depth: number, aiOverview = false) => ({
-  keyword: keywordField(keyword), location_name: locationName, language_code: 'en', device: 'desktop', depth,
+export const organicTask = (keyword: string, locationName: string, depth: number, aiOverview = false, device: SeoDevice = 'desktop') => ({
+  keyword: keywordField(keyword), location_name: locationName, language_code: 'en', device, depth,
   // Loads the AI Overview Google renders after the page. DataForSEO refunds the extra when none loads.
   ...(aiOverview ? { load_async_ai_overview: true } : {})
 });
+
+/** Google AI Mode answers the query as a conversation; DataForSEO returns it as a SERP. */
+export const aiModeTask = (keyword: string, locationName: string) => ({ keyword: keywordField(keyword), location_name: locationName, language_code: 'en', device: 'desktop' });
 
 export const mapsTask = (keyword: string, lat: number, lon: number) => ({
   keyword: keywordField(keyword), location_coordinate: `${lat},${lon},13z`, language_code: 'en', depth: 20
@@ -178,31 +184,68 @@ export interface OrganicParse {
   aiOverview: ParsedAiAnswer | null;
 }
 
+/** Organic domains kept per results page. Past 20 a domain's click share is close to nothing, and 50 per row would
+ *  make a half-year snapshot several MB. */
+export const RESULTS_KEPT = 20;
+
+/** Whether any URL or domain anywhere inside a SERP item is ARR's (a pack listing, an AI Overview reference, a
+ *  People-also-ask answer source…). Item shapes differ per feature, so this walks them instead of naming fields. */
+export function refersTo(v: unknown, ownDomain: string, depth = 0): boolean {
+  if (v == null || depth > 6) return false;
+  if (typeof v === 'string') {
+    let host: string | null = null;
+    if (/^https?:\/\//i.test(v)) {
+      try {
+        host = new URL(v).hostname;
+      } catch {
+        host = null;
+      }
+    } else if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(v)) host = v;
+    return !!host && ownedDomain(host, ownDomain);
+  }
+  if (Array.isArray(v)) return v.some((x) => refersTo(x, ownDomain, depth + 1));
+  if (typeof v === 'object') return Object.values(v).some((x) => refersTo(x, ownDomain, depth + 1));
+  return false;
+}
+
+/** The AI text block on a results page: Google's AI Overview, or the whole answer on an AI Mode page. */
+function aiAnswerOf(blocks: Item[]): ParsedAiAnswer | null {
+  if (!blocks.length) return null;
+  const md = blocks.map((b) => str(b.markdown) ?? '').filter(Boolean).join('\n\n');
+  const nested = blocks.flatMap((b) => (Array.isArray(b.items) ? (b.items as Item[]) : []));
+  const refs = [...blocks, ...nested].flatMap((b) => (Array.isArray(b.references) ? b.references : []));
+  return { text: markdownToText(md), citations: citationsFrom(refs) };
+}
+
 export function parseOrganic(result: unknown[], ownDomain: string): OrganicParse {
   const all = items(result);
   const organic = all.filter((i) => i.type === 'organic' && typeof i.domain === 'string');
   const pos = (i: Item) => numOrNull(i.rank_group) ?? numOrNull(i.rank_absolute);
-  const ours = organic.find((i) => ownedDomain(String(i.domain), ownDomain));
+  const isOurs = (i: Item) => ownedDomain(String(i.domain), ownDomain);
+  const ours = organic.find(isOurs);
   const position = ours ? pos(ours) : null;
-  const above = organic.filter((i) => !ownedDomain(String(i.domain), ownDomain) && (position == null || (pos(i) ?? 999) < position));
+  const above = organic.filter((i) => !isOurs(i) && (position == null || (pos(i) ?? 999) < position));
   const best = above[0];
   const pack = all.filter((i) => i.type === 'local_pack');
   const types = ((result[0] as { item_types?: unknown[] } | undefined)?.item_types ?? []).filter((t): t is string => typeof t === 'string');
-  const overview = all.find((i) => i.type === 'ai_overview');
-  let aiOverview: ParsedAiAnswer | null = null;
-  if (overview) {
-    const md = str(overview.markdown) ?? '';
-    const nested = Array.isArray(overview.items) ? (overview.items as Item[]) : [];
-    const refs = [...(Array.isArray(overview.references) ? overview.references : []), ...nested.flatMap((n) => (Array.isArray(n.references) ? n.references : []))];
-    aiOverview = { text: markdownToText(md), citations: citationsFrom(refs) };
+  const aiOverview = aiAnswerOf(all.filter((i) => i.type === 'ai_overview'));
+  const results: SerpResult[] = [];
+  for (const i of organic) {
+    const domain = isOurs(i) ? ownDomain : bareDomain(str(i.domain))!;
+    const p = pos(i);
+    if (p != null && !results.some((r) => r.domain === domain)) results.push({ domain, position: p });
   }
+  const owned = new Set(all.filter((i) => typeof i.type === 'string' && i.type !== 'organic' && i.type !== 'paid' && refersTo(i, ownDomain)).map((i) => String(i.type)));
   return {
     row: {
       position,
       url: ours ? str(ours.url) : null,
       topCompetitor: best ? { domain: bareDomain(str(best.domain))!, position: pos(best) ?? 0 } : null,
       features: [...new Set(types.filter((t) => t !== 'organic' && t !== 'paid'))],
-      inLocalPack: pack.some((i) => typeof i.domain === 'string' && ownedDomain(i.domain, ownDomain))
+      inLocalPack: pack.some((i) => typeof i.domain === 'string' && ownedDomain(i.domain, ownDomain)),
+      urls: organic.filter(isOurs).flatMap((i) => (str(i.url) && pos(i) != null ? [{ url: str(i.url)!, position: pos(i)! }] : [])),
+      results: results.slice(0, RESULTS_KEPT),
+      owned: [...owned]
     },
     top10: organic.filter((i) => (pos(i) ?? 99) <= 10).map((i) => bareDomain(str(i.domain))!),
     packNames: pack.map((i) => ({ title: str(i.title) ?? '', domain: bareDomain(str(i.domain)) })).filter((p) => p.title),
@@ -266,13 +309,46 @@ export function parseBacklinks(result: unknown[]): Pick<CompetitorProfile, 'refe
   return { referringDomains: numOrNull(r.referring_domains), backlinks: numOrNull(r.backlinks) };
 }
 
+/** Google AI Mode page → the answer text and the pages it cites. The answer arrives as one or more `ai_overview`
+ *  blocks; any other block carrying markdown is read too, in case DataForSEO renames the type. */
+export function parseAiMode(result: unknown[]): ParsedAiAnswer {
+  const all = items(result);
+  const blocks = all.filter((i) => i.type === 'ai_overview');
+  return aiAnswerOf(blocks.length ? blocks : all.filter((i) => typeof i.markdown === 'string')) ?? { text: '', citations: [] };
+}
+
+const INTENTS: readonly KeywordIntent[] = ['informational', 'navigational', 'commercial', 'transactional'];
+
+/** DataForSEO Labs search intent: keyword → its main intent. */
+export function parseSearchIntent(result: unknown[]): Map<string, KeywordIntent> {
+  const out = new Map<string, KeywordIntent>();
+  for (const i of items(result)) {
+    const label = str((i.keyword_intent as Item | undefined)?.label);
+    if (typeof i.keyword === 'string' && label && (INTENTS as string[]).includes(label)) out.set(i.keyword.toLowerCase(), label as KeywordIntent);
+  }
+  return out;
+}
+
+/** DataForSEO Labs bulk keyword difficulty: keyword → 0–100. */
+export function parseKeywordDifficulty(result: unknown[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const i of items(result)) {
+    const kd = numOrNull(i.keyword_difficulty);
+    if (typeof i.keyword === 'string' && kd != null) out.set(i.keyword.toLowerCase(), kd);
+  }
+  return out;
+}
+
 /** Rough list prices per call (USD), for --dry-run only. The snapshot records DataForSEO's actual charge. */
 export const ESTIMATE = {
   organicPer10: 0.002,
   maps: 0.004,
   aiOverviewSerp: 0.004,
+  aiMode: 0.004,
   llm: 0.02,
   searchVolume: 0.075,
+  searchIntent: 0.011,
+  keywordDifficulty: 0.011,
   domainRank: 0.0101,
   backlinks: 0.02
 };

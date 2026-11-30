@@ -9,6 +9,7 @@ import { load, type Simulate } from '../../lib/load.ts';
 import { newest } from '../../lib/freshness.ts';
 import { pearson } from '../../lib/stats.ts';
 import { weatherAreaFor } from '../../lib/weather.ts';
+import { correlationWord } from '../../lib/takeaway.ts';
 import Panel from '../ui/Panel.astro';
 import Columns from '../charts/Columns.astro';
 import Lines from '../charts/Lines.astro';
@@ -48,8 +49,12 @@ const col = (k: string) => buckets.map((b) => Number(b.values[k] ?? 0));
 const rHeat = data?.hasDemand ? pearson(col('hdd'), col('heating')) : null;
 const rCool = data?.hasDemand ? pearson(col('cdd'), col('cooling')) : null;
 const fmtR = (r: number | null) => (r == null ? 'n/a' : r.toFixed(2));
+const heatWord = correlationWord(rHeat), coolWord = correlationWord(rCool);
+const takeaway = heatWord && coolWord
+  ? `Heating calls track cold ${heatWord} (r ${fmtR(rHeat)}); cooling calls track heat ${coolWord} (r ${fmtR(rCool)}).`
+  : undefined;
 ---
-<Panel title="Weather vs. demand" subtitle={data ? `${data.label} · ${data.area.name} weather · by ${grain}` : undefined} result={result}
+<Panel title="Weather vs. demand" takeaway={takeaway} subtitle={data ? `${data.label} · ${data.area.name} weather · by ${grain}` : undefined} result={result}
   source={data ? `NOAA NCEI (station ${data.area.stationId}) · Sera service calls` : undefined}
   emptyText="No weather observations in this range.">
   {data && (
@@ -76,6 +81,6 @@ const fmtR = (r: number | null) => (r == null ? 'n/a' : r.toFixed(2));
 <style>
   .wd { display: grid; gap: 14px; }
   .wd > * { min-width: 0; }
-  .corr { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12.5px; color: var(--text-2); border-top: 1px dashed var(--border); padding-top: 10px; }
+  .corr { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: var(--fs-sm); color: var(--text-2); border-top: 1px dashed var(--border); padding-top: 10px; }
   .corr strong { color: var(--text-1); font-variant-numeric: tabular-nums; }
 </style>

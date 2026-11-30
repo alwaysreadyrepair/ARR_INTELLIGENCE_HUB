@@ -1,65 +1,63 @@
 ---
-/* Line chart: one or more series in the same unit on one y-axis, 2px lines, direct end labels for ≤ 4 series,
- * plus a per-bucket hover band that reports every series at that x (crosshair behaviour).
- * The x geometry matches Columns.astro. */
-import { axisLabel, FRAME, niceMax, scale, ticks } from '../../lib/charts.ts';
+/* Line chart: one or more series in the same unit on one y-axis, 2px lines, direct end labels for 2–4 series,
+ * and a per-bucket hover band that reports every series at that x (crosshair behaviour).
+ * The lines are an SVG stretched over the plot with non-scaling strokes; axes, labels and hover dots are HTML, so
+ * text and dots keep their real size at any panel width. The y-axis drops below zero when a value does
+ * (temperatures). The x positions match Columns.astro. */
+import { axisLabel, domain } from '../../lib/charts.ts';
 import { num } from '../../lib/format.ts';
+import ChartTable from './ChartTable.astro';
 import type { Series } from './Columns.astro';
 
 interface Props {
   buckets: { label: string; tip?: string }[];
   series: Series[];
   unit?: string;
+  /** Total height in px, axes included. */
   height?: number;
   labelEvery?: number;
+  /** Accessible name; the panel's takeaway carries the message. */
   title: string;
 }
 const { buckets, series, unit = '', height = 170, labelEvery = 1, title } = Astro.props;
 
-const { W, PL, PR } = FRAME;
-const PT = 12, PB = 24;
-const plotW = W - PL - PR, plotH = height - PT - PB;
-const max = niceMax(Math.max(0, ...series.flatMap((s) => s.values)));
-const y = scale(max, plotH);
-const step = plotW / Math.max(1, buckets.length);
-const cx = (i: number) => PL + step * i + step / 2;
-const py = (v: number) => PT + plotH - y(v);
-const paths = series.map((s) => ({ ...s, d: s.values.map((v, i) => `${i ? 'L' : 'M'}${cx(i).toFixed(1)},${py(v).toFixed(1)}`).join('') }));
+const plotH = Math.max(60, height - 44);
+const n = Math.max(1, buckets.length);
+const y = domain(series.flatMap((s) => s.values));
+const x = (i: number) => ((i + 0.5) / n) * 100;
+const paths = series.map((s) => ({ ...s, d: s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(2)},${(100 - y.at(v)).toFixed(2)}`).join('') }));
+const cols = `repeat(${n}, minmax(0, 1fr))`;
 const last = buckets.length - 1;
-// Direct end labels, nudged apart if two series finish close together.
-const ends = paths.map((p) => ({ name: p.name, y: py(p.values[last] ?? 0) })).sort((a, b) => a.y - b.y);
-for (let i = 1; i < ends.length; i++) if (ends[i]!.y - ends[i - 1]!.y < 14) ends[i]!.y = ends[i - 1]!.y + 14;
+
+// Direct end labels in px from the top of the plot, nudged apart when two series finish close together.
+const showEnds = series.length > 1 && series.length <= 4 && last >= 0;
+const ends = series.map((s) => ({ name: s.name, color: s.color, top: plotH * (1 - y.at(s.values[last] ?? 0) / 100) })).sort((a, b) => a.top - b.top);
+for (let i = 1; i < ends.length; i++) if (ends[i]!.top - ends[i - 1]!.top < 15) ends[i]!.top = ends[i - 1]!.top + 15;
+const endW = showEnds ? Math.min(120, Math.max(...series.map((s) => s.name.length)) * 7 + 14) : 0;
+const unitLabel = unit.trim();
 ---
-<figure class="chart">
-  {series.length > 1 && (
-    <figcaption class="legend">
-      {series.map((s) => <span><i class="line" style={`background:${s.color}`}></i>{s.name}</span>)}
-    </figcaption>
-  )}
-  <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={title}>
-    {ticks(max).map((t) => (
-      <g>
-        <line x1={PL} x2={W - PR} y1={py(t)} y2={py(t)} class="grid" />
-        <text x={PL - 6} y={py(t) + 3.5} class="axis" text-anchor="end">{axisLabel(t)}</text>
-      </g>
-    ))}
-    <line x1={PL} x2={W - PR} y1={PT + plotH} y2={PT + plotH} class="baseline" />
-    {paths.map((p) => <path d={p.d} fill="none" stroke={p.color} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />)}
-    {buckets.map((b, i) => (
-      <g class="hover" data-tip={[b.tip ?? b.label, ...series.map((s) => `${s.name}: ${num(s.values[i] ?? 0)}${unit}`)].join('\n')}>
-        <rect x={cx(i) - step / 2} y={PT} width={step} height={plotH} fill="transparent" />
-        <line x1={cx(i)} x2={cx(i)} y1={PT} y2={PT + plotH} class="xhair" />
-        {series.map((s) => <circle cx={cx(i)} cy={py(s.values[i] ?? 0)} r="4" fill={s.color} class="dot" />)}
-      </g>
-    ))}
-    {series.length <= 4 && series.length > 1 && last >= 0 && ends.map((e) => <text x={cx(last) + 8} y={e.y + 3.5} class="axis end">{e.name}</text>)}
-    {buckets.map((b, i) => (i % labelEvery === 0 ? <text x={cx(i)} y={height - 6} class="axis" text-anchor="middle">{b.label}</text> : null))}
-  </svg>
-  <details class="tv">
-    <summary>View as table</summary>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Period</th>{series.map((s) => <th class="num">{s.name}</th>)}</tr></thead>
-      <tbody>{buckets.map((b, i) => <tr><td>{b.tip ?? b.label}</td>{series.map((s) => <td class="num">{num(s.values[i] ?? 0)}</td>)}</tr>)}</tbody>
-    </table></div>
-  </details>
+<figure class="chart" style={`--end-w:${endW}px`}>
+  <figcaption class="chart-head">
+    {unitLabel && <span class="yunit">{unitLabel}</span>}
+    {series.length > 1 && <span class="legend">{series.map((s) => <span><i class="line" style={`background:${s.color}`}></i>{s.name}</span>)}</span>}
+  </figcaption>
+  <div class="plot" style={`height:${plotH}px`} role="img" aria-label={title}>
+    {y.ticks.map((t) => <div class:list={['gl', { base: t === 0 }]} style={`bottom:${y.at(t)}%`}><span>{axisLabel(t)}</span></div>)}
+    <svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      {paths.map((p) => <path d={p.d} stroke={p.color} />)}
+    </svg>
+    <div class="cells" style={`grid-template-columns:${cols}`}>
+      {buckets.map((b, i) => (
+        <div class="cell hover" data-tip={[b.tip ?? b.label, ...series.map((s) => `${s.name}: ${num(s.values[i] ?? 0)}${unit}`)].join('\n')}>
+          <span class="xh"></span>
+          {series.map((s) => <span class="dot" style={`bottom:${y.at(s.values[i] ?? 0)}%;background:${s.color}`}></span>)}
+        </div>
+      ))}
+    </div>
+    {showEnds && ends.map((e) => <span class="endlabel" style={`top:${e.top}px`}><i style={`background:${e.color}`}></i>{e.name}</span>)}
+  </div>
+  <div class="xlabels" style={`grid-template-columns:${cols}`} aria-hidden="true">
+    {buckets.map((b, i) => <span>{i % labelEvery === 0 ? b.label : ''}</span>)}
+  </div>
+  <ChartTable buckets={buckets} series={series} />
 </figure>

@@ -1,0 +1,22 @@
+---
+/* Dated notes (src/data/seo/notes.ts) that fall inside a chart's range, listed under it, so a jump in a line can
+ * be read against what changed that week. */
+import type { SeoNote } from '../../domain/seo.ts';
+import { shortDate } from '../../lib/seo/stats.ts';
+
+interface Props { notes: SeoNote[]; dates: string[] }
+const { notes, dates } = Astro.props;
+const first = dates[0], last = dates.at(-1);
+const shown = first && last ? notes.filter((n) => n.date >= first && n.date <= last) : [];
+---
+{shown.length > 0 && (
+  <ul class="notes" aria-label="Notes for this period">
+    {shown.map((n) => <li><span class="d">{shortDate(n.date)}</span> {n.text}</li>)}
+  </ul>
+)}
+
+<style>
+  .notes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: var(--fs-xs); color: var(--text-2); }
+  .notes li { display: flex; gap: 8px; }
+  .d { color: var(--warn); font-weight: 600; white-space: nowrap; }
+</style>

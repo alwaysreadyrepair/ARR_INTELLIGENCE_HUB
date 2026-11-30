@@ -10,7 +10,8 @@
     "check": "astro check",
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "seo:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/seo-refresh.ts",
-    "seo:load": "wrangler kv key put seo:snapshot --path .seo/snapshot.json --binding SEO --local"
+    "seo:load": "wrangler kv key put seo:snapshot --path .seo/snapshot.json --binding SEO --local",
+    "seo:daily": "npm run seo:refresh -- --only=rankings && npm run seo:load"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^12.5.0",

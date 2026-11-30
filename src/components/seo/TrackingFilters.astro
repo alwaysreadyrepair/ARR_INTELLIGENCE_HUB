@@ -1,0 +1,49 @@
+---
+/* The filter bar the position-tracking pages share: compare two refreshes, and narrow to a city, device, service or
+ * tag. Plain GET form, so it works without JS; selects submit on change when JS is on. Extra page-specific fields
+ * go in the default slot. */
+import type { SeoTargets } from '../../domain/seo.ts';
+import type { TrackingFilter } from '../../lib/seo/tracking.ts';
+import { allTags, DEVICE_LABEL } from '../../lib/seo/tracking.ts';
+import { SERVICE_LABEL, shortDate } from '../../lib/seo/stats.ts';
+
+interface Props {
+  t: SeoTargets | null;
+  f: TrackingFilter;
+  /** Refresh dates in the data, oldest first. */
+  dates: string[];
+  period: { from: string; to: string } | null;
+  /** Hide parts that don't apply to the page. */
+  hide?: ('market' | 'device' | 'service' | 'tag' | 'period')[];
+  /** Query params to carry through that this form doesn't render (e.g. view, sort). */
+  keep?: string[];
+}
+const { t, f, dates, period, hide = [], keep = [] } = Astro.props;
+const url = Astro.url;
+const show = (k: NonNullable<Props['hide']>[number]) => !hide.includes(k);
+const services = [...new Set(t?.keywords.map((k) => k.service) ?? [])];
+const tags = allTags(t);
+const devices = t?.devices ?? ['desktop'];
+const carried = ['simulate', ...keep].map((k) => [k, url.searchParams.get(k)] as const).filter(([, v]) => v);
+const label = (d: string) => `${shortDate(d)}, ${d.slice(0, 4)}`;
+---
+<form class="tf" method="get">
+  {carried.map(([k, v]) => <input type="hidden" name={k} value={v!} />)}
+  {show('period') && dates.length > 0 && (
+    <>
+      <label>Compare<select name="from" onchange="this.form.requestSubmit()">{dates.slice(0, -1).map((d) => <option value={d} selected={d === period?.from}>{label(d)}</option>)}{dates.length === 1 && <option>{label(dates[0]!)}</option>}</select></label>
+      <label>with<select name="to" onchange="this.form.requestSubmit()">{dates.slice(1).map((d) => <option value={d} selected={d === period?.to}>{label(d)}</option>)}{dates.length === 1 && <option>{label(dates[0]!)}</option>}</select></label>
+    </>
+  )}
+  {show('market') && <label>City<select name="market" onchange="this.form.requestSubmit()"><option value="">All cities</option>{t?.markets.map((m) => <option value={m.id} selected={m.id === f.marketId}>{m.city}</option>)}</select></label>}
+  {show('device') && devices.length > 1 && <label>Device<select name="device" onchange="this.form.requestSubmit()"><option value="">All devices</option>{devices.map((d) => <option value={d} selected={d === f.device}>{DEVICE_LABEL[d]}</option>)}</select></label>}
+  {show('service') && <label>Service<select name="service" onchange="this.form.requestSubmit()"><option value="">All services</option>{services.map((s) => <option value={s} selected={s === f.service}>{SERVICE_LABEL[s]}</option>)}</select></label>}
+  {show('tag') && tags.length > 0 && <label>Tag<select name="tag" onchange="this.form.requestSubmit()"><option value="">All tags</option>{tags.map((x) => <option value={x} selected={x === f.tag}>{x}</option>)}</select></label>}
+  <slot />
+  <noscript><button class="btn" type="submit">Apply</button></noscript>
+</form>
+
+<style>
+  .tf { display: flex; gap: 10px 12px; flex-wrap: wrap; align-items: end; }
+  .tf :global(label) { min-width: 150px; flex: 0 1 180px; }
+</style>

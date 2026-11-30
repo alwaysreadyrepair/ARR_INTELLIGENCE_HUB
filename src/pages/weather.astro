@@ -13,6 +13,7 @@ import { bucket } from '../lib/charts.ts';
 import { href, rangeDates, RANGES, readGlobalFilters } from '../lib/filters.ts';
 import { date, dateTime, num, relative } from '../lib/format.ts';
 import { dailyNormal, weatherAreaFor } from '../lib/weather.ts';
+import { normalDelta, normalPhrase } from '../lib/takeaway.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
@@ -43,7 +44,19 @@ const hddN = obs.reduce((s, o) => s + dailyNormal(o.date, normals).hdd, 0);
 const cddN = obs.reduce((s, o) => s + dailyNormal(o.date, normals).cdd, 0);
 // A freeze event is the first day of a run of lows at or below 32°F.
 const freezeEvents = obs.filter((o, i) => o.tMinF <= 32 && (i === 0 || obs[i - 1]!.tMinF > 32)).length;
-const vsNormal = (a: number, n: number) => (n > 0 ? `${a >= n ? '+' : ''}${Math.round(((a - n) / n) * 100)}% vs normal ${num(Math.round(n))}` : `normal ${num(Math.round(n))}`);
+const hddSum = sum((o) => o.hdd), cddSum = sum((o) => o.cdd);
+const normalOf = (n: number) => `1991–2020 normal for these days: ${num(Math.round(n))}`;
+const ddTakeaway = (() => {
+  const h = normalPhrase(hddSum, hddN), c = normalPhrase(cddSum, cddN);
+  if (!h && !c) return undefined;
+  // Name the load that matters this season first; skip a side with no normal (e.g. no cooling in January).
+  const parts = [h && `heating load is ${h}`, c && cddN >= 5 && `cooling load is ${c}`].filter(Boolean) as string[];
+  return parts.length ? `Over the ${rangeLabel}, ${parts.join('; ')}.` : undefined;
+})();
+const coldest = obs.reduce<(typeof obs)[number] | null>((m, o) => (!m || o.tMinF < m.tMinF ? o : m), null);
+const warmest = obs.reduce<(typeof obs)[number] | null>((m, o) => (!m || o.tMaxF > m.tMaxF ? o : m), null);
+const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const tempTakeaway = coldest && warmest ? `Coldest night ${coldest.tMinF}°F on ${dayLabel(coldest.date)}; warmest day ${warmest.tMaxF}°F on ${dayLabel(warmest.date)}.` : undefined;
 const obsErr = obsR.status === 'error' ? obsR.message : undefined;
 
 const grain = g.range === '12m' ? 'month' : 'week';
@@ -66,14 +79,14 @@ const obsSource = area ? `NOAA NCEI GHCN-Daily · station ${area.stationId}` : u
   {area && <p class="muted small">Station <span class="mono">{area.stationId}</span> · NWS grid <span class="mono">{area.nwsGrid}</span> · ZIPs {area.zips.join(', ')}. Weather is stored once per area. Each property points at its area and never carries a copy.</p>}
 
   <div class="grid cols-4">
-    <Kpi label={`Heating degree days, ${rangeLabel}`} value={num(sum((o) => o.hdd))} detail={vsNormal(sum((o) => o.hdd), hddN)} error={obsErr} />
-    <Kpi label={`Cooling degree days, ${rangeLabel}`} value={num(sum((o) => o.cdd))} detail={vsNormal(sum((o) => o.cdd), cddN)} error={obsErr} />
+    <Kpi label={`Heating degree days, ${rangeLabel}`} value={num(hddSum)} delta={normalDelta(hddSum, hddN)} detail={normalOf(hddN)} error={obsErr} />
+    <Kpi label={`Cooling degree days, ${rangeLabel}`} value={num(cddSum)} delta={normalDelta(cddSum, cddN)} detail={normalOf(cddN)} error={obsErr} />
     <Kpi label="Extreme days" value={`${obs.filter((o) => o.tMaxF >= 90).length} hot · ${obs.filter((o) => o.tMinF <= 0).length} cold`} detail="Highs ≥ 90°F · lows ≤ 0°F" error={obsErr} />
     <Kpi label="Freeze · precip · snow" value={`${freezeEvents} · ${sum((o) => o.precipIn).toFixed(1)}″ · ${sum((o) => o.snowIn).toFixed(1)}″`} detail="Freeze events (first day ≤ 32°F), total precipitation, total snowfall" error={obsErr} />
   </div>
 
   <div class="grid split">
-    <Panel title="Degree days vs. normal" subtitle={`By ${grain}. The dashed tick is the 1991–2020 normal for the same days.`} result={obsR} source={obsSource}>
+    <Panel title="Degree days vs. normal" takeaway={ddTakeaway} subtitle={`By ${grain}. The dashed tick is the 1991–2020 normal for the same days.`} result={obsR} source={obsSource}>
       <div class="two">
         <div><h3 class="h"><Icon name="flame" size={14} /> Heating degree days</h3>
           <Columns title="Heating degree days vs normal" buckets={xs} unit=" HDD" height={170} labelEvery={grain === 'week' ? 2 : 1} series={[{ name: 'HDD', color: 'var(--series-2)', values: v('hdd') }]} reference={{ name: 'Normal', values: v('hddN') }} />
@@ -109,7 +122,7 @@ const obsSource = area ? `NOAA NCEI GHCN-Daily · station ${area.stationId}` : u
     </div>
   </div>
 
-  <Panel title="Daily temperature" subtitle={`${area?.name ?? ''} · ${date(from)} – ${date(to)}`} result={obsR} source={obsSource}>
+  <Panel title="Daily temperature" takeaway={tempTakeaway} subtitle={`${area?.name ?? ''} · ${date(from)} – ${date(to)}`} result={obsR} source={obsSource}>
     <Lines title="Daily high and low temperature" buckets={daily} unit="°F" height={190} labelEvery={Math.max(1, Math.round(daily.length / 12))}
       series={[{ name: 'High', color: 'var(--series-2)', values: obs.map((o) => o.tMaxF) }, { name: 'Low', color: 'var(--series-1)', values: obs.map((o) => o.tMinF) }]} />
   </Panel>
@@ -124,15 +137,15 @@ const obsSource = area ? `NOAA NCEI GHCN-Daily · station ${area.stationId}` : u
   .area-pick label { min-width: 200px; }
   .two { display: grid; gap: 16px; }
   .two > * { min-width: 0; }
-  .h { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-2); font-weight: 600; margin-bottom: 6px; }
+  .h { display: flex; gap: 6px; align-items: center; font-size: var(--fs-xs); color: var(--text-2); font-weight: 600; margin-bottom: 6px; }
   .alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
   .alerts li { display: flex; gap: 10px; align-items: flex-start; }
   .fc { list-style: none; margin: 0 0 8px; padding: 0; display: grid; }
-  .fc li { display: grid; grid-template-columns: 44px 42px 42px 48px 1fr; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .fc li { display: grid; grid-template-columns: 44px 42px 42px 48px 1fr; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
   .fc li:last-child { border-bottom: 0; }
   .d { color: var(--text-2); font-weight: 600; }
   .hi { color: var(--text-1); font-weight: 700; font-variant-numeric: tabular-nums; }
   .lo { color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .pc { color: var(--accent); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .sm { color: var(--text-2); font-size: 12.5px; }
+  .pc { color: var(--accent); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+  .sm { color: var(--text-2); font-size: var(--fs-sm); }
 </style>

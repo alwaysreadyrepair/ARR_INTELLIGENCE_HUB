@@ -10,6 +10,7 @@ import { load, hasData, errorOf } from '../../lib/load.ts';
 import { enumParam, href } from '../../lib/filters.ts';
 import { num, pct } from '../../lib/format.ts';
 import { ratio } from '../../lib/stats.ts';
+import { mentionShare, pointsDelta } from '../../lib/takeaway.ts';
 import { ENGINE_COLOR, ENGINE_LABEL, ENGINE_SHORT, latest, mentionTrend, pct100, SERVICE_LABEL, shareOfVoice, shortDate, topCitedDomains } from '../../lib/seo/stats.ts';
 import type { AiAnswer, AiEngine } from '../../domain/seo.ts';
 
@@ -42,8 +43,19 @@ const competitorName = (d: string) => t?.competitors.find((c) => c.domain === d)
 const history = (pid: string, e: AiEngine) => all.filter((a) => a.promptId === pid && a.engine === e);
 const verdict = (a: AiAnswer | undefined) => (!a ? 'none' : !a.answered ? 'noanswer' : a.cited ? 'cited' : a.mentioned ? 'named' : 'missing');
 const VERDICT: Record<string, string> = { none: 'Not checked', noanswer: 'No answer', cited: 'Named + cited', named: 'Named', missing: 'Not named' };
+// Change per engine since the previous weekly refresh, and the panel takeaways.
+const engineShare = (day: (typeof trend)[number] | undefined, e: AiEngine) => (day ? mentionShare({ [e]: day.byEngine[e]! }) : null);
+const engineDelta = (e: AiEngine) => pointsDelta(engineShare(trend.at(-1), e), engineShare(trend.at(-2), e), 'since last refresh');
+const scopeEngines = engine ? [engine] : engines;
+const pick = (day: (typeof trend)[number] | undefined) => (day ? Object.fromEntries(scopeEngines.map((e) => [e, day.byEngine[e]!])) : undefined);
+const shareNow = mentionShare(pick(trend.at(-1))), sharePrev = mentionShare(pick(trend.at(-2)));
+const trendTakeaway = shareNow != null
+  ? `${engine ? ENGINE_LABEL[engine] : 'AI assistants'} named ARR in ${pct(shareNow)} of answers last refresh${sharePrev != null ? `, ${shareNow === sharePrev ? 'unchanged' : `${shareNow > sharePrev ? 'up' : 'down'} ${Math.abs(Math.round((shareNow - sharePrev) * 100))} pts`} from the week before` : ''}.`
+  : undefined;
+const ownRank = sov.length ? [...sov].sort((a, b) => b.answers - a.answers).findIndex((s) => s.own) + 1 : 0;
+const sovTakeaway = ownRank ? (ownRank === 1 ? 'ARR is named more than any tracked competitor.' : `ARR is named less often than ${ownRank - 1} of ${sov.length - 1} tracked competitors.`) : undefined;
 ---
-<Shell title="AI answers (AEO)" question="When homeowners ask ChatGPT, Perplexity, Gemini or Google's AI Overview for HVAC help nearby, does the answer name ARR, cite our site, or send them to someone else?" filters={{}}>
+<Shell title="AI answers (AEO)" question="When homeowners ask ChatGPT, Perplexity, Gemini, Google's AI Overview or Google AI Mode for HVAC help nearby, does the answer name ARR, cite our site, or send them to someone else?" filters={{}}>
   <SeoTabs />
 
   <div class="grid cols-4">
@@ -51,7 +63,7 @@ const VERDICT: Record<string, string> = { none: 'Not checked', noanswer: 'No ans
       const rows = current.filter((a) => a.engine === e && a.answered);
       const m = rows.filter((a) => a.mentioned).length;
       const c = rows.filter((a) => a.cited).length;
-      return <Kpi label={ENGINE_LABEL[e]} value={hasData(ai) ? pct(ratio(m, rows.length)) : '—'} detail={hasData(ai) ? `Named in ${num(m)} of ${num(rows.length)} answers · cited in ${num(c)}` : undefined} href={href('/seo/ai', url, { engine: e === engine ? undefined : e })} error={errorOf(ai)} />;
+      return <Kpi label={ENGINE_LABEL[e]} value={hasData(ai) ? pct(ratio(m, rows.length)) : '—'} delta={engineDelta(e)} detail={hasData(ai) ? `Named in ${num(m)} of ${num(rows.length)} answers · cited in ${num(c)}` : undefined} href={href('/seo/ai', url, { engine: e === engine ? undefined : e })} error={errorOf(ai)} />;
     })}
   </div>
 
@@ -94,20 +106,20 @@ const VERDICT: Record<string, string> = { none: 'Not checked', noanswer: 'No ans
   )}
 
   <div class="grid split">
-    <Panel title="Share of answers naming ARR" subtitle="Per engine and weekly refresh. Answers that never came back are left out of each week's share." result={ai} source="DataForSEO AI Optimization · Google SERP" emptyText="No AI answers collected yet.">
+    <Panel title="Share of answers naming ARR" takeaway={trendTakeaway} subtitle="Per engine and weekly refresh. Answers that never came back are left out of each week's share." result={ai} source="DataForSEO AI Optimization · Google SERP" emptyText="No AI answers collected yet.">
       {trend.length > 0 && (
         <Lines title="Share of AI answers naming ARR, by engine" unit="%" height={220} labelEvery={Math.ceil(trend.length / 6)}
           buckets={trend.map((d) => ({ label: shortDate(d.date), tip: `Week of ${shortDate(d.date)}` }))}
           series={(engine ? [engine] : engines).map((e) => ({ name: ENGINE_SHORT[e], color: ENGINE_COLOR[e], values: trend.map((d) => pct100(d.byEngine[e]!.mentioned, d.byEngine[e]!.answered)) }))} />
       )}
     </Panel>
-    <Panel title="Who AI assistants name" subtitle={`${engine ? ENGINE_LABEL[engine] : 'All engines'}, latest refresh. One answer can name several companies.`} result={ai} source="DataForSEO AI Optimization" emptyText="No AI answers collected yet.">
-      {sov.length > 0 && <BarList rows={sov.map((s) => ({ label: s.own ? "ARR (us)" : s.name, value: s.answers }))} shareOf={answered.length || undefined} />}
+    <Panel title="Who AI assistants name" takeaway={sovTakeaway} subtitle={`${engine ? ENGINE_LABEL[engine] : 'All engines'}, latest refresh. One answer can name several companies.`} result={ai} source="DataForSEO AI Optimization" emptyText="No AI answers collected yet.">
+      {sov.length > 0 && <BarList rows={sov.map((s) => ({ label: s.own ? "ARR (us)" : s.name, value: s.answers, own: s.own }))} shareOf={answered.length || undefined} />}
     </Panel>
   </div>
 
   <Panel title="Sites the answers cite" subtitle="Where AI engines get their information about local HVAC companies. A listing or review profile on a much-cited site is a way into the answer." result={ai} source="DataForSEO AI Optimization · Google SERP" emptyText="No citations in the latest answers.">
-    {cited.length > 0 && <BarList rows={cited.map((c) => ({ label: c.domain === t?.domain ? `${c.domain} (us)` : c.domain, value: c.count }))} shareOf={answered.length || undefined} color="var(--series-3)" />}
+    {cited.length > 0 && <BarList rows={cited.map((c) => ({ label: c.domain === t?.domain ? `${c.domain} (us)` : c.domain, value: c.count, own: c.domain === t?.domain }))} shareOf={answered.length || undefined} color="var(--series-3)" />}
     <p class="muted small note">Share of {num(answered.length)} answered prompts that cite each site at least once.</p>
   </Panel>
 </Shell>
@@ -117,7 +129,7 @@ const VERDICT: Record<string, string> = { none: 'Not checked', noanswer: 'No ans
   .matrix td:first-child { min-width: 280px; }
   .svc { display: block; margin-top: 2px; }
   tr.cur { background: var(--accent-dim); }
-  .v { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+  .v { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; }
   .v.cited { color: var(--good); }
   .v.named { color: var(--accent); }
   .v.missing { color: var(--text-3); font-weight: 500; }
@@ -125,7 +137,7 @@ const VERDICT: Record<string, string> = { none: 'Not checked', noanswer: 'No ans
   .answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
   .answer { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
   .answer header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-  blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--border-strong); color: var(--text-2); font-size: 13px; }
+  blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--border-strong); color: var(--text-2); font-size: var(--fs-sm); }
   .hist { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
   .hist i { width: 10px; height: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); }
   .hist i.named { background: var(--accent); }

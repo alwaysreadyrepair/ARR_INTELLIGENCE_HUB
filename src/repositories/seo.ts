@@ -3,6 +3,7 @@
  * the SEO KV namespace. Pages never see the difference except for `kind`. */
 
 import type { SeoSnapshot } from '../domain/seo.ts';
+import { NOTES } from '../data/seo/notes.ts';
 import type { SeoRepository } from './types.ts';
 
 /** KV key the loader writes and this repository reads. */
@@ -30,7 +31,12 @@ export function seoRepositoryFrom(kind: SeoRepository['kind'], get: () => Promis
     async rankings(f = {}) {
       const s = await need();
       const service = f.service ? new Set(s.targets.keywords.filter((k) => k.service === f.service).map((k) => k.keyword)) : null;
-      return byDate(s.rankings.filter((r) => (!f.marketId || r.marketId === f.marketId) && (!service || service.has(r.keyword))));
+      return byDate(s.rankings.filter((r) => (!f.marketId || r.marketId === f.marketId) && (!f.device || (r.device ?? 'desktop') === f.device) && (!service || service.has(r.keyword))));
+    },
+    async notes() {
+      // Notes are company facts in data, so they show without a refresh; the snapshot may carry its own (mock).
+      const s = await snap();
+      return [...(s?.notes ?? []), ...NOTES].sort((a, b) => a.date.localeCompare(b.date));
     },
     async local(f = {}) {
       return byDate((await need()).local.filter((r) => !f.marketId || r.marketId === f.marketId));

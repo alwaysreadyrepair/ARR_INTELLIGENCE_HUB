@@ -1,83 +1,72 @@
 ---
 /* Vertical columns, stacked when there is more than one series. All series share one unit and one y-axis.
- * Hover any column for its values. "View as table" gives the same numbers without the chart.
- * The x geometry matches Lines.astro, so the two can stack on a shared time axis. */
-import { axisLabel, colPath, FRAME, niceMax, scale, ticks } from '../../lib/charts.ts';
+ * Built from HTML boxes positioned in percentages, so the plot fills any panel width while axis text stays at its
+ * real size (a scaled SVG shrank it to ~8px in narrow panels and blew it up on wide screens).
+ * Hover any column for its values. "Table" gives the same numbers without the chart.
+ * The x positions match Lines.astro, so the two line up when stacked on a shared time axis. */
+import { axisLabel, domain } from '../../lib/charts.ts';
 import { num } from '../../lib/format.ts';
+import ChartTable from './ChartTable.astro';
 
 export interface Series { name: string; color: string; values: number[] }
 interface Props {
   buckets: { label: string; tip?: string }[];
   series: Series[];
-  /** Optional per-bucket reference (e.g. climate normal), drawn as a tick across each column. */
+  /** Optional per-bucket reference (e.g. climate normal), drawn as a dashed tick across each column. */
   reference?: { name: string; values: number[] };
   unit?: string;
+  /** Total height in px, axes included. */
   height?: number;
   labelEvery?: number;
+  /** Accessible name; the panel's takeaway carries the message. */
   title: string;
+  /** Index of the bucket to emphasise (e.g. the current month); the others are dimmed. */
+  highlight?: number;
 }
-const { buckets, series, reference, unit = '', height = 190, labelEvery = 1, title } = Astro.props;
+const { buckets, series, reference, unit = '', height = 190, labelEvery = 1, title, highlight } = Astro.props;
 
-const { W, PL, PR } = FRAME;
-const PT = 10, PB = 24;
-const plotW = W - PL - PR, plotH = height - PT - PB;
-const totals = buckets.map((_, i) => series.reduce((s, se) => s + (se.values[i] ?? 0), 0));
-const max = niceMax(Math.max(0, ...totals, ...(reference?.values ?? [])));
-const y = scale(max, plotH);
-const step = plotW / Math.max(1, buckets.length);
-const bw = Math.max(2, Math.min(28, step * 0.62));
-const cx = (i: number) => PL + step * i + step / 2;
-const GAP = 2; // surface gap between stacked segments
+const plotH = Math.max(60, height - 44);
+const totals = buckets.map((_, i) => series.reduce((s, se) => s + Math.max(0, se.values[i] ?? 0), 0));
+const y = domain([...totals, ...(reference?.values ?? [])]);
+const cols = `repeat(${Math.max(1, buckets.length)}, minmax(0, 1fr))`;
 
-// Precompute each column's segments bottom-up so the template stays declarative.
-const columns = buckets.map((b, i) => {
-  let base = 0;
-  const present = series.map((s, si) => ({ s, si, v: s.values[i] ?? 0 })).filter((x) => x.v > 0);
-  const segs = present.map((x, k) => {
-    const h = y(x.v);
-    const top = PT + plotH - y(base) - h;
-    base += x.v;
-    const gap = k > 0 ? GAP : 0;
-    return { color: x.s.color, d: colPath(cx(i) - bw / 2, top, bw, Math.max(0, h - gap), k === present.length - 1 ? 3 : 0) };
-  });
-  const tip = [
+const columns = buckets.map((b, i) => ({
+  // Bottom segment first: the bar stacks with flex-direction: column-reverse.
+  segs: series.map((s) => ({ color: s.color, v: s.values[i] ?? 0 })).filter((x) => x.v > 0),
+  h: y.at(totals[i] ?? 0),
+  ref: reference ? y.at(reference.values[i] ?? 0) : null,
+  dim: highlight != null && highlight !== i,
+  tip: [
     b.tip ?? b.label,
     ...series.map((s) => `${s.name}: ${num(s.values[i] ?? 0)}${unit}`),
     ...(reference ? [`${reference.name}: ${num(reference.values[i] ?? 0)}${unit}`] : [])
-  ].join('\n');
-  const refY = reference ? PT + plotH - y(reference.values[i] ?? 0) : null;
-  return { segs, tip, refY, x: cx(i) };
-});
+  ].join('\n')
+}));
+const unitLabel = unit.trim();
 ---
 <figure class="chart">
-  {(series.length > 1 || reference) && (
-    <figcaption class="legend">
-      {series.length > 1 && series.map((s) => <span><i style={`background:${s.color}`}></i>{s.name}</span>)}
-      {reference && <span><i class="ref"></i>{reference.name}</span>}
-    </figcaption>
-  )}
-  <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={title}>
-    {ticks(max).map((t) => (
-      <g>
-        <line x1={PL} x2={W - PR} y1={PT + plotH - y(t)} y2={PT + plotH - y(t)} class="grid" />
-        <text x={PL - 6} y={PT + plotH - y(t) + 3.5} class="axis" text-anchor="end">{axisLabel(t)}</text>
-      </g>
-    ))}
-    {columns.map((c) => (
-      <g data-tip={c.tip}>
-        <rect x={c.x - step / 2} y={PT} width={step} height={plotH} fill="transparent" />
-        {c.segs.map((s) => <path d={s.d} fill={s.color} />)}
-        {c.refY != null && <line x1={c.x - bw / 2 - 3} x2={c.x + bw / 2 + 3} y1={c.refY} y2={c.refY} class="refline" />}
-      </g>
-    ))}
-    <line x1={PL} x2={W - PR} y1={PT + plotH} y2={PT + plotH} class="baseline" />
-    {buckets.map((b, i) => (i % labelEvery === 0 ? <text x={cx(i)} y={height - 6} class="axis" text-anchor="middle">{b.label}</text> : null))}
-  </svg>
-  <details class="tv">
-    <summary>View as table</summary>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Period</th>{series.map((s) => <th class="num">{s.name}</th>)}{reference && <th class="num">{reference.name}</th>}</tr></thead>
-      <tbody>{buckets.map((b, i) => <tr><td>{b.tip ?? b.label}</td>{series.map((s) => <td class="num">{num(s.values[i] ?? 0)}</td>)}{reference && <td class="num">{num(reference.values[i] ?? 0)}</td>}</tr>)}</tbody>
-    </table></div>
-  </details>
+  <figcaption class="chart-head">
+    {unitLabel && <span class="yunit">{unitLabel}</span>}
+    {(series.length > 1 || reference) && (
+      <span class="legend">
+        {series.length > 1 && series.map((s) => <span><i style={`background:${s.color}`}></i>{s.name}</span>)}
+        {reference && <span><i class="ref"></i>{reference.name}</span>}
+      </span>
+    )}
+  </figcaption>
+  <div class="plot" style={`height:${plotH}px`} role="img" aria-label={title}>
+    {y.ticks.map((t) => <div class:list={['gl', { base: t === 0 }]} style={`bottom:${y.at(t)}%`}><span>{axisLabel(t)}</span></div>)}
+    <div class="cells" style={`grid-template-columns:${cols}`}>
+      {columns.map((c) => (
+        <div class:list={['cell', { dim: c.dim }]} data-tip={c.tip}>
+          <span class="bar" style={`height:${c.h}%`}>{c.segs.map((s) => <i style={`flex-grow:${s.v};background:${s.color}`}></i>)}</span>
+          {c.ref != null && <span class="refmark" style={`bottom:${c.ref}%`}></span>}
+        </div>
+      ))}
+    </div>
+  </div>
+  <div class="xlabels" style={`grid-template-columns:${cols}`} aria-hidden="true">
+    {buckets.map((b, i) => <span>{i % labelEvery === 0 ? b.label : ''}</span>)}
+  </div>
+  <ChartTable buckets={buckets} series={series} reference={reference} />
 </figure>

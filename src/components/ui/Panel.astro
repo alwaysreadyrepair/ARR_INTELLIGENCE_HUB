@@ -4,13 +4,16 @@
  *   stale  → the slot renders under a warning naming how old the data is
  *   empty  → `emptyText` (plus an optional `empty` slot for a next step)
  *   error  → the error message and a retry link
- * The source attribution and freshness stamp sit in the footer of every panel that shows data. */
+ * `takeaway` is the one-sentence answer the panel gives ("62% of homes were built before 1980"); the title names
+ * the topic and the subtitle says how it was measured. The source attribution and freshness stamp sit in the
+ * footer of every panel that shows data. */
 import type { Loaded } from '../../lib/load.ts';
 import { dateTime, relative } from '../../lib/format.ts';
 import Icon from './Icon.astro';
 
 interface Props {
   title: string;
+  takeaway?: string;
   subtitle?: string;
   result?: Loaded<unknown>;
   /** Attribution, e.g. "Cook County Assessor (2025 release)". */
@@ -19,17 +22,19 @@ interface Props {
   class?: string;
   flush?: boolean;
 }
-const { title, subtitle, result, source, emptyText = 'Nothing to show for these filters.', class: cls, flush } = Astro.props;
+const { title, takeaway, subtitle, result, source, emptyText = 'Nothing to show for these filters.', class: cls, flush } = Astro.props;
 const now = Astro.locals.now;
 const status = result?.status ?? 'ok';
 const asOf = result && 'asOf' in result ? result.asOf : null;
 const retry = new URL(Astro.url);
 retry.searchParams.delete('simulate');
+const showData = status === 'ok' || status === 'stale';
 ---
-<section class:list={['panel', cls, { flush }]} aria-busy="false">
+<section class:list={['panel', cls, { flush }]}>
   <header class="ph">
     <div>
       <h2>{title}</h2>
+      {takeaway && showData && <p class="tk">{takeaway}</p>}
       {subtitle && <p class="sub">{subtitle}</p>}
     </div>
     <div class="ph-actions"><slot name="actions" /></div>
@@ -56,7 +61,7 @@ retry.searchParams.delete('simulate');
     </div>
   )}
 
-  {(status === 'ok' || status === 'stale') && (
+  {showData && (
     <>
       {status === 'stale' && (
         <div class="stale" role="status"><Icon name="clock" size={14} /> Stale: last refreshed {relative(asOf, now)} ({dateTime(asOf)}). Treat these figures as out of date.</div>
@@ -75,13 +80,13 @@ retry.searchParams.delete('simulate');
 
 <style>
   .panel {
-    background: linear-gradient(180deg, rgba(27, 44, 72, 0.55), rgba(16, 27, 46, 0.92)), var(--surface-1);
-    border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px 12px; min-width: 0;
-    display: flex; flex-direction: column; gap: 12px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 30px rgba(0, 0, 0, 0.25);
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px 12px;
+    min-width: 0; display: flex; flex-direction: column; gap: 14px;
   }
   .ph { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-  .sub { color: var(--text-3); font-size: 12.5px; margin-top: 4px; }
-  .ph-actions { display: flex; gap: 8px; align-items: center; }
+  .tk { font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; color: var(--text-1); margin-top: 6px; max-width: 60ch; }
+  .sub { color: var(--text-3); font-size: var(--fs-xs); margin-top: 4px; max-width: 80ch; }
+  .ph-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
   .body { min-width: 0; flex: 1; }
   .flush .body { margin: 0 -18px; }
   .state { display: flex; gap: 12px; align-items: flex-start; padding: 18px 4px; color: var(--text-2); flex: 1; }
@@ -92,6 +97,6 @@ retry.searchParams.delete('simulate');
   .error strong { color: var(--text-1); }
   .error a { display: inline-block; margin-top: 6px; }
   .empty :global(svg) { color: var(--text-3); }
-  .stale { display: flex; gap: 6px; align-items: center; font-size: 12.5px; padding: 6px 10px; border-radius: 6px; color: var(--warn); background: rgba(255, 204, 4, 0.08); border: 1px solid rgba(255, 204, 4, 0.35); }
-  .pf { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-3); border-top: 1px solid var(--border); padding-top: 8px; margin-top: auto; }
+  .stale { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); padding: 6px 10px; border-radius: 6px; color: var(--warn); background: rgba(255, 204, 4, 0.08); border: 1px solid rgba(255, 204, 4, 0.35); }
+  .pf { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--text-3); border-top: 1px solid var(--border); padding-top: 8px; margin-top: auto; }
 </style>

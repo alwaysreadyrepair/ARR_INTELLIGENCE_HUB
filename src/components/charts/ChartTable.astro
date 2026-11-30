@@ -1,0 +1,20 @@
+---
+/* The "Table" toggle every chart carries: the same numbers as the plot, for exact values, keyboards and screen
+ * readers. The toggle sits in the chart's top-right corner (positioned by .chart .tv in global.css). */
+import { num } from '../../lib/format.ts';
+import type { Series } from './Columns.astro';
+
+interface Props {
+  buckets: { label: string; tip?: string }[];
+  series: Series[];
+  reference?: { name: string; values: number[] };
+}
+const { buckets, series, reference } = Astro.props;
+---
+<details class="tv">
+  <summary>Table</summary>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Period</th>{series.map((s) => <th class="num">{s.name}</th>)}{reference && <th class="num">{reference.name}</th>}</tr></thead>
+    <tbody>{buckets.map((b, i) => <tr><td>{b.tip ?? b.label}</td>{series.map((s) => <td class="num">{num(s.values[i] ?? 0)}</td>)}{reference && <td class="num">{num(reference.values[i] ?? 0)}</td>}</tr>)}</tbody>
+  </table></div>
+</details>

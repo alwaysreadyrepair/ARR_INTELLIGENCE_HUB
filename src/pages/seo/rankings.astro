@@ -1,98 +1,170 @@
 ---
 import Shell from '../../components/layout/Shell.astro';
 import SeoTabs from '../../components/seo/SeoTabs.astro';
+import TrackingFilters from '../../components/seo/TrackingFilters.astro';
+import Delta from '../../components/seo/Delta.astro';
 import Pos from '../../components/seo/Pos.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Columns from '../../components/charts/Columns.astro';
 import BarList from '../../components/charts/BarList.astro';
-import { load, hasData } from '../../lib/load.ts';
 import { enumParam, href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
 import { latest, rankBuckets, rankChanges, rankTrend, sentence, SERVICE_LABEL, shortDate } from '../../lib/seo/stats.ts';
-import type { SeoService } from '../../domain/seo.ts';
+import { exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
+import { DEVICE_LABEL, deviceOf, featureLabel } from '../../lib/seo/tracking.ts';
+import { INTENT_SHORT, PAGE_SIZE, RANK_STATUS, rankTable, readRankQuery, type RankSort } from '../../lib/seo/tables.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
-const seo = repos.seo;
-const opts = { simulate, now };
-const takenAt = await seo.takenAt().catch(() => null);
-const asOf = () => takenAt;
+const d = await loadTracking(repos.seo, url, { simulate, now });
+const { t, f, rows, dates, p, ranks, marketName } = d;
+const view = enumParam(url, 'view', ['table', 'matrix'] as const) ?? 'table';
+const q = readRankQuery(url);
+const multiDevice = (t?.devices?.length ?? 1) > 1;
 
-const targets = await load(() => seo.targets(), opts);
-const t = hasData(targets) ? targets.data : null;
-const marketId = t?.markets.some((m) => m.id === url.searchParams.get('market')) ? url.searchParams.get('market')! : undefined;
-const services = [...new Set(t?.keywords.map((k) => k.service) ?? [])] as SeoService[];
-const service = enumParam(url, 'service', services);
-
-const ranks = await load(() => seo.rankings({ marketId, service }), { ...opts, asOf, staleKind: 'seo' });
-const rows = hasData(ranks) ? ranks.data : [];
-const changes = rankChanges(rows);
+// Charts: per refresh, over the filtered rows.
 const trend = rankTrend(rows);
 const buckets = rankBuckets(latest(rows).rows);
-const keywords = (t?.keywords ?? []).filter((k) => !service || k.service === service);
-const markets = (t?.markets ?? []).filter((m) => !marketId || m.id === marketId);
-const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === keyword && c.marketId === mid);
-const FEATURE: Record<string, string> = { local_pack: 'Map pack', ai_overview: 'AI Overview', people_also_ask: 'People also ask', featured_snippet: 'Featured snippet' };
+const [prevRun, lastRun] = [trend.at(-2), trend.at(-1)];
+const pageOneTakeaway = lastRun
+  ? `ARR is on page one for ${num(lastRun.top10)} of ${num(lastRun.checks)} searches, ${num(lastRun.top3)} of them in the top 3${prevRun ? ` (${lastRun.top10 === prevRun.top10 ? 'no change' : `${lastRun.top10 > prevRun.top10 ? '+' : '−'}${Math.abs(lastRun.top10 - prevRun.top10)}`} since last refresh)` : ''}.`
+  : undefined;
+const notRanked = buckets.find((b) => b.key === 'none')?.count ?? 0;
+const bucketTotal = buckets.reduce((s, b) => s + b.count, 0);
+const nowTakeaway = bucketTotal ? `${num(notRanked)} of ${num(bucketTotal)} searches don't show ARR in the results checked.` : undefined;
+
+// Table view.
+const table = rankTable(d, q);
+const pageNo = Math.min(q.page, table.pages);
+const shown = table.rows.slice((pageNo - 1) * PAGE_SIZE, pageNo * PAGE_SIZE);
+const base = { from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device, service: f.service, tag: f.tag, q: q.q || undefined, status: q.status === 'all' ? undefined : q.status, volume: q.volume === 'local' ? undefined : q.volume, view };
+const link = (extra: Record<string, string | number | undefined>) => href('/seo/rankings', url, { ...base, sort: q.sort, dir: q.dir, ...extra });
+const sortLink = (s: RankSort) => link({ sort: s, dir: q.sort === s ? (q.dir === 'asc' ? 'desc' : 'asc') : s === 'keyword' || s === 'position' ? 'asc' : 'desc', page: undefined });
+const arrow = (s: RankSort) => (q.sort === s ? (q.dir === 'asc' ? ' ▲' : ' ▼') : '');
+const ariaSort = (s: RankSort) => (q.sort === s ? (q.dir === 'asc' ? 'ascending' : 'descending') : undefined);
+const STATUS_LABEL: Record<string, string> = { all: 'All', improved: 'Improved', declined: 'Declined', new: 'New', lost: 'Lost', top3: 'Top 3', top10: 'Top 10', unranked: 'Not ranked' };
+const money = (n: number | null) => (n == null ? '—' : `$${n.toFixed(2)}`);
 const domainOf = (u: string | null) => (u ? u.replace(/^https?:\/\/(www\.)?/, '') : '');
+
+// Matrix view: one device at a time, so desktop and mobile don't overwrite each other.
+const matrixDevice = f.device ?? 'desktop';
+const changes = rankChanges(rows.filter((r) => deviceOf(r) === matrixDevice));
+const keywords = (t?.keywords ?? []).filter((k) => (!f.service || k.service === f.service) && (!f.tag || k.tags?.includes(f.tag)));
+const markets = (t?.markets ?? []).filter((m) => !f.marketId || m.id === f.marketId);
+const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === keyword && c.marketId === mid);
 ---
-<Shell title="Google rankings" question="Where alwaysreadyrepair.com ranks in Google's regular results for each service in each city, and who sits above us." filters={{}}>
+<Shell title="Google rankings" question="Where alwaysreadyrepair.com ranks in Google's regular results for each tracked search, how that changed, and who sits above us." filters={{}}>
   <SeoTabs />
 
-  <form class="inputs" method="get">
-    {url.searchParams.get('simulate') && <input type="hidden" name="simulate" value={url.searchParams.get('simulate')!} />}
-    <label>City<select name="market" onchange="this.form.requestSubmit()"><option value="">All cities</option>{t?.markets.map((m) => <option value={m.id} selected={m.id === marketId}>{m.city}</option>)}</select></label>
-    <label>Service<select name="service" onchange="this.form.requestSubmit()"><option value="">All services</option>{services.map((s) => <option value={s} selected={s === service}>{SERVICE_LABEL[s]}</option>)}</select></label>
-    <noscript><button class="btn" type="submit">Apply</button></noscript>
-  </form>
+  <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['view', 'sort', 'dir', 'status', 'volume']}>
+    {view === 'table' && <label>Search<input type="search" name="q" value={q.q} placeholder="Keyword or URL" /></label>}
+  </TrackingFilters>
 
   <div class="grid split">
-    <Panel title="Searches with ARR on page one" subtitle="Keyword × city checks per weekly refresh: top 3, and 4–10. The rest are page two or lower." result={ranks} source="DataForSEO SERP (Google organic, desktop, city location)" emptyText="No rank checks match these filters.">
+    <Panel title="Searches with ARR on page one" takeaway={pageOneTakeaway} subtitle="Keyword × city × device checks per refresh: top 3, and 4–10. The rest are page two or lower." result={ranks} source="DataForSEO SERP (Google organic, city location)" emptyText="No rank checks match these filters.">
       {trend.length > 0 && (
         <Columns title="Rank checks with ARR in the top 3 and positions 4–10, by refresh" height={210} unit=" searches" labelEvery={Math.ceil(trend.length / 6)}
-          buckets={trend.map((d) => ({ label: shortDate(d.date), tip: `Week of ${shortDate(d.date)} · ${num(d.checks)} checks` }))}
-          series={[{ name: 'Top 3', color: 'var(--series-1)', values: trend.map((d) => d.top3) }, { name: 'Positions 4–10', color: 'var(--series-3)', values: trend.map((d) => d.top10 - d.top3) }]} />
+          buckets={trend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.checks)} checks` }))}
+          series={[{ name: 'Top 3', color: 'var(--series-1)', values: trend.map((x) => x.top3) }, { name: 'Positions 4–10', color: 'var(--series-3)', values: trend.map((x) => x.top10 - x.top3) }]} />
       )}
     </Panel>
-    <Panel title="Where we rank now" subtitle="Latest refresh." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+    <Panel title="Where we rank now" takeaway={nowTakeaway} subtitle="Latest refresh." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
       <BarList rows={buckets.map((b) => ({ label: b.label, value: b.count }))} shareOf={buckets.reduce((s, b) => s + b.count, 0) || undefined} />
     </Panel>
   </div>
 
-  {!marketId ? (
-    <Panel title="Keyword by city" subtitle="Organic position in the latest refresh, with the change since the one before. Pick a city for detail." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No rank checks match these filters.">
-      <div class="table-wrap"><table>
-        <thead><tr><th>Keyword</th>{markets.map((m) => <th class="num"><a href={href('/seo/rankings', url, { market: m.id, service })}>{m.city}</a></th>)}</tr></thead>
-        <tbody>{keywords.map((k) => (
-          <tr><td>{sentence(k.keyword)}<span class="muted small svc">{SERVICE_LABEL[k.service]}</span></td>{markets.map((m) => { const c = at(k.keyword, m.id); return <td class="num">{c ? <Pos position={c.position} delta={c.delta} /> : <span class="muted">—</span>}</td>; })}</tr>
+  <nav class="sub-tabs" aria-label="Rankings views">
+    <a href={link({ view: 'table', page: undefined })} class:list={{ on: view === 'table' }} aria-current={view === 'table' ? 'page' : undefined}>Every search</a>
+    <a href={link({ view: 'matrix', page: undefined })} class:list={{ on: view === 'matrix' }} aria-current={view === 'matrix' ? 'page' : undefined}>Keyword by city</a>
+  </nav>
+
+  {view === 'table' ? (
+    <Panel title="Rankings" subtitle={`${num(table.total)} searches, ${periodText(p)}. Visibility is each search's share of the total; potential is the extra visits a month at #1.`} result={ranks} source="DataForSEO SERP · DataForSEO Keywords Data and Labs" flush emptyText="No rank checks match these filters.">
+      <div slot="actions" class="acts">
+        {RANK_STATUS.map((s) => <a href={link({ status: s === 'all' ? undefined : s, page: undefined })} class:list={['chip', { on: q.status === s }]}>{STATUS_LABEL[s]}</a>)}
+        <a href={link({ volume: q.volume === 'local' ? 'national' : undefined })} class="chip" title="Switch the Volume column between the Chicago market and the whole US">Volume: {q.volume === 'local' ? 'Chicago' : 'US'}</a>
+        <a class="small" href={exportHref('rankings', url)} download>CSV</a>
+      </div>
+      <div class="table-wrap"><table class="wide rk">
+        <thead><tr>
+          <th aria-sort={ariaSort('keyword')}><a href={sortLink('keyword')}>Keyword{arrow('keyword')}</a></th>
+          <th>Where</th>
+          <th title="C commercial, I informational, N navigational, T transactional">Intent</th>
+          <th class="num" aria-sort={ariaSort('difficulty')}><a href={sortLink('difficulty')} title="Keyword difficulty, 0–100">KD{arrow('difficulty')}</a></th>
+          <th class="num">{p ? shortDate(p.from) : 'Before'}</th>
+          <th class="num" aria-sort={ariaSort('position')}><a href={sortLink('position')}>{p ? shortDate(p.to) : 'Now'}{arrow('position')}</a></th>
+          <th class="num" aria-sort={ariaSort('change')}><a href={sortLink('change')}>Change{arrow('change')}</a></th>
+          <th class="num" aria-sort={ariaSort('visibility')}><a href={sortLink('visibility')}>Visibility{arrow('visibility')}</a></th>
+          <th class="num" aria-sort={ariaSort('traffic')}><a href={sortLink('traffic')}>Est. traffic{arrow('traffic')}</a></th>
+          <th class="num" aria-sort={ariaSort('potential')}><a href={sortLink('potential')}>Potential{arrow('potential')}</a></th>
+          <th class="num" aria-sort={ariaSort('volume')}><a href={sortLink('volume')}>Volume{arrow('volume')}</a></th>
+          <th class="num" aria-sort={ariaSort('cpc')}><a href={sortLink('cpc')}>CPC{arrow('cpc')}</a></th>
+          <th>Our page</th>
+          <th>Ahead of us</th>
+          <th>On the results page</th>
+        </tr></thead>
+        <tbody>{shown.map((r) => (
+          <tr>
+            <td>{sentence(r.keyword)}{r.tags.length > 0 && <span class="tags">{r.tags.map((tag) => <a href={link({ tag, page: undefined })} class="tag">{tag}</a>)}</span>}</td>
+            <td class="small nowrap">{marketName(r.marketId)}{multiDevice && <span class="muted d">{DEVICE_LABEL[r.device]}</span>}</td>
+            <td class="small" title={r.intent ?? undefined}>{r.intent ? INTENT_SHORT[r.intent] : '—'}</td>
+            <td class="num">{r.difficulty ?? '—'}</td>
+            <td class="num"><Pos position={r.from} muted /></td>
+            <td class="num"><Pos position={r.to} /></td>
+            <td class="num">{r.status === 'new' ? <span class="st new">new</span> : r.status === 'lost' ? <span class="st lost">lost</span> : <Delta value={r.delta} digits={0} />}</td>
+            <td class="num">{(r.visibility * 100).toFixed(2)}% <span class="d"><Delta value={r.visDelta} kind="pts" digits={3} /></span></td>
+            <td class="num">{r.traffic.toFixed(2)}</td>
+            <td class="num">{r.potential.toFixed(1)}</td>
+            <td class="num">{num(r.keywordVolume)}</td>
+            <td class="num">{money(r.cpc)}</td>
+            <td class="mono small">{r.url ? <a href={r.url} rel="noopener" target="_blank">{domainOf(r.url)}</a> : <span class="muted">—</span>}</td>
+            <td class="small">{r.ahead ? <>{r.ahead.domain} <span class="muted">#{r.ahead.position}</span></> : r.to === 1 ? <span class="muted">No one</span> : '—'}</td>
+            <td class="small">{r.features.length ? r.features.map((x) => <span class:list={['feat', { own: r.owned.includes(x) }]} title={r.owned.includes(x) ? 'ARR shows in this feature' : undefined}>{featureLabel(x)}</span>) : '—'}</td>
+          </tr>
         ))}</tbody>
       </table></div>
+      {table.pages > 1 && (
+        <nav class="pager" aria-label="Pages">
+          {pageNo > 1 ? <a href={link({ page: pageNo - 1 })}>← Previous</a> : <span class="muted">← Previous</span>}
+          <span>Page {pageNo} of {table.pages}</span>
+          {pageNo < table.pages ? <a href={link({ page: pageNo + 1 })}>Next →</a> : <span class="muted">Next →</span>}
+        </nav>
+      )}
     </Panel>
   ) : (
-    <Panel title={`${markets[0]?.city ?? ''}: keyword detail`} subtitle="Latest refresh. The competitor shown is the best-placed one above us." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No rank checks match these filters.">
-      <a slot="actions" class="small" href={href('/seo/rankings', url, { market: undefined, service })}>All cities</a>
+    <Panel title="Keyword by city" subtitle={`Organic position in the latest refresh${multiDevice ? ` on ${DEVICE_LABEL[matrixDevice].toLowerCase()}` : ''}, with the change since the one before. Pick a city to filter.`} result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No rank checks match these filters.">
       <div class="table-wrap"><table>
-        <thead><tr><th>Keyword</th><th class="num">Position</th><th>Our page</th><th>Ahead of us</th><th>On the results page</th><th>Map pack</th></tr></thead>
-        <tbody>{keywords.map((k) => { const c = at(k.keyword, marketId); return (
-          <tr>
-            <td>{sentence(k.keyword)}</td>
-            <td class="num">{c ? <Pos position={c.position} delta={c.delta} /> : '—'}</td>
-            <td class="mono small">{c?.url ? <a href={c.url} rel="noopener" target="_blank">{domainOf(c.url)}</a> : <span class="muted">—</span>}</td>
-            <td>{c?.topCompetitor ? <>{c.topCompetitor.domain} <span class="muted small">#{c.topCompetitor.position}</span></> : c?.position === 1 ? <span class="muted">No one</span> : '—'}</td>
-            <td class="small">{c?.features.map((f) => FEATURE[f] ?? f).join(' · ') || '—'}</td>
-            <td>{c ? (c.inLocalPack ? 'In it' : <span class="muted">Not in it</span>) : '—'}</td>
-          </tr>
-        ); })}</tbody>
+        <thead><tr><th>Keyword</th>{markets.map((m) => <th class="num"><a href={link({ market: m.id, view: 'table' })}>{m.city}</a></th>)}</tr></thead>
+        <tbody>{keywords.map((k) => (
+          <tr><td>{sentence(k.keyword)}<span class="muted small d">{SERVICE_LABEL[k.service]}</span></td>{markets.map((m) => { const c = at(k.keyword, m.id); return <td class="num">{c ? <Pos position={c.position} delta={c.delta} /> : <span class="muted">—</span>}</td>; })}</tr>
+        ))}</tbody>
       </table></div>
     </Panel>
   )}
 
-  <p class="muted small">Positions count organic results only, the way a person counts down the page; ads, the map pack and AI Overviews are not numbered. "Not ranked" means not in the first {t?.rankDepth ?? 50} results. Results are fetched from each city's location, so they match what a homeowner there sees, not what you see from the office.</p>
+  <p class="muted small">Positions count organic results only, the way a person counts down the page; ads, the map pack and AI Overviews are not numbered. "Not ranked" means not in the first {t?.rankDepth ?? 50} results. Results are fetched from each city's location, so they match what a homeowner there sees, not what you see from the office. Highlighted SERP features show ARR inside them. Visibility, traffic and potential are click-through estimates.</p>
 </Shell>
 
 <style>
-  .inputs { display: flex; gap: 12px; flex-wrap: wrap; }
-  .inputs label { min-width: 200px; }
-  .svc { display: block; }
+  .sub-tabs { display: flex; gap: 4px; }
+  .sub-tabs a, .chip { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; }
+  .sub-tabs a { font-size: var(--fs-sm); padding: 4px 10px; }
+  .sub-tabs a.on, .chip.on { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
+  .sub-tabs a:hover, .chip:hover { text-decoration: none; color: var(--text-1); }
+  .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .rk { min-width: 1500px; }
+  .d { display: block; }
+  .nowrap { white-space: nowrap; }
+  .rk td:first-child { min-width: 200px; }
+  .rk td.mono { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+  .tag { font-size: var(--fs-xs); padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.05); color: var(--text-3); }
+  .feat { display: inline-block; margin: 0 4px 2px 0; padding: 0 5px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-3); font-size: var(--fs-xs); }
+  .feat.own { border-color: var(--accent); color: var(--text-1); background: var(--accent-dim); }
+  .st { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; }
+  .st.new { color: var(--good); }
+  .st.lost { color: var(--serious); }
+  .pager { display: flex; gap: 16px; justify-content: center; align-items: center; padding: 10px; font-size: var(--fs-sm); }
   table td:first-child, table th:first-child { padding-left: 18px; }
   th a { color: inherit; }
 </style>

@@ -1,0 +1,127 @@
+---
+/* Which ARR pages Google ranks for the tracked searches (landing pages), and where two ARR pages compete for the
+ * same search (cannibalization). */
+import Shell from '../../components/layout/Shell.astro';
+import SeoTabs from '../../components/seo/SeoTabs.astro';
+import TrackingFilters from '../../components/seo/TrackingFilters.astro';
+import ChartNotes from '../../components/seo/ChartNotes.astro';
+import Delta from '../../components/seo/Delta.astro';
+import Panel from '../../components/ui/Panel.astro';
+import Kpi from '../../components/ui/Kpi.astro';
+import Lines from '../../components/charts/Lines.astro';
+import { errorOf } from '../../lib/load.ts';
+import { enumParam, href } from '../../lib/filters.ts';
+import { num, pct } from '../../lib/format.ts';
+import { sentence, shortDate } from '../../lib/seo/stats.ts';
+import { exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
+import { cannibalization, cannibalTrend, ourUrls, pageStats } from '../../lib/seo/tracking.ts';
+
+const { repos, now, simulate } = Astro.locals;
+const url = Astro.url;
+const d = await loadTracking(repos.seo, url, { simulate, now });
+const { t, f, rows, dates, p, vol, ranks, notes, marketName } = d;
+const view = enumParam(url, 'view', ['pages', 'cannibal'] as const) ?? 'pages';
+const show = enumParam(url, 'show', ['all', 'new', 'lost'] as const) ?? 'all';
+
+const pages = p ? pageStats(rows, p, vol) : [];
+const listed = show === 'all' ? pages : pages.filter((x) => x.status === show);
+const counts = { all: pages.length, new: pages.filter((x) => x.status === 'new').length, lost: pages.filter((x) => x.status === 'lost').length };
+const tracking = pages.filter((x) => x.tracking && x.status !== 'lost');
+const latest = p ? rows.filter((r) => r.date === p.to) : [];
+const can = cannibalization(latest, vol);
+const canBefore = p ? cannibalization(rows.filter((r) => r.date === p.from), vol) : null;
+const canTrend = cannibalTrend(rows, vol);
+const multiDevice = (t?.devices?.length ?? 1) > 1;
+const short = (u: string) => u.replace(/^https?:\/\/(www\.)?/, '');
+const keep = (extra: Record<string, string | undefined>) => href('/seo/pages', url, { from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device, service: f.service, tag: f.tag, view, show, ...extra });
+---
+<Shell title="Pages" question="Which ARR pages Google ranks for the searches we track, which ones came and went, and where two of our own pages compete for one search." filters={{}}>
+  <SeoTabs />
+  <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['view', 'show']} />
+
+  <nav class="sub-tabs" aria-label="Pages views">
+    <a href={keep({ view: 'pages' })} class:list={{ on: view === 'pages' }} aria-current={view === 'pages' ? 'page' : undefined}>Landing pages</a>
+    <a href={keep({ view: 'cannibal' })} class:list={{ on: view === 'cannibal' }} aria-current={view === 'cannibal' ? 'page' : undefined}>Cannibalization</a>
+  </nav>
+
+  {view === 'pages' ? (
+    <>
+      {tracking.length > 0 && (
+        <p class="warnline" role="status">Google is ranking {num(tracking.length)} URL{tracking.length === 1 ? '' : 's'} with tracking parameters on it (usually a Google Business Profile link). A canonical tag pointing at the clean URL keeps rankings on one page.</p>
+      )}
+      <Panel title="Landing pages" subtitle={`ARR URLs as Google ranks them, ${periodText(p)}. A search counts toward the page Google ranks best for it.`} result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No ARR page ranks for these searches.">
+        <div slot="actions" class="acts">
+          {(['all', 'new', 'lost'] as const).map((s) => <a href={keep({ show: s })} class:list={['chip', { on: show === s }]}>{s === 'all' ? 'All' : s === 'new' ? 'New' : 'Lost'} {num(counts[s])}</a>)}
+          <a class="small" href={exportHref('pages', url)} download>CSV</a>
+        </div>
+        <div class="table-wrap"><table class="wide">
+          <thead><tr><th>URL</th><th class="num">Searches</th><th class="num">Change</th><th class="num">Est. traffic</th><th class="num">Change</th><th class="num">Avg. position</th><th class="num">Change</th><th class="num">Volume</th></tr></thead>
+          <tbody>{listed.map((x) => (
+            <tr>
+              <td class="mono small"><a href={x.url} rel="noopener" target="_blank">{short(x.url)}</a>{x.status !== 'kept' && <span class:list={['flag', x.status]}>{x.status}</span>}{x.tracking && <span class="flag">tracking URL</span>}</td>
+              <td class="num">{num(x.searches)}</td><td class="num"><Delta value={x.searches - x.prevSearches} /></td>
+              <td class="num">{x.traffic.toFixed(2)}</td><td class="num"><Delta value={x.traffic - x.prevTraffic} digits={2} /></td>
+              <td class="num">{x.avgPosition?.toFixed(1) ?? '—'}</td><td class="num">{x.avgPosition != null && x.prevAvgPosition != null ? <Delta value={x.avgPosition - x.prevAvgPosition} kind="pos" /> : <span class="muted">—</span>}</td>
+              <td class="num">{num(Math.round(x.volume))}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      </Panel>
+    </>
+  ) : (
+    <>
+      <div class="grid cols-4">
+        <Kpi label="Cannibalization health" value={p ? pct(can.health) : '—'} delta={canBefore && p && p.from !== p.to ? { text: `${can.health >= canBefore.health ? '+' : '−'}${Math.abs(Math.round((can.health - canBefore.health) * 100))} pts since ${shortDate(p.from)}`, dir: can.health > canBefore.health ? 'up' : can.health < canBefore.health ? 'down' : 'flat', good: can.health === canBefore.health ? undefined : can.health > canBefore.health } : undefined} detail="Ranked searches with a single ARR page" error={errorOf(ranks)} />
+        <Kpi label="Affected searches" value={p ? `${num(can.affected.length)} / ${num(can.ranked)}` : '—'} detail="Two or more ARR pages ranking" error={errorOf(ranks)} />
+        <Kpi label="Pages involved" value={p ? num(can.pages.length) : '—'} detail="ARR pages in an affected search" error={errorOf(ranks)} />
+        <Kpi label="Latest refresh" value={p ? shortDate(p.to) : '—'} detail="Cannibalization is read from one refresh" error={errorOf(ranks)} />
+      </div>
+      <Panel title="Health over time" subtitle="Share of ranked searches with a single ARR page, per refresh." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+        {canTrend.length > 0 && (
+          <Lines title="Cannibalization health by refresh" unit="%" height={180} labelEvery={Math.ceil(canTrend.length / 6)}
+            buckets={canTrend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.affected)} of ${num(x.ranked)} affected` }))}
+            series={[{ name: 'Healthy', color: 'var(--series-1)', values: canTrend.map((x) => Math.round(x.health * 1000) / 10) }]} />
+        )}
+        <ChartNotes notes={notes} dates={canTrend.map((x) => x.date)} />
+      </Panel>
+      <div class="grid split">
+        <Panel title="Cannibal pages" subtitle="ARR pages that share a search with another ARR page, latest refresh." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No cannibalization: every search has one ARR page.">
+          <a slot="actions" class="small" href={exportHref('cannibalization', url)} download>CSV</a>
+          {can.pages.length ? (
+            <div class="table-wrap"><table>
+              <thead><tr><th>Page</th><th class="num">Affected searches</th><th class="num">Avg. position</th><th class="num">Est. traffic</th></tr></thead>
+              <tbody>{can.pages.map((x) => <tr><td class="mono small">{short(x.url)}</td><td class="num">{num(x.affected)}</td><td class="num">{x.avgPosition.toFixed(1)}</td><td class="num">{x.traffic.toFixed(2)}</td></tr>)}</tbody>
+            </table></div>
+          ) : <p class="muted pad">No cannibalization in the latest refresh.</p>}
+        </Panel>
+        <Panel title="Affected searches" subtitle="Each search with the ARR pages ranking for it, best first. Usually one page should own the search; link or merge the other into it." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="None.">
+          {can.affected.length ? (
+            <div class="table-wrap"><table>
+              <thead><tr><th>Search</th><th>Our pages</th></tr></thead>
+              <tbody>{can.affected.map((r) => (
+                <tr><td>{sentence(r.keyword)}<span class="muted small d">{marketName(r.marketId)}{multiDevice ? ` · ${r.device ?? 'desktop'}` : ''}</span></td>
+                  <td class="small">{ourUrls(r).map((u) => <div class="mono">#{u.position} {short(u.url)}</div>)}</td></tr>
+              ))}</tbody>
+            </table></div>
+          ) : <p class="muted pad">No cannibalization in the latest refresh.</p>}
+        </Panel>
+      </div>
+    </>
+  )}
+</Shell>
+
+<style>
+  .sub-tabs { display: flex; gap: 4px; }
+  .sub-tabs a, .chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-sm); }
+  .sub-tabs a.on, .chip.on { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
+  .sub-tabs a:hover, .chip:hover { text-decoration: none; color: var(--text-1); }
+  .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .flag { margin-left: 6px; font-family: var(--font); font-size: var(--fs-xs); color: var(--warn); border: 1px solid rgba(255, 204, 4, 0.4); border-radius: 4px; padding: 0 4px; text-transform: uppercase; }
+  .flag.new { color: var(--good); border-color: rgba(63, 178, 127, 0.5); }
+  .flag.lost { color: var(--serious); border-color: rgba(240, 138, 36, 0.5); }
+  .warnline { font-size: var(--fs-sm); padding: 8px 12px; border-radius: 6px; color: var(--warn); background: rgba(255, 204, 4, 0.08); border: 1px solid rgba(255, 204, 4, 0.35); }
+  .pad { padding: 8px 18px; }
+  td.mono { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d { display: block; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+</style>

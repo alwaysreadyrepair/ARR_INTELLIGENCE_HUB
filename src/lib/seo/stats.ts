@@ -8,11 +8,12 @@ export const ENGINE_LABEL: Record<AiEngine, string> = {
   perplexity: 'Perplexity',
   gemini: 'Gemini',
   claude: 'Claude',
-  google_ai_overview: 'Google AI Overview'
+  google_ai_overview: 'Google AI Overview',
+  google_ai_mode: 'Google AI Mode'
 };
 
 /** Short names for chart end labels, which have about 10 characters of room. */
-export const ENGINE_SHORT: Record<AiEngine, string> = { ...ENGINE_LABEL, google_ai_overview: 'Google AIO' };
+export const ENGINE_SHORT: Record<AiEngine, string> = { ...ENGINE_LABEL, google_ai_overview: 'Google AIO', google_ai_mode: 'AI Mode' };
 
 export const SERVICE_LABEL: Record<string, string> = {
   furnace: 'Furnace', ac: 'Air conditioning', 'heat-pump': 'Heat pump', boiler: 'Boiler',
@@ -63,9 +64,10 @@ export function rankTrend(rows: RankObservation[]): { date: string; top3: number
  *  improvement (moved up the page). */
 export function rankChanges(rows: RankObservation[]): (RankObservation & { prev: number | null; delta: number | null })[] {
   const cur = latest(rows).rows;
-  const prior = new Map(previous(rows).rows.map((r) => [`${r.keyword}|${r.marketId}`, r.position]));
+  const key = (r: RankObservation) => `${r.keyword}|${r.marketId}|${r.device ?? 'desktop'}`;
+  const prior = new Map(previous(rows).rows.map((r) => [key(r), r.position]));
   return cur.map((r) => {
-    const prev = prior.get(`${r.keyword}|${r.marketId}`) ?? null;
+    const prev = prior.get(key(r)) ?? null;
     return { ...r, prev, delta: r.position != null && prev != null ? prev - r.position : null };
   });
 }
@@ -157,7 +159,9 @@ export const ENGINE_COLOR: Record<AiEngine, string> = {
   perplexity: 'var(--series-2)',
   gemini: 'var(--series-3)',
   claude: 'var(--series-4)',
-  google_ai_overview: 'var(--series-5)'
+  google_ai_overview: 'var(--series-5)',
+  // shortcut: shares series-4 with Claude, which the refresh doesn't collect; give it its own validated colour if both run.
+  google_ai_mode: 'var(--series-4)'
 };
 
 /** "2026-11-16" → "Nov 16". */

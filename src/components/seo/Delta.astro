@@ -1,0 +1,24 @@
+---
+/* A change between two refreshes, coloured by whether it's good for ARR. `kind` sets the format:
+ *   pts  visibility change in percentage points (input on a 0–1 scale)
+ *   num  a count or traffic change
+ *   pos  an average-position change, where a lower number is better */
+interface Props { value: number | null | undefined; kind?: 'pts' | 'num' | 'pos'; digits?: number }
+const { value, kind = 'num', digits } = Astro.props;
+const v = value ?? 0;
+const shown = kind === 'pts' ? v * 100 : v;
+const d = digits ?? (kind === 'num' ? (Math.abs(shown) < 10 && shown % 1 !== 0 ? 1 : 0) : kind === 'pos' ? 1 : 2);
+const zero = Math.abs(shown) < 0.5 * 10 ** -d;
+const good = kind === 'pos' ? v < 0 : v > 0;
+const text = zero ? '0' : `${shown > 0 ? '+' : '−'}${Math.abs(shown).toFixed(d)}`;
+const sr = zero ? 'no change' : `${good ? 'better' : 'worse'} by ${Math.abs(shown).toFixed(d)}${kind === 'pts' ? ' points' : ''}`;
+---
+{value == null ? <span class="muted">—</span> : (
+  <span class:list={['delta', { up: !zero && good, down: !zero && !good }]} title={sr}>{text}<span class="visually-hidden"> ({sr})</span></span>
+)}
+
+<style>
+  .delta { font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-3); white-space: nowrap; }
+  .up { color: var(--good); }
+  .down { color: var(--serious); }
+</style>

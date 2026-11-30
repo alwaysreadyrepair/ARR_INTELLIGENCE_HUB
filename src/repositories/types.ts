@@ -13,7 +13,7 @@ import type {
   WeatherForecast, WeatherNormal, WeatherObservation
 } from '../domain/types.ts';
 import type {
-  AiAnswer, AiEngine, CompetitorProfile, KeywordMetric, LocalPackResult, RankObservation, SeoService, SeoSpend, SeoTargets, SiteAudit
+  AiAnswer, AiEngine, CompetitorProfile, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit
 } from '../domain/seo.ts';
 
 export interface Page<T> {
@@ -132,7 +132,9 @@ export interface SeoRepository {
   /** When the data was collected; null when there is none. */
   takenAt(): Promise<string | null>;
   targets(): Promise<SeoTargets>;
-  rankings(filter?: { marketId?: string; service?: SeoService }): Promise<RankObservation[]>;
+  rankings(filter?: { marketId?: string; service?: SeoService; device?: SeoDevice }): Promise<RankObservation[]>;
+  /** Dated notes for the trend charts. */
+  notes(): Promise<SeoNote[]>;
   local(filter?: { marketId?: string }): Promise<LocalPackResult[]>;
   aiAnswers(filter?: { engine?: AiEngine; promptId?: string }): Promise<AiAnswer[]>;
   keywords(): Promise<KeywordMetric[]>;

@@ -1,10 +1,7 @@
-/* Geometry for the server-rendered SVG charts. No chart library, just scales and ticks. The components in
- * components/charts turn these into marks. One y-axis per chart: two measures on different scales get two charts
- * that share an x-axis, never a dual axis. */
-
-/** Shared frame for Columns and Lines, so the two line up when stacked on one time axis. The right margin holds
- *  the line chart's direct end labels. */
-export const FRAME = { W: 560, PL: 38, PR: 76 } as const;
+/* Geometry for the server-rendered charts. No chart library, just scales and ticks. The components in
+ * components/charts lay marks out in percentages of the plot, so a chart fills any panel width while its text
+ * stays at its real size. One y-axis per chart: two measures on different scales get two charts that share an
+ * x-axis, never a dual axis. */
 
 /** Round a maximum up to a readable axis bound: 1, 2, 2.5 or 5 × 10^n. */
 export function niceMax(v: number): number {
@@ -25,13 +22,29 @@ export function ticks(max: number): number[] {
  *  exact numbers. */
 export const axisLabel = (v: number) => (v >= 10_000 ? `${Number((v / 1000).toFixed(1))}k` : new Intl.NumberFormat('en-US').format(v));
 
-export const scale = (domainMax: number, rangePx: number) => (v: number) => (domainMax > 0 ? (v / domainMax) * rangePx : 0);
+/** Y domain for a set of values: zero-based with nice ticks, extended below zero when a value is negative
+ *  (temperatures). `at(v)` is the value's height as a percentage of the plot, 0 at the bottom. */
+export function domain(values: number[]): { lo: number; hi: number; ticks: number[]; at: (v: number) => number } {
+  const min = Math.min(0, ...values);
+  const hi0 = niceMax(Math.max(0, ...values));
+  let lo = 0, hi = hi0, tk = ticks(hi0);
+  if (min < 0) {
+    const step = niceStep(Math.max(0, ...values) - min);
+    lo = Math.floor(min / step) * step;
+    hi = Math.max(step, Math.ceil(Math.max(0, ...values) / step) * step);
+    tk = [];
+    for (let v = lo; v <= hi + step / 2; v += step) tk.push(Number(v.toFixed(6)));
+  }
+  const span = hi - lo || 1;
+  return { lo, hi, ticks: tk, at: (v) => ((v - lo) / span) * 100 };
+}
 
-/** SVG path for a column whose top corners are rounded by `r` (0 = square). The baseline end stays square. */
-export function colPath(x: number, y: number, w: number, h: number, r: number): string {
-  const rr = Math.min(r, w / 2, h);
-  if (rr <= 0) return `M${x},${y}h${w}v${h}h${-w}z`;
-  return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}z`;
+/** A tick step from the 1, 2, 2.5, 5 × 10^n family giving 4 to 6 intervals over `span`. */
+function niceStep(span: number): number {
+  const raw = span / 5;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * base >= raw) return m * base;
+  return 10 * base;
 }
 
 /** Group daily rows into ISO weeks (Mon-start) or calendar months, summing each numeric field. */

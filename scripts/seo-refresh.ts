@@ -9,24 +9,30 @@
  * Steps: audit, rankings, local, ai, keywords, competitors. Credentials: DATAFORSEO_LOGIN + DATAFORSEO_PASSWORD
  * (or DATAFORSEO_API_KEY = base64 "login:password") in the environment or .env.
  *
- * Output: .seo/snapshot.json (history merged in, last 26 refreshes kept) and .seo/history/<date>.json. A step that
- * fails is reported and skipped; the previous snapshot's data for that step is kept. Run weekly. */
+ *   npm run seo:daily                            rankings only, then load: the cheap daily position check
+ *
+ * Output: .seo/snapshot.json (history merged in: every refresh from the last 35 days, then one per week back to 26
+ * weeks) and .seo/history/<date>.json. A step that fails is reported and skipped; the previous snapshot's data for
+ * that step is kept. Run the full refresh weekly, and rankings daily if you want daily positions. */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AiAnswer, AiEngine, AuditIssue, AuditPage, CompetitorProfile, KeywordMetric, LocalPackResult, RankObservation, SeoBrand, SeoSnapshot, SeoSpend, SiteAudit } from '../src/domain/seo.ts';
-import { BRAND, COMPETITOR_LIMIT, ENGINES, KEYWORDS, LOCAL_KEYWORDS, MARKETS, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../src/data/seo/targets.ts';
+import { BRAND, COMPETITOR_LIMIT, DEVICES, ENGINES, KEYWORDS, LOCAL_KEYWORDS, MARKETS, marketsFor, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../src/data/seo/targets.ts';
 import {
-  API_BASE, credentialsFromEnv, createClient, ESTIMATE, LLM_SLUG, llmTask, mapsTask, MODEL_FALLBACK, organicTask, parseBacklinks, parseDomainRank,
-  parseLlm, parseMaps, parseModels, parseOrganic, parseSearchVolume, PATH, pickModel, SANDBOX_BASE, type Client
+  aiModeTask, API_BASE, credentialsFromEnv, createClient, ESTIMATE, LLM_SLUG, llmTask, mapsTask, MODEL_FALLBACK, organicTask, parseAiMode, parseBacklinks,
+  parseDomainRank, parseKeywordDifficulty, parseLlm, parseMaps, parseModels, parseOrganic, parseSearchIntent, parseSearchVolume, PATH, pickModel,
+  SANDBOX_BASE, type Client
 } from '../src/lib/seo/dataforseo.ts';
 import { matchAnswer, ownedDomain } from '../src/lib/seo/match.ts';
 import { auditPage, parseRobots, parseSitemap } from '../src/lib/seo/audit.ts';
+import { keepDates } from '../src/lib/seo/tracking.ts';
 
 const STEPS = ['audit', 'rankings', 'local', 'ai', 'keywords', 'competitors'] as const;
 type Step = (typeof STEPS)[number];
-const KEEP_REFRESHES = 26;
+const KEEP_DAYS_ALL = 35;
+const KEEP_WEEKS = 26;
 const CRAWL_LIMIT = 300;
 const KEYWORD_LOCATION = 'Chicago,Illinois,United States';
 const UA = 'ARR-Intelligence-Hub-Audit/0.1 (+https://alwaysreadyrepair.com)';
@@ -56,12 +62,14 @@ function fail(msg: string): never {
 const log = (msg: string) => console.log(msg);
 
 // ── Plan / dry run ──
-const llmEngines = ENGINES.filter((e): e is keyof typeof LLM_SLUG => e !== 'google_ai_overview');
+const llmEngines = ENGINES.filter((e): e is keyof typeof LLM_SLUG => e !== 'google_ai_overview' && e !== 'google_ai_mode');
+const rankJobs = KEYWORDS.flatMap((k) => marketsFor(k).flatMap((m) => DEVICES.map((device) => ({ k, m, device }))));
+const serpEngines = (ENGINES.includes('google_ai_overview') ? ESTIMATE.aiOverviewSerp : 0) + (ENGINES.includes('google_ai_mode') ? ESTIMATE.aiMode : 0);
 const plan = {
-  rankings: { calls: KEYWORDS.length * MARKETS.length, usd: KEYWORDS.length * MARKETS.length * ESTIMATE.organicPer10 * Math.ceil(RANK_DEPTH / 10) },
+  rankings: { calls: rankJobs.length, usd: rankJobs.length * ESTIMATE.organicPer10 * Math.ceil(RANK_DEPTH / 10) },
   local: { calls: LOCAL_KEYWORDS.length * MARKETS.length, usd: LOCAL_KEYWORDS.length * MARKETS.length * ESTIMATE.maps },
-  ai: { calls: PROMPTS.length * ENGINES.length, usd: PROMPTS.length * (llmEngines.length * ESTIMATE.llm + (ENGINES.includes('google_ai_overview') ? ESTIMATE.aiOverviewSerp : 0)) },
-  keywords: { calls: 1, usd: ESTIMATE.searchVolume },
+  ai: { calls: PROMPTS.length * ENGINES.length, usd: PROMPTS.length * (llmEngines.length * ESTIMATE.llm + serpEngines) },
+  keywords: { calls: 4, usd: 2 * ESTIMATE.searchVolume + ESTIMATE.searchIntent + ESTIMATE.keywordDifficulty },
   competitors: { calls: (COMPETITOR_LIMIT + 1) * 2, usd: (COMPETITOR_LIMIT + 1) * (ESTIMATE.domainRank + ESTIMATE.backlinks) }
 };
 const paidSteps = [...steps].filter((s) => s !== 'audit') as Exclude<Step, 'audit'>[];
@@ -198,16 +206,15 @@ const noteNames = (names: { title: string; domain: string | null }[]) => {
 };
 
 async function runRankings(): Promise<RankObservation[]> {
-  const jobs = KEYWORDS.flatMap((k) => MARKETS.map((m) => ({ k, m })));
-  const rows = await pool(jobs, 5, async ({ k, m }) => {
-    const r = await client!.post(PATH.organic, organicTask(k.keyword, m.locationName, RANK_DEPTH));
+  return pool(rankJobs, 5, async ({ k, m, device }) => {
+    const r = await client!.post(PATH.organic, organicTask(k.keyword, m.locationName, RANK_DEPTH, false, device));
     cost('rankings', r.cost);
     const parsed = parseOrganic(r.result, SITE_DOMAIN);
-    for (const d of new Set(parsed.top10)) top10Counts.set(d, (top10Counts.get(d) ?? 0) + 1);
+    // Competitor discovery counts desktop only, so adding mobile doesn't double everyone's count.
+    if (device === 'desktop') for (const d of new Set(parsed.top10)) top10Counts.set(d, (top10Counts.get(d) ?? 0) + 1);
     noteNames(parsed.packNames);
-    return { date: today, keyword: k.keyword, marketId: m.id, ...parsed.row } satisfies RankObservation;
+    return { date: today, keyword: k.keyword, marketId: m.id, device, ...parsed.row } satisfies RankObservation;
   });
-  return rows;
 }
 
 async function runLocal(): Promise<LocalPackResult[]> {
@@ -257,6 +264,10 @@ async function runAi(competitors: SeoBrand[]): Promise<AiAnswer[]> {
         const r = await client!.post(PATH.organic, organicTask(p.text, home.locationName, 10, true));
         cost('ai', r.cost);
         answer = parseOrganic(r.result, SITE_DOMAIN).aiOverview ?? { text: '', citations: [] };
+      } else if (engine === 'google_ai_mode') {
+        const r = await client!.post(PATH.aiMode, aiModeTask(p.text, home.locationName));
+        cost('ai', r.cost);
+        answer = parseAiMode(r.result);
       } else {
         const r = await client!.post(PATH.llm(LLM_SLUG[engine]), llmTask(engine, models[engine]!, p.text));
         cost('ai', r.cost);
@@ -275,10 +286,41 @@ async function runAi(competitors: SeoBrand[]): Promise<AiAnswer[]> {
 
 // ── Keywords & competitor profiles ──
 async function runKeywords(): Promise<KeywordMetric[]> {
-  const r = await client!.post(PATH.searchVolume, { keywords: KEYWORDS.map((k) => k.keyword), location_name: KEYWORD_LOCATION, language_code: 'en' });
+  const list = KEYWORDS.map((k) => k.keyword);
+  const r = await client!.post(PATH.searchVolume, { keywords: list, location_name: KEYWORD_LOCATION, language_code: 'en' });
   cost('keywords', r.cost);
   const got = new Map(parseSearchVolume(r.result).map((m) => [m.keyword.toLowerCase(), m]));
-  return KEYWORDS.map((k) => ({ ...(got.get(k.keyword.toLowerCase()) ?? { keyword: k.keyword, searchVolume: null, cpc: null, competition: null, monthly: [] }), keyword: k.keyword, service: k.service }));
+  // The extras are nice to have: one failing leaves its column empty instead of failing the step.
+  const extra = async <T>(label: string, fn: () => Promise<T>): Promise<T | null> =>
+    fn().catch((err: unknown) => {
+      log(`  ${label}: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    });
+  const [national, intent, difficulty] = await Promise.all([
+    extra('US volume', async () => {
+      const x = await client!.post(PATH.searchVolume, { keywords: list, location_code: 2840, language_code: 'en' });
+      cost('keywords', x.cost);
+      return new Map(parseSearchVolume(x.result).map((m) => [m.keyword.toLowerCase(), m.searchVolume]));
+    }),
+    extra('intent', async () => {
+      const x = await client!.post(PATH.searchIntent, { keywords: list, language_code: 'en' });
+      cost('keywords', x.cost);
+      return parseSearchIntent(x.result);
+    }),
+    extra('difficulty', async () => {
+      const x = await client!.post(PATH.keywordDifficulty, { keywords: list, location_code: 2840, language_code: 'en' });
+      cost('keywords', x.cost);
+      return parseKeywordDifficulty(x.result);
+    })
+  ]);
+  return KEYWORDS.map((k) => {
+    const key = k.keyword.toLowerCase();
+    return {
+      ...(got.get(key) ?? { keyword: k.keyword, searchVolume: null, cpc: null, competition: null, monthly: [] }),
+      keyword: k.keyword, service: k.service,
+      nationalVolume: national?.get(key) ?? null, intent: intent?.get(key) ?? null, difficulty: difficulty?.get(key) ?? null
+    };
+  });
 }
 
 async function runCompetitors(competitors: SeoBrand[], ranks: RankObservation[] | null): Promise<CompetitorProfile[]> {
@@ -288,7 +330,8 @@ async function runCompetitors(competitors: SeoBrand[], ranks: RankObservation[] 
       client!.post(PATH.domainRank, { target: b.domain, location_code: 2840, language_code: 'en' }).then((r) => (cost('competitors', r.cost), parseDomainRank(r.result))),
       client!.post(PATH.backlinks, { target: b.domain, include_subdomains: true }).then((r) => (cost('competitors', r.cost), parseBacklinks(r.result)))
     ]);
-    const appearances = b.own ? (ranks ?? []).filter((r) => r.position != null && r.position <= 10).length : (top10Counts.get(b.domain) ?? 0);
+    // Desktop only, to match how top10Counts is counted.
+    const appearances = b.own ? (ranks ?? []).filter((r) => r.device !== 'mobile' && r.position != null && r.position <= 10).length : (top10Counts.get(b.domain) ?? 0);
     return { domain: b.domain, name: b.name, own: b.own, ...rank, ...links, trackedAppearances: appearances };
   });
 }
@@ -308,21 +351,23 @@ const profiles = await step('competitors', () => runCompetitors(competitors, ran
 function merge<T extends { date: string }>(old: T[] | undefined, fresh: T[] | null): T[] {
   const kept = (old ?? []).filter((r) => !fresh || r.date !== today);
   const all = [...kept, ...(fresh ?? [])];
-  const dates = [...new Set(all.map((r) => r.date))].sort().slice(-KEEP_REFRESHES);
-  return all.filter((r) => dates.includes(r.date));
+  const dates = new Set(keepDates([...new Set(all.map((r) => r.date))], today, KEEP_DAYS_ALL, KEEP_WEEKS));
+  return all.filter((r) => dates.has(r.date));
 }
 const ranAreas = new Set(spend.map((s) => s.area));
+const keptSpendDates = new Set(keepDates([...new Set([...(prev?.spend ?? []), ...spend].map((s) => s.date))], today, KEEP_DAYS_ALL, KEEP_WEEKS));
 const snapshot: SeoSnapshot = {
   version: 1,
   takenAt: new Date().toISOString(),
-  targets: { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors, rankDepth: RANK_DEPTH },
+  targets: { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors, rankDepth: RANK_DEPTH, devices: DEVICES, directories: NOT_COMPETITORS },
   rankings: merge(prev?.rankings, rankings),
   local: merge(prev?.local, local),
   ai: merge(prev?.ai, ai),
   keywords: keywords ?? prev?.keywords ?? [],
   competitors: profiles ?? prev?.competitors ?? [],
   audit: audit ?? prev?.audit ?? null,
-  spend: [...(prev?.spend ?? []).filter((s) => !(s.date === today && ranAreas.has(s.area))), ...spend].slice(-KEEP_REFRESHES * 6)
+  // Not merge(): today's rows for steps that didn't run this time stay.
+  spend: ((all) => all.filter((s) => keptSpendDates.has(s.date)))([...(prev?.spend ?? []).filter((s) => !(s.date === today && ranAreas.has(s.area))), ...spend])
 };
 if (sandbox) {
   log('\nSandbox run: data is fake, so nothing is written. Credentials and request shapes are good.');

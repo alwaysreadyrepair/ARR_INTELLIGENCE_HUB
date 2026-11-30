@@ -24,16 +24,33 @@ export interface SeoMarket {
 export interface TrackedKeyword {
   keyword: string;
   service: SeoService;
+  /** Free-form labels (money, near-me, city-core…). A keyword can carry several; reports roll up by tag. */
+  tags?: string[];
+  /** Market ids this keyword is checked in. Omitted = every market. A keyword with the city in it
+   *  ("ac repair orland park") only needs its own market. */
+  markets?: string[];
 }
 
-/** An AI answer engine. `google_ai_overview` comes from the same Google SERP as the rank check. */
-export type AiEngine = 'chatgpt' | 'perplexity' | 'gemini' | 'claude' | 'google_ai_overview';
+/** Google result pages differ by device; each device is its own rank check (and its own charge). */
+export type SeoDevice = 'desktop' | 'mobile';
+
+/** An AI answer engine. `google_ai_overview` comes from the same Google SERP as the rank check; `google_ai_mode` is
+ *  Google's AI Mode results page. */
+export type AiEngine = 'chatgpt' | 'perplexity' | 'gemini' | 'claude' | 'google_ai_overview' | 'google_ai_mode';
 
 /** A question a homeowner might ask an AI assistant. Unbranded on purpose: a prompt that names ARR proves nothing. */
 export interface AiPrompt {
   id: string;
   text: string;
   service: SeoService;
+  /** The tracked keyword this prompt is the AI-assistant version of, so rankings and AI answers line up. */
+  keyword?: string;
+}
+
+/** A dated remark shown on the trend charts: a site launch, a GBP change, an algorithm update. */
+export interface SeoNote {
+  date: ISODate;
+  text: string;
 }
 
 /** A company we compare against. `own` marks ARR. `names` are the spellings an AI answer might use. */
@@ -56,6 +73,16 @@ export interface SeoTargets {
   competitors: SeoBrand[];
   /** How deep the organic check looks. A position past this is reported as not ranked. */
   rankDepth: number;
+  /** Devices each rank check runs on. Older snapshots have none: desktop only. */
+  devices?: SeoDevice[];
+  /** Directories and marketplaces (Yelp, Angi…): shown on the results pages, never counted as contractors. */
+  directories?: string[];
+}
+
+/** A domain's best organic position on one results page. */
+export interface SerpResult {
+  domain: string;
+  position: number;
 }
 
 /** One organic Google result for a keyword in a city on one date. `position` counts organic results only (what a
@@ -64,6 +91,8 @@ export interface RankObservation {
   date: ISODate;
   keyword: string;
   marketId: string;
+  /** Missing on rows from before devices were tracked: those are desktop. */
+  device?: SeoDevice;
   position: number | null;
   url: string | null;
   /** The best-placed competitor above ARR, if any. */
@@ -72,6 +101,12 @@ export interface RankObservation {
   features: string[];
   /** ARR is one of the three businesses in the local pack on the results page. */
   inLocalPack: boolean;
+  /** Every ARR page in the organic results, best first. Two or more is cannibalization. */
+  urls?: { url: string; position: number }[];
+  /** The best position of each domain in the top `RESULTS_KEPT` organic results (ARR included), best first. */
+  results?: SerpResult[];
+  /** SERP features on the page that show ARR (in the local pack, cited in the AI Overview, a PAA answer…). */
+  owned?: string[];
 }
 
 /** Google Maps result for a keyword searched from a city centre. */
@@ -114,7 +149,15 @@ export interface KeywordMetric {
   competition: 'LOW' | 'MEDIUM' | 'HIGH' | null;
   /** The last 12 months, oldest first. */
   monthly: { month: string; volume: number }[];
+  /** Average monthly Google searches across the US. */
+  nationalVolume?: number | null;
+  /** What the searcher wants, per DataForSEO Labs. */
+  intent?: KeywordIntent | null;
+  /** 0–100: how hard the US top 10 is to break into, per DataForSEO Labs. */
+  difficulty?: number | null;
 }
+
+export type KeywordIntent = 'informational' | 'navigational' | 'commercial' | 'transactional';
 
 /** A domain's search footprint, from DataForSEO Labs and the backlinks index. */
 export interface CompetitorProfile {
@@ -188,4 +231,6 @@ export interface SeoSnapshot {
   competitors: CompetitorProfile[];
   audit: SiteAudit | null;
   spend: SeoSpend[];
+  /** Chart notes carried in the snapshot (mock mode). Live notes come from src/data/seo/notes.ts. */
+  notes?: SeoNote[];
 }
