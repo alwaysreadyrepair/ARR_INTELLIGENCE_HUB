@@ -112,7 +112,7 @@ const sovTakeaway = ownRank ? (ownRank === 1 ? 'AI assistants name ARR more than
     </Panel>
   </div>
 
-  <Panel title="What the refreshes cost" subtitle="DataForSEO charges per call. These are DataForSEO's own per-task costs, recorded at refresh time." result={spend} source="DataForSEO task cost" emptyText="No paid calls recorded yet.">
+  <Panel title="What the refreshes cost" subtitle="DataForSEO charges per call; these are its own per-task costs, recorded at refresh time. AI answers asked directly through OpenAI or Anthropic are priced from their token use and searches." result={spend} source="DataForSEO task cost · OpenAI and Anthropic usage" emptyText="No paid calls recorded yet.">
     <p class="spend"><strong>{money(lastSpend)}</strong> <span class="muted">latest refresh</span> · <strong>{money(totalSpend)}</strong> <span class="muted">across {num(refreshes)} refresh{refreshes === 1 ? '' : 'es'}</span></p>
     <p class="muted small">The Hub never makes a paid call while you browse. Only <span class="mono">npm run seo:refresh</span> does, and <span class="mono">--dry-run</span> shows the call count first. The site crawl is free.</p>
   </Panel>
@@ -124,6 +124,6 @@ const sovTakeaway = ownRank ? (ownRank === 1 ? 'AI assistants name ARR more than
   .fixes { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
   .fixes li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-sm); }
   .spend { font-size: var(--fs-lg); margin-bottom: 4px; }
-  .spend strong { font: 700 var(--fs-2xl) var(--font-display); letter-spacing: -0.01em; color: var(--accent); }
+  .spend strong { font: 650 22px/1.2 var(--font); letter-spacing: -0.02em; color: var(--accent); }
   table td:first-child, table th:first-child { padding-left: 18px; }
 </style>

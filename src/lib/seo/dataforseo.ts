@@ -126,8 +126,8 @@ export const organicTask = (keyword: string, locationName: string, depth: number
 /** Google AI Mode answers the query as a conversation; DataForSEO returns it as a SERP. */
 export const aiModeTask = (keyword: string, locationName: string) => ({ keyword: keywordField(keyword), location_name: locationName, language_code: 'en', device: 'desktop' });
 
-export const mapsTask = (keyword: string, lat: number, lon: number) => ({
-  keyword: keywordField(keyword), location_coordinate: `${lat},${lon},13z`, language_code: 'en', depth: 20
+export const mapsTask = (keyword: string, lat: number, lon: number, zoom = 13) => ({
+  keyword: keywordField(keyword), location_coordinate: `${lat},${lon},${zoom}z`, language_code: 'en', depth: 20
 });
 
 /** DataForSEO's engine slugs for the LLM Responses API. */

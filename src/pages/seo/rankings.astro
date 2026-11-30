@@ -7,6 +7,7 @@ import Pos from '../../components/seo/Pos.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Columns from '../../components/charts/Columns.astro';
 import BarList from '../../components/charts/BarList.astro';
+import { httpUrl } from '../../lib/url.ts';
 import { enumParam, href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
 import { latest, rankBuckets, rankChanges, rankTrend, sentence, SERVICE_LABEL, shortDate } from '../../lib/seo/stats.ts';
@@ -117,7 +118,7 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
             <td class="num">{r.potential.toFixed(1)}</td>
             <td class="num">{num(r.keywordVolume)}</td>
             <td class="num">{money(r.cpc)}</td>
-            <td class="mono small">{r.url ? <a href={r.url} rel="noopener" target="_blank">{domainOf(r.url)}</a> : <span class="muted">—</span>}</td>
+            <td class="mono small">{r.url ? <a href={httpUrl(r.url)} rel="noopener" target="_blank">{domainOf(r.url)}</a> : <span class="muted">—</span>}</td>
             <td class="small">{r.ahead ? <>{r.ahead.domain} <span class="muted">#{r.ahead.position}</span></> : r.to === 1 ? <span class="muted">No one</span> : '—'}</td>
             <td class="small">{r.features.length ? r.features.map((x) => <span class:list={['feat', { own: r.owned.includes(x) }]} title={r.owned.includes(x) ? 'ARR shows in this feature' : undefined}>{featureLabel(x)}</span>) : '—'}</td>
           </tr>

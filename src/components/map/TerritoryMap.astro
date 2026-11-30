@@ -59,11 +59,11 @@ const first = tiles.find((t) => t.f === 'stale') ?? tiles[0];
           <>
             <h3>{d.name}</h3>
             <dl>
-              <dt>County</dt><dd>{d.county}</dd>
-              <dt>Homes indexed</dt><dd>{d.homes} of ~{d.expected}</dd>
-              <dt>Completeness</dt><dd>{d.completeness}</dd>
-              <dt>Refreshed</dt><dd>{d.refreshed}</dd>
-              <dt>Source</dt><dd>{d.source}</dd>
+              <div><dt>County</dt><dd>{d.county}</dd></div>
+              <div><dt>Homes indexed</dt><dd>{d.homes} of ~{d.expected}</dd></div>
+              <div><dt>Completeness</dt><dd>{d.completeness}</dd></div>
+              <div><dt>Refreshed</dt><dd>{d.refreshed}</dd></div>
+              <div class="wide"><dt>Source</dt><dd>{d.source}</dd></div>
             </dl>
             <div class="links"><a href={d.properties}>Properties →</a><a href={d.coverage}>Coverage →</a></div>
           </>
@@ -95,18 +95,18 @@ const first = tiles.find((t) => t.f === 'stale') ?? tiles[0];
       const d = JSON.parse(tile.dataset.tile!);
       const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
       card.innerHTML = `<h3>${esc(d.name)}</h3><dl>
-        <dt>County</dt><dd>${esc(d.county)}</dd>
-        <dt>Homes indexed</dt><dd>${esc(d.homes)} of ~${esc(d.expected)}</dd>
-        <dt>Completeness</dt><dd>${d.freshness === 'missing' ? 'Not ingested' : esc(d.completeness)}</dd>
-        <dt>Refreshed</dt><dd>${esc(d.refreshed)}</dd>
-        <dt>Source</dt><dd>${esc(d.source)}</dd></dl>
+        <div><dt>County</dt><dd>${esc(d.county)}</dd></div>
+        <div><dt>Homes indexed</dt><dd>${esc(d.homes)} of ~${esc(d.expected)}</dd></div>
+        <div><dt>Completeness</dt><dd>${d.freshness === 'missing' ? 'Not ingested' : esc(d.completeness)}</dd></div>
+        <div><dt>Refreshed</dt><dd>${esc(d.refreshed)}</dd></div>
+        <div class="wide"><dt>Source</dt><dd>${esc(d.source)}</dd></div></dl>
         <div class="links">${d.freshness === 'missing' ? `<a href="${esc(d.imp)}">Plan an import →</a>` : `<a href="${esc(d.properties)}">Properties →</a>`}<a href="${esc(d.coverage)}">Coverage →</a></div>`;
     });
   }
 </script>
 
 <style>
-  .tmap { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 16px; align-items: start; }
+  .tmap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 16px; align-items: start; }
   .tiles { display: grid; gap: 8px; max-width: 560px; }
   .tile {
     position: relative; aspect-ratio: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 9px;
@@ -117,19 +117,22 @@ const first = tiles.find((t) => t.f === 'stale') ?? tiles[0];
   .tile.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .tile.stale { border: 1.5px dashed var(--warn); }
   .tile.missing { background: repeating-linear-gradient(45deg, #141d2e 0 5px, #2a3a55 5px 8px); color: var(--text-2); }
-  .z { font-size: var(--fs-md); font-weight: 700; line-height: 1.2; }
+  .z { font-family: var(--mono); font-size: var(--fs-md); font-weight: 500; line-height: 1.2; }
   .c { font-size: var(--fs-xs); color: rgba(255, 255, 255, 0.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .p { margin-top: auto; font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .p { margin-top: auto; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
   .missing .c { color: var(--text-3); }
   /* Bright tiles take dark ink: white on the top two steps falls under 3:1. */
-  .bright { color: #04121c; }
-  .bright .c { color: rgba(4, 18, 28, 0.85); }
-  .clock { position: absolute; top: 8px; right: 8px; width: 14px; height: 14px; fill: #1b1400; stroke: var(--warn); stroke-width: 1.4; stroke-linecap: round; }
-  .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: var(--fs-sm); display: grid; gap: 12px; }
-  .card :global(h3) { font-size: var(--fs-md); margin-bottom: 8px; }
-  .card :global(dl) { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; }
-  .card :global(dt) { color: var(--text-3); }
-  .card :global(dd) { margin: 0; text-align: right; }
+  .bright .z, .bright .p { fill: #04121c; }
+  .bright .c { fill: rgba(4, 18, 28, 0.85); }
+  .clock { fill: #1b1400; stroke: var(--warn); stroke-width: 1.4; stroke-linecap: round; }
+  .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; font-size: var(--fs-sm); display: grid; gap: 12px; }
+  .card :global(h3) { font-size: var(--fs-md); margin-bottom: 10px; }
+  /* Label above value: long values ("Cook County Assessor 2024") wrap as a sentence, not a right-aligned column. */
+  .card :global(dl) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; margin: 0; }
+  .card :global(dl > div) { display: grid; gap: 1px; min-width: 0; }
+  .card :global(dl > div.wide) { grid-column: 1 / -1; }
+  .card :global(dt) { font: 500 11px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+  .card :global(dd) { margin: 0; color: var(--text-1); font-variant-numeric: tabular-nums; }
   .card :global(.links) { display: flex; justify-content: space-between; margin-top: 10px; }
   .key { list-style: none; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--border); display: grid; gap: 5px; color: var(--text-2); font-size: var(--fs-xs); }
   .key li { display: flex; gap: 8px; align-items: center; }

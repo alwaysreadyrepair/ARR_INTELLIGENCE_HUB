@@ -10,9 +10,10 @@ ARR Heating + Cooling's internal property, market, weather and ingestion dashboa
 - What should we download or refresh next?
 - Where does ARR show up when homeowners ask Google, Google Maps and AI assistants for HVAC help?
 
-**Status: v1 shell.** Every page runs on typed **mock data** behind repository interfaces. There is **no production
-authentication** and **no database write**. A yellow banner on every page says both. Don't deploy it anywhere reachable
-until Supabase Auth is in (see [Connecting Supabase](#connecting-supabase)).
+**Status: 1.0, not deployed.** SEO & AEO and Web Traffic read real snapshots. Everything else is still typed **mock
+data**, which a build refuses to show. Builds require Supabase sign-in; only `astro dev` uses a stub user. Nothing writes
+to a database. See [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 This is ARR's central internal tool hub, kept in its own repository. It used to live in the pricing app's monorepo
 (`alwaysreadyrepairhvac/arr_instant_pricing`, `apps/intelligence-hub`) and shares no code with it. The pricing app
@@ -20,15 +21,20 @@ is one of the Hub's data consumers (see `/projects`).
 
 ## Local development
 
-Node ≥ 22:
+Node ≥ 22.23.4 (Astro 7's floor; `.nvmrc` pins Node 22, so `nvm use` picks it up):
 
 ```bash
 npm install
-npm run dev      # http://localhost:4322
+npm run dev      # http://localhost:4322 (Astro 7 runs it in the background: `npx astro dev stop` / `status` / `logs`)
 npm run test     # lib + mock-repository tests (node --test)
 npm run check    # astro check (types)
-npm run build    # production build (Cloudflare adapter)
+npm run build    # production build (Cloudflare adapter, deploys as a Worker)
+npm run preview  # serve the build in workerd
 ```
+
+`dev`, `check` and `build` first run `npm run types` (`wrangler types`), which generates the `Env` type from
+`wrangler.json` into `worker-configuration.d.ts` (git-ignored). Server code reads bindings and vars with
+`import { env } from 'cloudflare:workers'`; `Astro.locals.runtime` no longer exists.
 
 **Reviewing data states.** In mock mode, append `?simulate=error`, `?simulate=empty` or `?simulate=slow` to any URL to
 force that state on every panel. Stale data needs no simulating: the mock Lyons and Worth townships are deliberately
@@ -55,10 +61,13 @@ months old, and Will County has never been ingested.
 | `/seo/tags` | Visibility, traffic, average position and volume per keyword tag, with a tag trend chart |
 | `/seo/locations` | Devices & locations: desktop vs mobile, each city × device, keyword positions across devices or cities (all / shared / missing / unique) beside the AI answers for the linked prompt |
 | `/seo/ai` | AEO: each prompt × engine (ChatGPT, Perplexity, Gemini, Google AI Overview, Google AI Mode): named / cited / not named, the answers, weekly history, who gets named instead, which sites AI cites |
-| `/seo/local` | Google Maps position per keyword × city, and the three businesses holding the map pack |
+| `/seo/search-console` | Google Search Console: real clicks, impressions, click rate and position for the last 28 days vs the 28 before; weekly clicks over 16 months; brand vs non-brand vs hidden; tracked keywords measured; closest wins (position 4–20); top search terms and pages |
+| `/seo/local` | Map-pack grid: a heatmap of ARR's Google Maps position from evenly spaced points over the whole service area, who is listed first, top-3 points per refresh and per city; plus position from each city centre and the three businesses holding the map pack |
 | `/seo/keywords` | Search volume (Chicago or US), intent, difficulty, tags, CPC, competition and 12-month seasonality for the tracked keywords |
 | `/seo/competitors` | Visibility leaderboard of every domain on the tracked results pages (depth top 3/10/20, directories flagged, potential competitors called out), competition map, rankings distribution, head-to-head per search, and the discovered competitors' US footprint and backlinks |
 | `/seo/audit` | Crawl of alwaysreadyrepair.com: findings by severity (AEO-tagged), AI-crawler access, llms.txt, schema coverage, per-page detail |
+| `/traffic` | Web Traffic (Cloudflare): visits and page views vs the previous period, referrers (AI assistants flagged), most-read pages, edge requests and cache share, 404s |
+| `/traffic/ai` | AI crawlers by company and purpose (training, AI search, live user request), what they read, visits sent back by AI assistants |
 
 Global filters (territory, date range, data source) live in the query string, so every view is linkable and works
 without JavaScript. `href()` in `src/lib/filters.ts` carries them between pages.
@@ -83,12 +92,17 @@ src/
     map/TerritoryMap.astro Schematic ZIP-tile map (placeholder for a real basemap)
     panels/                Self-loading panels used as server islands (WeatherDemand)
   pages/                   One file per route (pages/seo/* for SEO & AEO)
+  domain/traffic.ts        Web Traffic models (ZoneDay, VisitDay, CrawlerDay, TrafficSnapshot, …)
+  data/traffic/bots.ts     Which crawlers (User-Agent matches) and AI assistants (referrer hosts) Web Traffic picks out
+  lib/traffic/             Cloudflare GraphQL client + parsers, bot/referrer classification, roll-ups
+  repositories/traffic.ts  The traffic repository over one TrafficSnapshot (mock or KV)
   domain/seo.ts            SEO & AEO models (RankObservation, LocalPackResult, AiAnswer, SiteAudit, SeoSnapshot, …)
   data/seo/targets.ts      What the SEO refresh tracks: cities, keywords, AI prompts, engines, non-competitor domains
   lib/seo/                 Pure SEO helpers: roll-ups (stats), AI-answer matching (match), DataForSEO client + parsers
                            (dataforseo), page/robots/sitemap checks (audit)
   repositories/seo.ts      The SEO repository over one SeoSnapshot (mock or KV)
 scripts/seo-refresh.ts     Collects the SEO snapshot: DataForSEO calls + a free crawl of the site
+scripts/traffic-refresh.ts Collects the Web Traffic snapshot from Cloudflare's analytics API
 ```
 
 **Three data families, kept apart.** They come from different systems, refresh on different clocks and answer
@@ -121,9 +135,17 @@ thresholds live in one place (`STALE_AFTER_DAYS` in `src/lib/freshness.ts`).
 fixed-order categorical colours checked with the dataviz palette validator against the panel surface, and status
 colours reserved for status. Tokens are in `src/styles/global.css`.
 
-**Visual system.** A dark command-center theme on the ARR palette: navy and near-black surfaces, ARR light blue
-`#03bce6` for data and focus, ARR red `#ee292f` only for primary actions and critical states, and yellow only for
-warnings. Inter for text, Helvetica Neue Black Extended (system fallback) for headings and KPI values.
+**Visual system.** A quiet dark operations-room theme on the ARR palette, polished after a study of calm, status-led
+product UIs:
+- **Depth from a flat surface ladder** (`--bg-0` sidebar → `--bg` page → `--surface-1` card → `--surface-2` raised →
+  `--surface-3` selected), never from panel shadows or gradients. A faint plotting grid sits on the page canvas only.
+- **Colour means something.** ARR light blue `#03bce6` for data, focus and the active-nav bar; ARR red, deepened to
+  `#d0222a` so white text passes 4.5:1, only for the one primary action and critical states; yellow only for warnings
+  and the classification strip. Status pills are a 15% tint of their colour with an icon and a label.
+- **The intelligence character comes from type.** Inter for text and numbers; IBM Plex Mono, uppercase, for panel
+  titles, labels, codes, IDs and timestamps. Five sizes (12/13/14/16/24, plus 28 for KPIs), three radii (6/10/pill).
+- **One targeting motif:** corner brackets (`Panel feature`) on a page's hero element, the territory map.
+- Page navigation is underline tabs; filters are chips. Empty states show ghost rows and one sentence.
 
 ## SEO & AEO
 
@@ -142,8 +164,9 @@ property data is still mock:
 ```bash
 npm run seo:refresh -- --dry-run      # steps, paid call count, rough cost (~$2.80 at list prices; mobile rankings are ~$0.84 of it)
 npm run seo:refresh -- --only=audit   # the free site crawl only, no key needed
+npm run seo:refresh -- --only=search-console   # Google Search Console only, free; needs GSC_SERVICE_ACCOUNT
 npm run seo:refresh -- --sandbox      # DataForSEO's free sandbox: checks credentials and request shapes
-npm run seo:refresh                   # everything: audit, rankings, local, ai, keywords, competitors
+npm run seo:refresh                   # everything: audit, search-console, rankings, local, grid, ai, keywords, competitors
 npm run seo:load                      # copy .seo/snapshot.json into the local SEO KV
 npm run seo:daily                     # rankings only, then load: daily positions for ~$1.70
 ```
@@ -158,14 +181,30 @@ week back to 26 weeks, so a daily rankings run doesn't push the half-year trend 
 - `audit` (free): robots.txt (AI crawlers blocked?), sitemap, `/llms.txt`, then every sitemap page: title, meta
   description, H1, word count, canonical, noindex, JSON-LD types, FAQ content without FAQPage schema, images without
   alt text, duplicate titles. Findings that matter mostly to AI engines are tagged AEO.
+- `search-console` (free): Google Search Console for `GSC_PROPERTY` (`sc-domain:alwaysreadyrepair.com` by default):
+  16 months of clicks and impressions by day, plus search terms and pages for the last 28 days and the 28 before.
+  Setup, once: create a service account in Google Cloud, enable the Search Console API, download its JSON key, and
+  add the account's `client_email` as a user (Restricted is enough) on the property in Search Console. Then set
+  `GSC_SERVICE_ACCOUNT` in `.env` to the key's path (or its JSON). Without it a full refresh skips this step and
+  keeps the last data; `GSC_PROPERTY` overrides the property, e.g. `https://www.alwaysreadyrepair.com/` for a
+  URL-prefix property. Unlike the other steps it isn't merged with history, because Google keeps 16 months itself.
 - `rankings`: Google organic for every keyword × city × device (`DEVICES`: desktop and mobile), searched from that
   city, `RANK_DEPTH` results deep. A keyword's own `markets` list narrows its cities. Each row keeps every ARR page
   in the results (cannibalization), the top 20 domains with their positions (competitor visibility), the SERP
   features shown and the ones ARR appears in.
 - `local`: Google Maps from each city centre for `LOCAL_KEYWORDS`.
+- `grid`: Google Maps from every point of one grid over the service area (`GRID` in `targets.ts`: the cities'
+  bounding box plus a margin, 2 miles apart, map zoom 14), for `GRID.keywords`. With today's cities that's 54
+  points × 2 keywords = 108 calls, about $0.43 a run. One shared grid, so neighbouring cities don't pay twice.
 - `ai`: every prompt to ChatGPT, Perplexity and Gemini (DataForSEO LLM Responses, web search on), as a Google
   search for its AI Overview, and to Google AI Mode. Each answer is matched for ARR and competitor names and citations. Model names come
   from DataForSEO's free catalog first, because an unknown model name fails as a *billed* task.
+  Claude is tracked too. With `OPENAI_API_KEY` in `.env`, ChatGPT is asked straight through OpenAI's Responses API,
+  and with `ANTHROPIC_API_KEY` Claude is asked straight through the Anthropic API (Claude Opus 5.5, web search,
+  server-side fallback to another Claude model if it declines). Both place the web search in Orland Park; models
+  are in `AI_DIRECT` or `OPENAI_MODEL` / `ANTHROPIC_MODEL`. Each answer's cost is priced from its tokens and
+  searches at the list prices in `AI_DIRECT`. The answer card on `/seo/ai` says
+  which API and model answered.
 - `keywords`: Google Ads volume, CPC and monthly history for the Chicago market, US volume, and search intent and
   keyword difficulty from DataForSEO Labs.
 - `competitors`: the domains that show up most in our top-10 results, minus directories (`NOT_COMPETITORS`), profiled
@@ -188,6 +227,43 @@ because a prompt that names ARR only tests whether the engine can repeat it.
 [OpenSEO](https://github.com/every-app/open-seo) (MIT). See `THIRD_PARTY_NOTICES.md`. OpenSEO's app itself (React,
 D1, Workflows, accounts, billing, MCP) is not part of the Hub.
 
+## Web Traffic (Cloudflare)
+
+The `/traffic` pages show what Cloudflare sees in front of the website. Like SEO, it has **its own source switch**,
+`TRAFFIC_DATA_SOURCE` (`mock` by default, or `snapshot` to read the `traffic:snapshot` key in the `TRAFFIC` KV
+namespace). Pages never call Cloudflare; the refresh script does, and reading analytics is free.
+
+```bash
+npm run traffic:refresh                    # last 30 days: zone traffic, Web Analytics, AI crawlers
+npm run traffic:refresh -- --days=90       # a longer window for the daily series
+npm run traffic:refresh -- --only=crawlers # some steps only (zone, rum, crawlers)
+npm run traffic:load                       # copy .traffic/snapshot.json into the local TRAFFIC KV
+```
+
+Put `CLOUDFLARE_API_TOKEN` in `.env`: a custom API token with **Zone › Zone › Read**, **Zone › Analytics › Read**,
+**Zone › DNS › Read** and **Account › Account Analytics › Read**, scoped to the site's zone and account. The zone is found by name
+(`TRAFFIC_ZONE`, default the site domain); `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_WEB_ANALYTICS_SITE_TAG` skip the lookups. Then set `TRAFFIC_DATA_SOURCE=snapshot` in `.dev.vars`.
+
+**What each step reads.**
+- `zone`: daily totals for the zone (`httpRequests1dGroups`): requests, cached, bandwidth, page views, unique IPs,
+  threats, 4xx and 5xx. Every request, people and bots.
+- `rum`: Cloudflare Web Analytics for the site: visits and page views per day, top pages, top referrers. Browser-only,
+  so bots don't count. If Web Analytics isn't on for the site, this step fails and the visit panels say so.
+- `crawlers`: requests whose User-Agent matches a bot in `src/data/traffic/bots.ts`, per day and per path, plus the
+  top 404s (`httpRequestsAdaptiveGroups`). Cloudflare keeps this detail only a few days on most plans, so the step
+  walks back one day at a time and stops where the plan's retention ends.
+
+**When the site isn't proxied.** Zone traffic, crawlers and 404s only count requests that pass through Cloudflare.
+If the site's hostnames are DNS-only (grey cloud), as with a site hosted on Webflow, those requests go straight to the
+host. The refresh reads the zone's DNS records to detect this (Zone › DNS › Read), and the pages then say so and show
+"n/a" for crawler totals instead of near-zero numbers. Web Analytics works either way, because it's a script in the
+site's own pages. In mock mode, `?edge=dns-only` previews that state.
+
+Daily series and crawler counts merge into the previous snapshot by date (400 days kept), so a daily run builds
+history past Cloudflare's own retention. Top-N lists (pages, referrers, crawled paths, 404s) are the latest window.
+AI-assistant visits are a floor: assistants that strip the referrer arrive as direct visits.
+
 ## Connecting Supabase
 
 The swap is one directory plus the factory. Pages and components don't change.
@@ -201,17 +277,19 @@ The swap is one directory plus the factory. Pages and components don't change.
    rollups become views or RPCs (`percentile_cont` for medians, `date_trunc` for decades), so nothing reduces 250k
    rows in a Worker.
 3. **Implement `src/repositories/supabase/`.** One class per interface in `repositories/types.ts`. Use
-   `@supabase/supabase-js` with the anon key and row-level security. Keep `service_role` out of the Worker.
+   `@supabase/server` / `@supabase/supabase-js` with the publishable key and row-level security. Keep the secret
+   key (`sb_secret_…`, the old `service_role`) out of the Worker.
 4. **Wire the factory.** In `repositories/index.ts`, return the Supabase repositories when `DATA_SOURCE=supabase`.
    Until then, that setting makes every panel show an error rather than quietly falling back to mock numbers.
-5. **Auth.** Replace `DEV_USER` in `src/middleware.ts` with a Supabase Auth session check (redirect to sign-in when
-   missing) and drop the "No authentication" banner, which keys off `user.stub`.
+5. **Auth: done.** `src/middleware.ts` verifies the Supabase token on every request (`src/lib/auth.ts`,
+   `src/lib/access.ts`). Roles come from `app_metadata.hub_role`.
 6. **Mutations come last**, each behind auth and an `audit_events` insert: start/retry/cancel import, resolve/ignore
    quality issue, rotate project key. The buttons exist today and are disabled.
 7. Run the mock repository tests against the Supabase repositories as a contract test, then point `DATA_SOURCE` at
    Supabase.
 
-Env (`wrangler.json` vars / `.dev.vars` locally): `DATA_SOURCE`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`.
+Env (`wrangler.json` vars / `.dev.vars` locally): `DATA_SOURCE`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+`SUPABASE_JWKS_URL` (Auth JWT verification for `@supabase/server`).
 
 **External sources to wire behind the same interfaces:**
 - Weather history: NOAA NCEI (Climate Data Online / GHCN-Daily). Needs a token and has request limits.

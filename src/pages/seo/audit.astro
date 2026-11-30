@@ -5,6 +5,7 @@ import Panel from '../../components/ui/Panel.astro';
 import Kpi from '../../components/ui/Kpi.astro';
 import Status from '../../components/ui/Status.astro';
 import Icon from '../../components/ui/Icon.astro';
+import { httpUrl } from '../../lib/url.ts';
 import { load, hasData, errorOf } from '../../lib/load.ts';
 import { href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
@@ -62,7 +63,7 @@ const CHECKS = a ? [
       <thead><tr><th>Page</th><th class="num">Status</th><th>Title</th><th class="num">Words</th><th class="num">H1</th><th>Structured data</th><th class="num">Findings</th></tr></thead>
       <tbody>{pages.map((p) => (
         <tr>
-          <td class="mono small"><a href={p.url} rel="noopener" target="_blank">{path(p.url)}</a>{p.noindex && <span class="tag warn">noindex</span>}</td>
+          <td class="mono small"><a href={httpUrl(p.url)} rel="noopener" target="_blank">{path(p.url)}</a>{p.noindex && <span class="tag warn">noindex</span>}</td>
           <td class="num">{p.status}</td>
           <td class="small">{p.title ?? <span class="muted">none</span>}</td>
           <td class="num">{num(p.wordCount)}</td>
@@ -78,7 +79,8 @@ const CHECKS = a ? [
 <style>
   table td:first-child, table th:first-child { padding-left: 18px; }
   tr.cur { background: var(--accent-dim); }
-  .tag { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 4px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.05em; color: var(--accent); border: 1px solid currentColor; vertical-align: 1px; }
+  .tag { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 4px; font: 500 11px/1.5 var(--mono); letter-spacing: 0.06em; color: var(--accent); background: var(--accent-dim); vertical-align: 1px; }
+  .tag.warn { background: var(--warn-wash); }
   .tag.warn { color: var(--warn); }
   .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; font-size: var(--fs-sm); }
   .checks li { display: flex; gap: 8px; align-items: center; }

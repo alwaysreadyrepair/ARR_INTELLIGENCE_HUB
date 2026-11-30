@@ -71,7 +71,7 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
   </div>
 
   <div class="grid split">
-    <Panel title="Territory map" subtitle="Coverage completeness by ZIP. Click a tile for detail." result={coverage} source="Coverage index (assessor extracts)">
+    <Panel feature title="Territory map" subtitle="Coverage completeness by ZIP. Click a tile for detail." result={coverage} source="Coverage index (assessor extracts)">
       {hasData(coverage) && <TerritoryMap areas={coverage.data} />}
     </Panel>
     <Panel title="Housing profile" takeaway={profileTakeaway} subtitle={p ? `${p.label} · ${num(p.homes)} homes` : undefined} result={profile} source={g.source ? SOURCE_LABEL[g.source] : 'County assessor records'} emptyText="No homes match these filters.">
@@ -166,7 +166,7 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
   .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
   .facts dt { font-size: var(--fs-xs); color: var(--text-3); }
   .facts dd { margin: 0; }
-  .facts dd:first-of-type { font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .facts dd:first-of-type { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
   @media (max-width: 520px) { .facts { grid-template-columns: minmax(0, 1fr); } }
   .list { list-style: none; margin: 0; padding: 0; display: grid; }
   .list li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }

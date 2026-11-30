@@ -14,6 +14,7 @@ import { enumParam, href } from '../../lib/filters.ts';
 import { num, pct } from '../../lib/format.ts';
 import { sentence, shortDate } from '../../lib/seo/stats.ts';
 import { exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
+import { httpUrl } from '../../lib/url.ts';
 import { cannibalization, cannibalTrend, ourUrls, pageStats } from '../../lib/seo/tracking.ts';
 
 const { repos, now, simulate } = Astro.locals;
@@ -58,7 +59,7 @@ const keep = (extra: Record<string, string | undefined>) => href('/seo/pages', u
           <thead><tr><th>URL</th><th class="num">Searches</th><th class="num">Change</th><th class="num">Est. traffic</th><th class="num">Change</th><th class="num">Avg. position</th><th class="num">Change</th><th class="num">Volume</th></tr></thead>
           <tbody>{listed.map((x) => (
             <tr>
-              <td class="mono small"><a href={x.url} rel="noopener" target="_blank">{short(x.url)}</a>{x.status !== 'kept' && <span class:list={['flag', x.status]}>{x.status}</span>}{x.tracking && <span class="flag">tracking URL</span>}</td>
+              <td class="mono small"><a href={httpUrl(x.url)} rel="noopener" target="_blank">{short(x.url)}</a>{x.status !== 'kept' && <span class:list={['flag', x.status]}>{x.status}</span>}{x.tracking && <span class="flag">tracking URL</span>}</td>
               <td class="num">{num(x.searches)}</td><td class="num"><Delta value={x.searches - x.prevSearches} /></td>
               <td class="num">{x.traffic.toFixed(2)}</td><td class="num"><Delta value={x.traffic - x.prevTraffic} digits={2} /></td>
               <td class="num">{x.avgPosition?.toFixed(1) ?? '—'}</td><td class="num">{x.avgPosition != null && x.prevAvgPosition != null ? <Delta value={x.avgPosition - x.prevAvgPosition} kind="pos" /> : <span class="muted">—</span>}</td>
