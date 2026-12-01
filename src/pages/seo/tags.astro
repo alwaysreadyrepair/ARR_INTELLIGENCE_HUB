@@ -1,0 +1,74 @@
+---
+/* Visibility rolled up by keyword tag (money, near-me, heating…). Tags are data in src/data/seo/targets.ts. */
+import Shell from '../../components/layout/Shell.astro';
+import SeoTabs from '../../components/seo/SeoTabs.astro';
+import TrackingFilters from '../../components/seo/TrackingFilters.astro';
+import ChartNotes from '../../components/seo/ChartNotes.astro';
+import Delta from '../../components/seo/Delta.astro';
+import Panel from '../../components/ui/Panel.astro';
+import Lines from '../../components/charts/Lines.astro';
+import { href } from '../../lib/filters.ts';
+import { num } from '../../lib/format.ts';
+import { shortDate } from '../../lib/seo/stats.ts';
+import { exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
+import { metricsTrend, tagStats } from '../../lib/seo/tracking.ts';
+
+const { repos, now, simulate } = Astro.locals;
+const url = Astro.url;
+const d = await loadTracking(repos.seo, url, { simulate, now });
+const { t, f, rows, dates, p, vol, ranks, kwMetrics, notes } = d;
+const stats = p && t ? tagStats(rows, p, t, kwMetrics, vol) : [];
+const picked = (url.searchParams.get('tags') ?? '').split(',').filter((x) => stats.some((s) => s.tag === x)).slice(0, 5);
+const chartTags = picked.length ? picked : stats.slice(0, 5).map((s) => s.tag);
+const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
+const trends = chartTags.map((tag, i) => {
+  const kws = new Set(t?.keywords.filter((k) => k.tags?.includes(tag)).map((k) => k.keyword));
+  return { tag, color: COLORS[i]!, points: metricsTrend(rows.filter((r) => kws.has(r.keyword)), vol) };
+});
+const axis = trends[0]?.points.map((x) => x.date) ?? [];
+const toggle = (tag: string) => {
+  const next = chartTags.includes(tag) ? chartTags.filter((x) => x !== tag) : [...chartTags, tag].slice(-5);
+  return href('/seo/tags', url, { from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device, tags: next.join(',') || undefined });
+};
+const top = stats[0];
+---
+<Shell title="Tags" question="How each group of keywords (money keywords, near-me searches, heating, cooling…) is doing, and which group moved." filters={{}}>
+  <SeoTabs />
+  <TrackingFilters t={t} f={f} dates={dates} period={p} hide={['tag', 'service']} keep={['tags']} />
+
+  <Panel title="Tag visibility over time" takeaway={top ? `"${top.tag}" is the most visible tag at ${visText(top.now.visibility)}.` : undefined} subtitle={`Up to five tags; pick them in the table below. Showing ${chartTags.join(', ') || 'none'}.`} result={ranks} source="DataForSEO SERP · click-through estimate" emptyText="No tagged keywords yet.">
+    {axis.length > 0 && (
+      <Lines title="Visibility by tag, per refresh" unit="%" height={220} labelEvery={Math.ceil(axis.length / 6)}
+        buckets={axis.map((x) => ({ label: shortDate(x) }))}
+        series={trends.map((s) => ({ name: s.tag, color: s.color, values: s.points.map((x) => Math.round(x.visibility * 1000) / 10) }))} />
+    )}
+    <ChartNotes notes={notes} dates={axis} />
+  </Panel>
+
+  <Panel title="Tags overview" subtitle={`Each tag's keywords across the selected cities and devices, ${periodText(p)}. A keyword can carry several tags.`} result={ranks} source="DataForSEO SERP · DataForSEO Keywords Data" flush emptyText="No tags yet. Add `tags` to keywords in src/data/seo/targets.ts.">
+    <a slot="actions" class="small" href={exportHref('tags', url)} download>CSV</a>
+    <div class="table-wrap"><table class="wide">
+      <thead><tr><th>Chart</th><th>Tag</th><th class="num">Keywords</th><th class="num">Visibility</th><th class="num">Change</th><th class="num">Est. traffic</th><th class="num">Change</th><th class="num">Avg. position</th><th class="num">Change</th><th class="num">Volume</th></tr></thead>
+      <tbody>{stats.map((s) => (
+        <tr>
+          <td><a href={toggle(s.tag)} aria-label={`${chartTags.includes(s.tag) ? 'Remove' : 'Add'} ${s.tag} ${chartTags.includes(s.tag) ? 'from' : 'to'} the chart`} class:list={['pick', { on: chartTags.includes(s.tag) }]}>{chartTags.includes(s.tag) ? '✓' : '+'}</a></td>
+          <td><a href={href('/seo/rankings', url, { tag: s.tag, from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device })}>{s.tag}</a></td>
+          <td class="num">{num(s.keywords)}</td>
+          <td class="num">{visText(s.now.visibility)}</td><td class="num"><Delta value={s.now.visibility - s.before.visibility} kind="pts" /></td>
+          <td class="num">{s.now.traffic.toFixed(1)}</td><td class="num"><Delta value={s.now.traffic - s.before.traffic} /></td>
+          <td class="num">{s.now.avgPosition?.toFixed(1) ?? '—'}</td><td class="num">{s.now.avgPosition != null && s.before.avgPosition != null && s.before.checks ? <Delta value={s.now.avgPosition - s.before.avgPosition} kind="pos" /> : <span class="muted">—</span>}</td>
+          <td class="num">{num(s.volume)}</td>
+        </tr>
+      ))}</tbody>
+    </table></div>
+  </Panel>
+
+  <p class="muted small">Manage tags in <span class="mono">src/data/seo/targets.ts</span>: each keyword takes a <span class="mono">tags</span> list. Changes show on the next page load; positions for a new keyword start at the next refresh.</p>
+</Shell>
+
+<style>
+  .pick { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--border-strong); color: var(--text-2); }
+  .pick.on { background: var(--accent-dim); border-color: var(--accent); color: var(--text-1); }
+  .pick:hover { text-decoration: none; color: var(--text-1); }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+</style>

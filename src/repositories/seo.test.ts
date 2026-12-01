@@ -12,8 +12,14 @@ test('mock SEO snapshot is deterministic and internally consistent', () => {
   assert.deepEqual(buildMockSeoSnapshot(NOW).rankings.slice(0, 20), snap.rankings.slice(0, 20));
   const t = snap.targets;
   assert.equal(new Set(snap.rankings.map((r) => r.date)).size, 12);
-  assert.equal(snap.rankings.length, 12 * t.keywords.length * t.markets.length);
+  assert.equal(snap.rankings.length, 12 * t.keywords.length * t.markets.length * (t.devices?.length ?? 1));
   assert.ok(snap.rankings.every((r) => r.position == null || (r.position >= 1 && r.position <= RANK_DEPTH)));
+  for (const r of snap.rankings) {
+    const positions = (r.results ?? []).map((x) => x.position);
+    assert.equal(new Set(positions).size, positions.length, 'one domain per position on a results page');
+    assert.equal(r.urls?.[0]?.position ?? null, r.position, 'the best ARR page is the ranked one');
+    assert.ok(!r.topCompetitor || r.position == null || r.topCompetitor.position < r.position);
+  }
   assert.ok(snap.ai.every((a) => (!a.mentioned || a.answered) && (!a.cited || a.mentioned)));
   assert.ok(snap.targets.competitors.every((c) => c.domain.endsWith('.example')), 'mock never puts made-up numbers on a real company');
   assert.ok(snap.local.every((l) => l.topThree.length <= 3));
@@ -28,6 +34,8 @@ test('snapshot repository filters and sorts by date', async () => {
   const gpt = await repo.aiAnswers({ engine: 'chatgpt', promptId: 'best-hvac-orland' });
   assert.equal(gpt.length, 12);
   assert.equal(await repo.takenAt(), snap.takenAt);
+  assert.ok((await repo.rankings({ device: 'mobile' })).every((r) => r.device === 'mobile'));
+  assert.deepEqual((await repo.notes()).map((n) => n.date), [...(snap.notes ?? [])].map((n) => n.date).sort());
 });
 
 test('snapshot mode reads KV once per request and explains what is missing', async () => {

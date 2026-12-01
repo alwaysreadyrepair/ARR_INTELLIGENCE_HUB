@@ -3,9 +3,33 @@ import assert from 'node:assert/strict';
 import { freshness, newest } from './freshness.ts';
 import { load } from './load.ts';
 import { cdd, hdd, median, pearson, ratio, sqftBand } from './stats.ts';
-import { bucket, niceMax, ticks } from './charts.ts';
+import { bucket, domain, niceMax, ticks } from './charts.ts';
 import { enumParam, href, intParam, rangeDates, readGlobalFilters } from './filters.ts';
 import { weatherStress } from './weather.ts';
+import { correlationWord, mentionShare, normalDelta, normalPhrase, peakIndex, pointsDelta, shareBuiltBefore } from './takeaway.ts';
+
+test('takeaway: change indicators only from a real baseline, worded with their sign', () => {
+  assert.deepEqual(pointsDelta(0.34, 0.28, 'since last refresh'), { text: '+6 pts since last refresh', dir: 'up', good: true });
+  assert.deepEqual(pointsDelta(0.2, 0.25, 'x'), { text: '−5 pts x', dir: 'down', good: false });
+  assert.deepEqual(pointsDelta(0.3, 0.3, 'x'), { text: '±0 pts x', dir: 'flat', good: undefined });
+  assert.equal(pointsDelta(0.3, null, 'x'), undefined);
+  assert.deepEqual(normalDelta(118, 100), { text: '+18% vs normal', dir: 'up' });
+  assert.equal(normalDelta(5, 0), undefined);
+  assert.equal(normalPhrase(94, 100), '6% below normal');
+  assert.equal(normalPhrase(100, 100), 'right at normal');
+  assert.equal(correlationWord(0.82), 'closely');
+  assert.equal(correlationWord(0.45), 'loosely');
+  assert.equal(correlationWord(0.1), 'barely');
+  assert.equal(correlationWord(-0.6), 'inversely (loosely)');
+  assert.equal(correlationWord(null), null);
+  assert.equal(shareBuiltBefore([{ decade: 1960, homes: 30 }, { decade: 1970, homes: 30 }, { decade: 1980, homes: 40 }], 1980), 0.6);
+  assert.equal(shareBuiltBefore([], 1980), null);
+  assert.equal(peakIndex([3, 9, 9, 1]), 1);
+  assert.equal(peakIndex([]), -1);
+  assert.equal(mentionShare({ a: { mentioned: 1, answered: 4 }, b: { mentioned: 3, answered: 4 } }), 0.5);
+  assert.equal(mentionShare({ a: { mentioned: 0, answered: 0 } }), null);
+  assert.equal(mentionShare(undefined), null);
+});
 
 const NOW = new Date('2026-09-24T15:00:00Z');
 
@@ -52,6 +76,19 @@ test('stats', () => {
   assert.equal(pearson([1, 2], [1, 2]), null);
   assert.ok(Math.abs(pearson([1, 2, 3, 4], [2, 4, 6, 8])! - 1) < 1e-9);
   assert.ok(Math.abs(pearson([1, 2, 3, 4], [8, 6, 4, 2])! + 1) < 1e-9);
+});
+
+test('charts: y domain is zero-based and stretches below zero for negative values', () => {
+  const pos = domain([3, 180]);
+  assert.deepEqual([pos.lo, pos.hi, pos.ticks], [0, 200, [0, 50, 100, 150, 200]]);
+  assert.equal(pos.at(100), 50);
+  const neg = domain([-7, 22, 61]);
+  assert.deepEqual([neg.lo, neg.hi], [-20, 80]);
+  assert.deepEqual(neg.ticks, [-20, 0, 20, 40, 60, 80]);
+  assert.ok(neg.ticks.includes(0));
+  assert.equal(neg.at(neg.lo), 0);
+  assert.equal(neg.at(neg.hi), 100);
+  assert.deepEqual(domain([]).ticks, [0, 0.25, 0.5, 0.75, 1]);
 });
 
 test('charts: niceMax and bucketing', () => {

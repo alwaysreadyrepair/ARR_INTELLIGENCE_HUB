@@ -1,10 +1,12 @@
 ---
 /* Horizontal bars as HTML, for ranked categories with long labels (territories, decades, issue kinds).
- * Values are printed beside every bar, so it doubles as its own table. */
+ * Values are printed beside every bar, so it doubles as its own table.
+ * Mark one row `own` (ARR among competitors) and it takes the accent colour, bold, while the rest go muted:
+ * one highlighted bar reads faster than ten equally loud ones. */
 import { num, pct } from '../../lib/format.ts';
 
 interface Props {
-  rows: { label: string; value: number; detail?: string; href?: string }[];
+  rows: { label: string; value: number; detail?: string; href?: string; own?: boolean }[];
   color?: string;
   /** Show values as a share of this total instead of raw counts. */
   shareOf?: number;
@@ -12,22 +14,25 @@ interface Props {
 }
 const { rows, color = 'var(--series-1)', shareOf, max } = Astro.props;
 const top = max ?? Math.max(1, ...rows.map((r) => r.value));
+const highlighting = rows.some((r) => r.own);
+const fill = (own?: boolean) => (!highlighting ? color : own ? 'var(--accent)' : 'var(--series-muted)');
 ---
 <ul class="bars">
   {rows.map((r) => (
-    <li data-tip={`${r.label}: ${num(r.value)}${shareOf ? ` (${pct(r.value / shareOf)})` : ''}${r.detail ? `\n${r.detail}` : ''}`}>
+    <li class:list={{ own: r.own }} data-tip={`${r.label}: ${num(r.value)}${shareOf ? ` (${pct(r.value / shareOf)})` : ''}${r.detail ? `\n${r.detail}` : ''}`}>
       <span class="lbl">{r.href ? <a href={r.href}>{r.label}</a> : r.label}</span>
-      <span class="track"><span class="fill" style={`width:${(r.value / top) * 100}%;background:${color}`}></span></span>
+      <span class="track"><span class="fill" style={`width:${(r.value / top) * 100}%;background:${fill(r.own)}`}></span></span>
       <span class="val num">{shareOf ? pct(r.value / shareOf) : num(r.value)}</span>
     </li>
   ))}
 </ul>
 
 <style>
-  .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-  li { display: grid; grid-template-columns: minmax(90px, 34%) 1fr 64px; gap: 10px; align-items: center; font-size: var(--fs-sm); }
+  .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li { display: grid; grid-template-columns: minmax(90px, 34%) 1fr 56px; gap: 10px; align-items: center; font-size: var(--fs-sm); }
   .lbl { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .track { height: 10px; background: rgba(255, 255, 255, 0.04); border-radius: 0 4px 4px 0; }
-  .fill { display: block; height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .track { height: 10px; background: rgba(255, 255, 255, 0.04); border-radius: 0 3px 3px 0; }
+  .fill { display: block; height: 100%; border-radius: 0 3px 3px 0; min-width: 2px; }
   .val { color: var(--text-1); }
+  .own .lbl, .own .val { color: var(--text-1); font-weight: 700; }
 </style>

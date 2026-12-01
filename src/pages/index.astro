@@ -15,6 +15,7 @@ import { href, rangeDates, readGlobalFilters } from '../lib/filters.ts';
 import { COUNTY_LABEL, HEATING_LABEL, num, pct, relative, SOURCE_LABEL } from '../lib/format.ts';
 import { ratio } from '../lib/stats.ts';
 import { weatherAreaFor, weatherStress } from '../lib/weather.ts';
+import { normalDelta, shareBuiltBefore } from '../lib/takeaway.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
@@ -51,32 +52,36 @@ const jobList = hasData(jobs) ? jobs.data : [];
 const activeJobs = jobList.filter((j) => j.status === 'running' || j.status === 'queued');
 const failedJobs = jobList.filter((j) => j.status === 'failed' || j.status === 'partial');
 const s = hasData(stress) ? stress.data : null;
-const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-other)'];
+const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-muted)'];
+// The stress KPI's change is against the 1991–2020 normal for the same 7 days, on whichever load dominates.
+const heating = s ? s.hdd >= s.cdd : true;
+const stressDelta = s ? (heating ? normalDelta(s.hdd, s.hddNormal) : normalDelta(s.cdd, s.cddNormal)) : undefined;
+const pre1980 = p ? shareBuiltBefore(p.byDecade, 1980) : null;
+const profileTakeaway = pre1980 != null ? `${pct(pre1980)} of homes were built before 1980.` : undefined;
+const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention` : '';
 ---
 <Shell title="Overview" question="What we know about the homes in ARR's territory, how complete and current it is, and what the weather is doing to demand.">
   <div class="grid cols-4">
     <Kpi label="Homes indexed" value={num(indexed)} detail={`${num(zips.filter((a) => a.homesIndexed > 0).length)} of ${zips.length} ZIPs · ${townships.filter((t) => t.homesIndexed > 0).length} of ${townships.length} townships`} href={href('/properties', url)} error={covErr} />
     <Kpi label="Coverage completeness" value={pct(ratio(indexed, expected))} detail={`${num(indexed)} of ~${num(expected)} residential parcels`} href={href('/coverage', url)} error={covErr} />
     <Kpi label="Refreshed in 30 days" value={num(refreshed30)} detail={`${pct(ratio(refreshed30, indexed))} of indexed homes`} href={href('/coverage', url)} error={covErr} />
-    <Kpi label="Weather stress · 7 days" value={s ? (s.mode === 'cooling' ? `${num(s.cdd)} CDD` : `${num(s.hdd)} HDD`) : '—'}
-      detail={s ? (s.mode === 'cooling' ? `vs normal ${num(s.cddNormal)} · ${s.area.name}` : `vs normal ${num(s.hddNormal)} · ${s.area.name}`) : undefined}
-      href={href('/weather', url)} error={stress.status === 'error' ? stress.message : undefined}
-      status={s ? (s.level === 'high' ? 'moderate' : s.level === 'low' ? 'minor' : 'current') : undefined} statusLabel={s?.label} />
-  </div>
-  <div class="grid cols-4 secondary">
-    <Kpi size="sm" label="Median home age" value={p?.medianYearBuilt ? `${now.getFullYear() - p.medianYearBuilt} yrs` : '—'} detail={p?.medianYearBuilt ? `Built ${p.medianYearBuilt} · ${num(p.yearBuiltUnknown)} unknown` : undefined} href={href('/markets', url)} error={profile.status === 'error' ? profile.message : undefined} />
-    <Kpi size="sm" label="Median sq ft" value={p?.medianSqft ? num(p.medianSqft) : '—'} detail="Above-grade living area" href={href('/markets', url)} error={profile.status === 'error' ? profile.message : undefined} />
-    <Kpi size="sm" label="HVAC permit on record" value={p ? pct(ratio(p.withHvacPermit, p.homes)) : '—'} detail={p ? `${num(p.withHvacPermit)} homes · Cook permits only` : undefined} href={href('/properties', url)} error={profile.status === 'error' ? profile.message : undefined} />
-    <Kpi size="sm" label="Ingestion jobs" value={`${activeJobs.length} active`} detail={`${failedJobs.length} failed or partial · ${jobList.length} total`} href={href('/imports', url)} error={jobs.status === 'error' ? jobs.message : undefined} status={failedJobs.length ? 'failed' : undefined} statusLabel={`${failedJobs.length} need attention`} />
+    <Kpi label="Weather stress, last 7 days" value={s ? s.label : '—'} delta={stressDelta}
+      detail={s ? `${heating ? `${s.hdd} heating degree days vs ${s.hddNormal}` : `${s.cdd} cooling degree days vs ${s.cddNormal}`} normal · ${s.area.name}` : undefined}
+      href={href('/weather', url)} error={stress.status === 'error' ? stress.message : undefined} />
   </div>
 
   <div class="grid split">
     <Panel feature title="Territory map" subtitle="Coverage completeness by ZIP. Click a tile for detail." result={coverage} source="Coverage index (assessor extracts)">
       {hasData(coverage) && <TerritoryMap areas={coverage.data} />}
     </Panel>
-    <Panel title="Housing profile" subtitle={p ? `${p.label} · ${num(p.homes)} homes` : undefined} result={profile} source={g.source ? SOURCE_LABEL[g.source] : 'County assessor records'} emptyText="No homes match these filters.">
+    <Panel title="Housing profile" takeaway={profileTakeaway} subtitle={p ? `${p.label} · ${num(p.homes)} homes` : undefined} result={profile} source={g.source ? SOURCE_LABEL[g.source] : 'County assessor records'} emptyText="No homes match these filters.">
       {p && (
         <div class="profile">
+          <dl class="facts">
+            <div><dt>Median home age</dt><dd>{p.medianYearBuilt ? `${now.getFullYear() - p.medianYearBuilt} yrs` : '—'}</dd><dd class="muted small">{p.medianYearBuilt ? `built ${p.medianYearBuilt}` : 'no year on record'}</dd></div>
+            <div><dt>Median size</dt><dd>{p.medianSqft ? `${num(p.medianSqft)} sq ft` : '—'}</dd><dd class="muted small">above-grade living area</dd></div>
+            <div><dt>HVAC permit on record</dt><dd>{pct(ratio(p.withHvacPermit, p.homes))}</dd><dd class="muted small">Cook permits only</dd></div>
+          </dl>
           <div>
             <h3 class="h">Year built</h3>
             <Columns title="Homes by decade built" height={150} unit=" homes" labelEvery={2}
@@ -89,7 +94,7 @@ const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'va
           </div>
           <div>
             <h3 class="h">Heating type</h3>
-            <Share parts={p.byHeatingType.map((h, i) => ({ label: HEATING_LABEL[h.type] ?? h.type, value: h.homes, color: heatColors[i] ?? 'var(--series-other)' }))} />
+            <Share parts={p.byHeatingType.map((h, i) => ({ label: HEATING_LABEL[h.type] ?? h.type, value: h.homes, color: heatColors[i] ?? 'var(--series-muted)' }))} />
           </div>
         </div>
       )}
@@ -123,7 +128,7 @@ const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'va
   </div>
 
   <div class="grid cols-3">
-    <Panel title="Import jobs" result={jobs} source="Ingestion log" emptyText="No import jobs yet.">
+    <Panel title="Import jobs" subtitle={`${activeJobs.length} active · ${jobList.length} total${failedNote}`} result={jobs} source="Ingestion log" emptyText="No import jobs yet.">
       <div slot="actions"><a class="small" href={href('/imports', url)}>All jobs →</a></div>
       <ul class="list">
         {jobList.slice(0, 5).map((j) => (
@@ -157,8 +162,12 @@ const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'va
 <style>
   .profile { display: grid; gap: 18px; }
   .profile > * { min-width: 0; }
-  .h { font: 500 var(--fs-xs)/1.4 var(--mono); letter-spacing: 0.04em; color: var(--text-2); margin-bottom: 8px; }
-  .secondary { margin-top: -4px; }
+  .h { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; margin-bottom: 8px; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .facts dt { font-size: var(--fs-xs); color: var(--text-3); }
+  .facts dd { margin: 0; }
+  .facts dd:first-of-type { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  @media (max-width: 520px) { .facts { grid-template-columns: minmax(0, 1fr); } }
   .list { list-style: none; margin: 0; padding: 0; display: grid; }
   .list li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
   .list li:last-child { border-bottom: 0; }

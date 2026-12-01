@@ -5,12 +5,16 @@
  * with .example domains, so no real company is ever shown with made-up numbers. */
 
 import type {
-  AiAnswer, AiEngine, AuditIssue, AuditPage, CompetitorProfile, GridResult, GscMetrics, GscPageRow, GscQueryRow, KeywordMetric, LocalPackResult,
-  RankObservation, SearchConsoleData, SeoBrand, SeoSnapshot, SeoSpend, SiteAudit
+  AiAnswer, AiEngine, AuditIssue, AuditPage, CompetitorProfile, GridResult, GscMetrics, GscPageRow, GscQueryRow, KeywordIntent, KeywordMetric, LocalPackResult,
+  RankObservation, SearchConsoleData, SeoBrand, SeoSnapshot, SeoSpend, SerpResult, SiteAudit
 } from '../../domain/seo.ts';
 import { rng } from '../../lib/rng.ts';
+import { BRAND, DEVICES, ENGINES, GRID, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, LOCAL_KEYWORDS, MARKETS, marketsFor, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../seo/targets.ts';
+
+/** Directories that rank for everything. Real domains are fine here: they're shown as directories, with no
+ *  invented business figures attached. */
+const DIRECTORIES_ON_PAGE = ['yelp.com', 'angi.com', 'homeadvisor.com', 'facebook.com', 'youtube.com', 'bbb.org'];
 import { gridPoints, milesBetween } from '../../lib/seo/grid.ts';
-import { BRAND, ENGINES, GRID, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, LOCAL_KEYWORDS, MARKETS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../seo/targets.ts';
 
 const DAY = 86_400_000;
 const WEEKS = 12;
@@ -45,25 +49,50 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
   const dates = Array.from({ length: WEEKS }, (_, i) => isoDay(lastMonday - (WEEKS - 1 - i) * 7 * DAY));
   const latest = dates[dates.length - 1]!;
 
-  // ── Organic rankings: a random walk per keyword × market, drifting slightly better over the quarter. ──
+  // ── Organic rankings: a random walk per keyword × market × device, drifting slightly better over the quarter.
+  // Everyone else on the page walks too, so competitor visibility has a trend. Positions are unique per page. ──
   const rankings: RankObservation[] = [];
+  const others = [...COMPETITORS.map((c) => c.domain), ...DIRECTORIES_ON_PAGE];
   for (const k of KEYWORDS) {
-    for (const m of MARKETS) {
-      const dist = MARKET_DISTANCE[m.id] ?? 3;
-      let pos = Math.max(1, Math.round(r.normal(3 + dist * 5 + (k.service === 'boiler' ? 8 : 0), 3)));
-      const absent = r.next() < 0.06 * dist;
-      for (const date of dates) {
-        pos = Math.min(60, Math.max(1, Math.round(pos + r.normal(-0.15, 1.4))));
-        const position = absent || pos > RANK_DEPTH ? null : pos;
-        const comp = r.pick(COMPETITORS);
-        const features = ['local_pack', ...(r.next() < 0.55 ? ['people_also_ask'] : []), ...(r.next() < 0.35 ? ['ai_overview'] : [])];
-        rankings.push({
-          date, keyword: k.keyword, marketId: m.id, position,
-          url: position == null ? null : `https://${SITE_DOMAIN}${k.service === 'general' ? '/' : `/${k.service}`}`,
-          topCompetitor: position === 1 ? null : { domain: comp.domain, position: position == null ? r.int(1, 3) : Math.max(1, Math.min(position - 1, r.int(1, 3))) },
-          features,
-          inLocalPack: dist <= 1 ? r.next() < 0.7 : r.next() < 0.2
-        });
+    for (const m of marketsFor(k, MARKETS)) {
+      for (const device of DEVICES) {
+        const dist = MARKET_DISTANCE[m.id] ?? 3;
+        let pos = Math.max(1, Math.round(r.normal(3 + dist * 5 + (k.service === 'boiler' ? 8 : 0) + (device === 'mobile' ? 1.5 : 0), 3)));
+        const absent = r.next() < 0.06 * dist;
+        const score = new Map(others.map((d) => [d, r.normal(DIRECTORIES_ON_PAGE.includes(d) ? 7 : 9, 5)]));
+        // Not everyone ranks for everything: each domain is on this results page or it isn't.
+        const onPage = others.filter((d) => r.next() < (DIRECTORIES_ON_PAGE.includes(d) ? 0.7 : 0.55));
+        const page = `https://${SITE_DOMAIN}${k.service === 'general' ? '/' : `/${k.service}`}`;
+        const cityPage = `https://${SITE_DOMAIN}/service-area/${m.id}`;
+        const splits = r.next() < 0.25; // a second ARR page competes for this search
+        for (const date of dates) {
+          pos = Math.min(60, Math.max(1, Math.round(pos + r.normal(-0.15, 1.4))));
+          for (const d of others) score.set(d, score.get(d)! + r.normal(0, 1.2));
+          const position = absent || pos > RANK_DEPTH ? null : pos;
+          const second = position != null && splits && r.next() < 0.8 ? Math.min(RANK_DEPTH, position + r.int(2, 14)) : null;
+          // Fill the other slots best score first, skipping ARR's.
+          const taken = new Set([position, second].filter((x): x is number => x != null));
+          let slot = 1;
+          const results: SerpResult[] = [];
+          for (const d of [...onPage].sort((a, b) => score.get(a)! - score.get(b)!)) {
+            while (taken.has(slot)) slot++;
+            results.push({ domain: d, position: slot++ });
+          }
+          if (position != null) results.push({ domain: SITE_DOMAIN, position });
+          results.sort((a, b) => a.position - b.position);
+          const above = results.filter((x) => x.domain !== SITE_DOMAIN && (position == null || x.position < position));
+          const features = ['local_pack', ...(r.next() < 0.55 ? ['people_also_ask'] : []), ...(r.next() < 0.35 ? ['ai_overview'] : []), ...(r.next() < 0.3 ? ['images'] : []), ...(r.next() < 0.2 ? ['video'] : []), ...(r.next() < 0.15 ? ['google_reviews'] : [])];
+          const inLocalPack = dist <= 1 ? r.next() < 0.7 : r.next() < 0.2;
+          const url = position == null ? null : r.next() < 0.1 ? `${page}?utm_source=gbp&utm_medium=organic` : page;
+          rankings.push({
+            date, keyword: k.keyword, marketId: m.id, device, position, url,
+            topCompetitor: above[0] ?? null,
+            features, inLocalPack,
+            urls: position == null ? [] : [{ url: url!, position }, ...(second != null ? [{ url: cityPage, position: second }] : [])],
+            results: results.slice(0, 20),
+            owned: [...(inLocalPack ? ['local_pack'] : []), ...features.filter((f) => (f === 'ai_overview' && r.next() < 0.3) || (f === 'people_also_ask' && r.next() < 0.15))]
+          });
+        }
       }
     }
   }
@@ -90,7 +119,7 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
   const grid = buildMockGrid(dates.slice(-4));
 
   // ── AI answers: every prompt × engine every week. ARR shows up more often over time. ──
-  const BASE: Record<AiEngine, number> = { perplexity: 0.42, chatgpt: 0.26, gemini: 0.2, claude: 0.2, google_ai_overview: 0.16 };
+  const BASE: Record<AiEngine, number> = { perplexity: 0.42, chatgpt: 0.26, gemini: 0.2, claude: 0.2, google_ai_overview: 0.16, google_ai_mode: 0.22 };
   const ai: AiAnswer[] = [];
   for (const p of PROMPTS) {
     for (const engine of ENGINES) {
@@ -122,18 +151,21 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
       const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12 + i, 1));
       return { month: d.toISOString().slice(0, 7), volume: Math.round(base * shape[d.getUTCMonth()]! * r.normal(1, 0.06)) };
     });
+    const searchVolume = Math.round(monthly.reduce((s, x) => s + x.volume, 0) / 12);
     return {
-      keyword: k.keyword, service: k.service,
-      searchVolume: Math.round(monthly.reduce((s, x) => s + x.volume, 0) / 12),
-      cpc: Math.round(r.normal(18, 7) * 100) / 100,
+      keyword: k.keyword, service: k.service, searchVolume,
+      cpc: Math.round(Math.max(1.5, r.normal(18, 7)) * 100) / 100,
       competition: r.pick(['MEDIUM', 'HIGH', 'HIGH'] as const),
-      monthly
+      monthly,
+      nationalVolume: searchVolume * r.int(70, 140),
+      intent: r.pick<KeywordIntent>(['commercial', 'commercial', 'transactional', 'informational']),
+      difficulty: r.int(12, 64)
     };
   });
 
   // ── Competitor footprints. ──
   const appearances = new Map<string, number>();
-  for (const row of rankings) if (row.date === latest && row.topCompetitor) appearances.set(row.topCompetitor.domain, (appearances.get(row.topCompetitor.domain) ?? 0) + 1);
+  for (const row of rankings) if (row.date === latest && row.device === 'desktop') for (const x of row.results ?? []) if (x.position <= 10) appearances.set(x.domain, (appearances.get(x.domain) ?? 0) + 1);
   const competitors: CompetitorProfile[] = [BRAND, ...COMPETITORS].map((b) => ({
     domain: b.domain, name: b.name, own: b.own,
     organicKeywords: b.own ? 412 : r.int(150, 1900),
@@ -141,7 +173,7 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
     top3Keywords: b.own ? 61 : r.int(20, 260),
     referringDomains: b.own ? 138 : r.int(60, 900),
     backlinks: b.own ? 2210 : r.int(800, 24000),
-    trackedAppearances: b.own ? rankings.filter((x) => x.date === latest && x.position != null && x.position <= 10).length : (appearances.get(b.domain) ?? 0) + r.int(4, 30)
+    trackedAppearances: b.own ? rankings.filter((x) => x.date === latest && x.device === 'desktop' && x.position != null && x.position <= 10).length : (appearances.get(b.domain) ?? 0)
   }));
 
   // ── Site audit. ──
@@ -176,7 +208,7 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
   };
 
   const spend: SeoSpend[] = dates.flatMap((date, i) => [
-    { date, area: 'rankings' as const, calls: KEYWORDS.length * MARKETS.length, usd: Math.round(KEYWORDS.length * MARKETS.length * 0.002 * 100) / 100 },
+    { date, area: 'rankings' as const, calls: KEYWORDS.length * MARKETS.length * DEVICES.length, usd: Math.round(KEYWORDS.length * MARKETS.length * DEVICES.length * 0.01 * 100) / 100 },
     { date, area: 'ai' as const, calls: PROMPTS.length * ENGINES.length, usd: Math.round(PROMPTS.length * ENGINES.length * 0.012 * 100) / 100 },
     ...(i >= WEEKS - 4 ? [{ date, area: 'grid' as const, calls: GRID.keywords.length * 54, usd: Math.round(GRID.keywords.length * 54 * 0.004 * 100) / 100 }] : []),
     ...(i >= WEEKS - 6 ? [{ date, area: 'local' as const, calls: LOCAL_KEYWORDS.length * MARKETS.length, usd: Math.round(LOCAL_KEYWORDS.length * MARKETS.length * 0.002 * 100) / 100 }] : []),
@@ -186,9 +218,13 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
   return {
     version: 1,
     takenAt: new Date(lastMonday + 7 * 3_600_000).toISOString(),
-    targets: { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors: COMPETITORS, rankDepth: RANK_DEPTH },
+    targets: { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors: COMPETITORS, rankDepth: RANK_DEPTH, devices: DEVICES, directories: NOT_COMPETITORS },
     rankings, local, grid, ai, keywords, competitors, audit, spend,
-    searchConsole: buildMockSearchConsole(now, new Date(lastMonday + 7 * 3_600_000).toISOString())
+    searchConsole: buildMockSearchConsole(now, new Date(lastMonday + 7 * 3_600_000).toISOString()),
+    notes: [
+      { date: dates[WEEKS - 9]!, text: 'Sample note: Google Business Profile categories updated' },
+      { date: dates[WEEKS - 4]!, text: 'Sample note: new Orland Park service-area page published' }
+    ]
   };
 }
 

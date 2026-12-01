@@ -1,0 +1,60 @@
+---
+/* Scatter of labelled points on two linear axes (e.g. average position vs searches ranked). `invertY` puts low
+ * values at the top, for positions where 1 is best. Points are labelled directly; the table view has the numbers. */
+import { axisLabel, niceMax, ticks } from '../../lib/charts.ts';
+import { num } from '../../lib/format.ts';
+
+interface Props {
+  /** `quiet` points get no text label (hover and the table still name them), so clusters stay readable. */
+  points: { label: string; x: number; y: number; color?: string; strong?: boolean; quiet?: boolean }[];
+  xLabel: string;
+  yLabel: string;
+  invertY?: boolean;
+  yMax?: number;
+  height?: number;
+  title: string;
+}
+const { points, xLabel, yLabel, invertY, yMax, height = 260, title } = Astro.props;
+const W = 560, PL = 44, PR = 20, PT = 14, PB = 40;
+const plotW = W - PL - PR, plotH = height - PT - PB;
+const xMax = niceMax(Math.max(1, ...points.map((p) => p.x)));
+const yTop = yMax ?? niceMax(Math.max(1, ...points.map((p) => p.y)));
+const px = (x: number) => PL + (x / xMax) * plotW;
+const py = (y: number) => (invertY ? PT + (y / yTop) * plotH : PT + plotH - (y / yTop) * plotH);
+const fmt = (v: number) => (Number.isInteger(v) ? num(v) : v.toFixed(1));
+---
+<figure class="chart">
+  <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={title}>
+    {ticks(yTop).map((t) => (
+      <g>
+        <line x1={PL} x2={W - PR} y1={py(t)} y2={py(t)} class="sg" />
+        <text x={PL - 6} y={py(t) + 3.5} class="sa" text-anchor="end">{axisLabel(t)}</text>
+      </g>
+    ))}
+    {ticks(xMax).map((t) => <text x={px(t)} y={PT + plotH + 14} class="sa" text-anchor="middle">{axisLabel(t)}</text>)}
+    <line x1={PL} x2={W - PR} y1={PT + plotH} y2={PT + plotH} class="sb" />
+    <text x={PL + plotW / 2} y={height - 4} class="sa" text-anchor="middle">{xLabel}</text>
+    <text x={12} y={PT + plotH / 2} class="sa" text-anchor="middle" transform={`rotate(-90 12 ${PT + plotH / 2})`}>{yLabel}</text>
+    {points.map((p) => (
+      <g data-tip={`${p.label}\n${xLabel}: ${fmt(p.x)}\n${yLabel}: ${fmt(p.y)}`}>
+        <circle cx={px(p.x)} cy={py(p.y)} r={p.strong ? 7 : 5} fill={p.color ?? 'var(--series-1)'} stroke="var(--surface-1)" stroke-width="1.5" />
+        {!p.quiet && <text x={px(p.x) + 9} y={py(p.y) + 3.5} class:list={['sa', { strong: p.strong }]}>{p.label}</text>}
+      </g>
+    ))}
+  </svg>
+  <details class="tv">
+    <summary>Table</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th></th><th class="num">{xLabel}</th><th class="num">{yLabel}</th></tr></thead>
+      <tbody>{points.map((p) => <tr><td>{p.label}</td><td class="num">{fmt(p.x)}</td><td class="num">{fmt(p.y)}</td></tr>)}</tbody>
+    </table></div>
+  </details>
+</figure>
+
+<style>
+  svg { width: 100%; min-width: 380px; height: auto; display: block; }
+  .sg { stroke: var(--grid, var(--border)); stroke-width: 1; }
+  .sb { stroke: var(--border-strong); stroke-width: 1; }
+  .sa { fill: var(--text-3); font-size: var(--fs-xs); }
+  .strong { fill: var(--text-1); font-weight: 650; }
+</style>

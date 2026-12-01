@@ -1,23 +1,122 @@
 ---
 import Shell from '../../components/layout/Shell.astro';
 import SeoTabs from '../../components/seo/SeoTabs.astro';
+import TrackingFilters from '../../components/seo/TrackingFilters.astro';
+import Delta from '../../components/seo/Delta.astro';
+import Pos from '../../components/seo/Pos.astro';
 import Panel from '../../components/ui/Panel.astro';
 import BarList from '../../components/charts/BarList.astro';
+import Scatter from '../../components/charts/Scatter.astro';
 import { load, hasData } from '../../lib/load.ts';
+import { href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
+import { sentence } from '../../lib/seo/stats.ts';
+import { exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
+import { DEVICE_LABEL, positionOf } from '../../lib/seo/tracking.ts';
+import { DEPTHS, domainTable, readDomainQuery } from '../../lib/seo/tables.ts';
 import type { CompetitorProfile } from '../../domain/seo.ts';
 
 const { repos, now, simulate } = Astro.locals;
+const url = Astro.url;
 const seo = repos.seo;
 const takenAt = await seo.takenAt().catch(() => null);
 const comp = await load(() => seo.competitors(), { simulate, now, asOf: () => takenAt, staleKind: 'seo' });
 const rows = hasData(comp) ? [...comp.data].sort((a, b) => Number(b.own) - Number(a.own) || b.trackedAppearances - a.trackedAppearances) : [];
-const bar = (key: keyof CompetitorProfile) => rows.map((r) => ({ label: r.own ? "ARR (us)" : r.name, value: Number(r[key] ?? 0) })).sort((a, b) => b.value - a.value);
----
-<Shell title="Competitors" question="Which contractors show up in the searches ARR cares about, and how their search footprint compares to ours." filters={{}}>
-  <SeoTabs />
+const bar = (key: keyof CompetitorProfile) => rows.map((r) => ({ label: r.own ? "ARR (us)" : r.name, value: Number(r[key] ?? 0), own: r.own })).sort((a, b) => b.value - a.value);
 
-  <Panel title="Search footprint" subtitle="Competitors are the domains that show up most in our own tracked searches, minus directories like Yelp and Angi." result={comp} source="DataForSEO Labs (US) · DataForSEO Backlinks · our rank checks" flush emptyText="No competitor data yet.">
+// Every domain on the tracked results pages.
+const d = await loadTracking(seo, url, { simulate, now });
+const { t, f, dates, p, ranks, marketName } = d;
+const q = readDomainQuery(url);
+const domains = domainTable(d, q);
+const PER = 25;
+const pages = Math.max(1, Math.ceil(domains.length / PER));
+const pageNo = Math.min(q.page, pages);
+const shown = domains.slice((pageNo - 1) * PER, pageNo * PER);
+const ours = domains.find((x) => x.own);
+const weakestTracked = Math.min(...domains.filter((x) => x.tracked).map((x) => x.visibility), Infinity);
+const potential = domains.filter((x) => !x.own && !x.tracked && !x.directory && x.visibility > (Number.isFinite(weakestTracked) ? weakestTracked : 0)).slice(0, 5);
+const mapPoints = domains.filter((x) => x.own || x.tracked || x.visibility >= (domains[9]?.visibility ?? 0)).slice(0, 12).map((x, i) => ({
+  label: x.own ? 'ARR' : x.domain, x: x.searches, y: Math.round(x.avgPosition * 10) / 10, quiet: !x.own && i >= 3,
+  color: x.own ? 'var(--accent)' : x.directory ? 'var(--series-muted, #5d6b82)' : 'var(--series-3)', strong: x.own
+}));
+
+// Head to head: ARR plus up to four domains, search by search.
+const vs = (url.searchParams.get('vs') ?? '').split(',').map((x) => x.trim()).filter((x) => domains.some((y) => y.domain === x && !y.own)).slice(0, 4);
+const latestRows = p ? d.rows.filter((r) => r.date === p.to) : [];
+const multiDevice = (t?.devices?.length ?? 1) > 1;
+const keep = (extra: Record<string, string | number | undefined>) => href('/seo/competitors', url, {
+  from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device, service: f.service, tag: f.tag,
+  depth: q.depth === 20 ? undefined : q.depth, directories: q.directories ? undefined : 'hide', vs: vs.join(',') || undefined, ...extra
+});
+const toggleVs = (domain: string) => keep({ vs: (vs.includes(domain) ? vs.filter((x) => x !== domain) : [...vs, domain].slice(-4)).join(',') || undefined });
+const leaderTakeaway = ours && domains[0] ? (domains[0].own ? `ARR is the most visible domain on these searches at ${visText(ours.visibility)}.` : `${domains[0].domain} leads at ${visText(domains[0].visibility)}; ARR is #${domains.indexOf(ours) + 1} at ${visText(ours.visibility)}.`) : undefined;
+---
+<Shell title="Competitors" question="Who else shows up on the searches ARR cares about, how visible they are next to us, and how their wider search footprint compares." filters={{}}>
+  <SeoTabs />
+  <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['depth', 'directories', 'vs']}>
+    <label>Depth<select name="depth" onchange="this.form.requestSubmit()">{DEPTHS.map((x) => <option value={x} selected={x === q.depth}>Top {x}</option>)}</select></label>
+  </TrackingFilters>
+
+  {potential.length > 0 && (
+    <p class="warnline" role="status">Not tracked yet, but more visible than a tracked competitor: {potential.map((x, i) => <>{i > 0 && ', '}<strong>{x.domain}</strong> ({visText(x.visibility)})</>)}. Tracked competitors are the most frequent contractors in the top 10; these may be worth watching.</p>
+  )}
+
+  <Panel title="Visibility leaderboard" takeaway={leaderTakeaway} subtitle={`Every domain in the top ${q.depth} of the tracked searches, ${periodText(p)}. Searches counts where the domain appears; average position counts the rest as 100, ± is how uneven its rankings are.`} result={ranks} source="DataForSEO SERP (Google organic) · click-through estimate" flush emptyText="No rank checks match these filters.">
+    <div slot="actions" class="acts">
+      <a href={keep({ directories: q.directories ? 'hide' : undefined, page: undefined })} class:list={['chip', { on: !q.directories }]}>{q.directories ? 'Hide directories' : 'Directories hidden'}</a>
+      <a class="small" href={exportHref('competitors', url)} download>CSV</a>
+    </div>
+    <div class="table-wrap"><table class="wide">
+      <thead><tr><th class="num">#</th><th>Domain</th><th class="num">Visibility</th><th class="num">Change</th><th class="num">Est. traffic</th><th class="num">Searches</th><th class="num">Avg. position</th><th class="num">Top 3</th><th class="num">Top 10</th><th class="num">Top 20</th><th>Compare</th></tr></thead>
+      <tbody>{shown.map((x, i) => (
+        <tr class:list={{ us: x.own }}>
+          <td class="num muted">{(pageNo - 1) * PER + i + 1}</td>
+          <td>{x.own ? 'alwaysreadyrepair.com' : x.domain}{x.own ? <span class="badge you">You</span> : x.tracked ? <span class="badge">Tracked</span> : x.directory ? <span class="badge dir">Directory</span> : null}</td>
+          <td class="num">{visText(x.visibility)}</td>
+          <td class="num"><Delta value={x.visibility - x.prevVisibility} kind="pts" /></td>
+          <td class="num">{x.traffic.toFixed(1)}</td>
+          <td class="num">{num(x.searches)}</td>
+          <td class="num">{x.avgPosition.toFixed(1)} <span class="muted small">± {x.spread.toFixed(1)}</span></td>
+          <td class="num">{num(x.top3)}</td><td class="num">{num(x.top10)}</td><td class="num">{num(x.top20)}</td>
+          <td>{!x.own && <a href={toggleVs(x.domain)} class:list={['chip', { on: vs.includes(x.domain) }]}>{vs.includes(x.domain) ? 'Comparing' : 'Compare'}</a>}</td>
+        </tr>
+      ))}</tbody>
+    </table></div>
+    {pages > 1 && (
+      <nav class="pager" aria-label="Pages">
+        {pageNo > 1 ? <a href={keep({ page: pageNo - 1 })}>← Previous</a> : <span class="muted">← Previous</span>}
+        <span>Page {pageNo} of {pages} · {num(domains.length)} domains</span>
+        {pageNo < pages ? <a href={keep({ page: pageNo + 1 })}>Next →</a> : <span class="muted">Next →</span>}
+      </nav>
+    )}
+  </Panel>
+
+  <div class="grid split">
+    <Panel title="Competition map" subtitle="Each domain's reach (searches it appears in) against its average position. Lower and to the right is stronger. ARR and the three most visible domains are labelled; hover the rest." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+      {mapPoints.length > 0 && <Scatter title="Domains by searches ranked and average position" points={mapPoints} xLabel="Searches present" yLabel="Average position" invertY yMax={100} />}
+    </Panel>
+    <Panel title="Rankings distribution" subtitle={`How many searches each domain has in the top 3, 10 and 20, latest refresh.`} result={ranks} source="DataForSEO SERP (Google organic)">
+      <BarList rows={domains.filter((x) => x.own || x.tracked).slice(0, 10).map((x) => ({ label: x.own ? 'ARR (us)' : x.domain, value: x.top10, detail: `Top 3: ${x.top3} · Top 10: ${x.top10} · Top 20: ${x.top20}`, own: x.own }))} />
+      <p class="muted small note">Bars are top-10 searches; hover for top 3 and top 20.</p>
+    </Panel>
+  </div>
+
+  {vs.length > 0 && (
+    <Panel title="Head to head" subtitle={`ARR against ${vs.join(', ')} on every tracked search, latest refresh.`} result={ranks} source="DataForSEO SERP (Google organic, top 20)" flush>
+      <a slot="actions" class="small" href={keep({ vs: undefined })}>Clear</a>
+      <div class="table-wrap"><table class="wide">
+        <thead><tr><th>Search</th><th class="num">ARR</th>{vs.map((x) => <th class="num">{x}</th>)}</tr></thead>
+        <tbody>{latestRows.map((r) => (
+          <tr><td>{sentence(r.keyword)}<span class="muted small d">{marketName(r.marketId)}{multiDevice ? ` · ${DEVICE_LABEL[r.device ?? 'desktop']}` : ''}</span></td>
+            <td class="num"><Pos position={r.position} /></td>
+            {vs.map((x) => <td class="num"><Pos position={positionOf(r, x, t!.domain)} /></td>)}</tr>
+        ))}</tbody>
+      </table></div>
+    </Panel>
+  )}
+
+  <Panel title="Search footprint" subtitle="The tracked competitors are the contractors that show up most in our own tracked searches, minus directories like Yelp and Angi. US-wide figures." result={comp} source="DataForSEO Labs (US) · DataForSEO Backlinks · our rank checks" flush emptyText="No competitor data yet.">
     <div class="table-wrap"><table>
       <thead><tr><th>Company</th><th class="num">In our searches</th><th class="num">Keywords ranked</th><th class="num">Top-3 keywords</th><th class="num">Est. visits / mo</th><th class="num">Referring domains</th><th class="num">Backlinks</th></tr></thead>
       <tbody>{rows.map((r) => (
@@ -35,7 +134,7 @@ const bar = (key: keyof CompetitorProfile) => rows.map((r) => ({ label: r.own ? 
   </Panel>
 
   <div class="grid cols-2">
-    <Panel title="Showing up in our searches" subtitle="Top-10 appearances across the tracked keyword × city checks, latest refresh." result={comp} source="Our rank checks (DataForSEO SERP)">
+    <Panel title="Showing up in our searches" subtitle="Top-10 appearances across the tracked keyword × city checks (desktop), latest refresh." result={comp} source="Our rank checks (DataForSEO SERP)">
       <BarList rows={bar('trackedAppearances')} />
     </Panel>
     <Panel title="Referring domains" subtitle="Distinct sites linking to each domain. Links from local and trade sites are what move local rankings." result={comp} source="DataForSEO Backlinks">
@@ -43,11 +142,21 @@ const bar = (key: keyof CompetitorProfile) => rows.map((r) => ({ label: r.own ? 
     </Panel>
   </div>
 
-  <p class="muted small">"Est. visits" is DataForSEO's traffic estimate from rankings and click-through curves, the same for every company here. It is useful for comparison, not as anyone's real analytics.</p>
+  <p class="muted small">Visibility and the leaderboard's traffic are the Hub's click-through estimates on the tracked searches. "Est. visits" in the footprint table is DataForSEO's US-wide estimate. Both are for comparison, not anyone's real analytics. Tracked competitors are discovered by the refresh; directories are listed in <span class="mono">src/data/seo/targets.ts</span>.</p>
 </Shell>
 
 <style>
   table td:first-child, table th:first-child { padding-left: 18px; }
   .d { display: block; }
   tr.us { background: var(--accent-dim); }
+  .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .chip { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; }
+  .chip.on { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
+  .chip:hover { text-decoration: none; color: var(--text-1); }
+  .badge { margin-left: 6px; font-size: var(--fs-xs); padding: 0 5px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-2); }
+  .badge.you { border-color: var(--accent); color: var(--text-1); }
+  .badge.dir { color: var(--text-3); }
+  .warnline { font-size: var(--fs-sm); padding: 8px 12px; border-radius: 6px; color: var(--text-1); background: rgba(255, 204, 4, 0.08); border: 1px solid rgba(255, 204, 4, 0.35); }
+  .pager { display: flex; gap: 16px; justify-content: center; align-items: center; padding: 10px; font-size: var(--fs-sm); }
+  .note { margin-top: 8px; }
 </style>

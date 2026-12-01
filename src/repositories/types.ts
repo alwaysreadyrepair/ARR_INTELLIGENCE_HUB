@@ -13,7 +13,7 @@ import type {
   WeatherForecast, WeatherNormal, WeatherObservation
 } from '../domain/types.ts';
 import type {
-  AiAnswer, AiEngine, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SeoService, SeoSpend, SeoTargets, SiteAudit,
+  AiAnswer, AiEngine, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
   SearchConsoleData
 } from '../domain/seo.ts';
 import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, ReferrerCount, VisitDay, Window, ZoneDay } from '../domain/traffic.ts';
@@ -134,7 +134,9 @@ export interface SeoRepository {
   /** When the data was collected; null when there is none. */
   takenAt(): Promise<string | null>;
   targets(): Promise<SeoTargets>;
-  rankings(filter?: { marketId?: string; service?: SeoService }): Promise<RankObservation[]>;
+  rankings(filter?: { marketId?: string; service?: SeoService; device?: SeoDevice }): Promise<RankObservation[]>;
+  /** Dated notes for the trend charts. */
+  notes(): Promise<SeoNote[]>;
   local(filter?: { marketId?: string }): Promise<LocalPackResult[]>;
   /** Map-pack grid results, every refresh that has them. Empty until a refresh runs the grid step. */
   grid(filter?: { keyword?: string }): Promise<GridResult[]>;

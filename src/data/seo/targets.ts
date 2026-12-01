@@ -7,7 +7,7 @@
  * Competitors are not listed here. The refresh discovers them from who actually shows up in the tracked searches,
  * minus the directories below, so the list can't drift from reality. */
 
-import type { AiEngine, AiPrompt, SeoBrand, SeoMarket, TrackedKeyword } from '../../domain/seo.ts';
+import type { AiEngine, AiPrompt, SeoBrand, SeoDevice, SeoMarket, TrackedKeyword } from '../../domain/seo.ts';
 
 export const SITE_DOMAIN = 'alwaysreadyrepair.com';
 
@@ -36,20 +36,26 @@ export const MARKETS: SeoMarket[] = [
   { id: 'frankfort', city: 'Frankfort', locationName: 'Frankfort,Illinois,United States', lat: 41.4959, lon: -87.8487 }
 ];
 
+/* Tags are free-form and a keyword can carry several; the Tags report rolls visibility up by tag. Add `markets` to
+ * check a keyword in some cities only (a keyword with the city in it needs just that city). */
 export const KEYWORDS: TrackedKeyword[] = [
-  { keyword: 'furnace repair', service: 'furnace' },
-  { keyword: 'furnace replacement', service: 'furnace' },
-  { keyword: 'furnace installation', service: 'furnace' },
-  { keyword: 'furnace tune up', service: 'maintenance' },
-  { keyword: 'ac repair', service: 'ac' },
-  { keyword: 'ac replacement', service: 'ac' },
-  { keyword: 'air conditioner installation', service: 'ac' },
-  { keyword: 'heat pump installation', service: 'heat-pump' },
-  { keyword: 'boiler repair', service: 'boiler' },
-  { keyword: 'emergency hvac repair', service: 'emergency' },
-  { keyword: 'hvac company', service: 'general' },
-  { keyword: 'hvac repair', service: 'general' }
+  { keyword: 'furnace repair', service: 'furnace', tags: ['heating', 'repair', 'money'] },
+  { keyword: 'furnace replacement', service: 'furnace', tags: ['heating', 'replacement', 'money'] },
+  { keyword: 'furnace installation', service: 'furnace', tags: ['heating', 'replacement'] },
+  { keyword: 'furnace tune up', service: 'maintenance', tags: ['heating', 'maintenance'] },
+  { keyword: 'ac repair', service: 'ac', tags: ['cooling', 'repair', 'money'] },
+  { keyword: 'ac replacement', service: 'ac', tags: ['cooling', 'replacement', 'money'] },
+  { keyword: 'air conditioner installation', service: 'ac', tags: ['cooling', 'replacement'] },
+  { keyword: 'heat pump installation', service: 'heat-pump', tags: ['heating', 'cooling', 'replacement'] },
+  { keyword: 'boiler repair', service: 'boiler', tags: ['heating', 'repair'] },
+  { keyword: 'emergency hvac repair', service: 'emergency', tags: ['repair', 'emergency', 'money'] },
+  { keyword: 'hvac company', service: 'general', tags: ['brand-category', 'money'] },
+  { keyword: 'hvac repair', service: 'general', tags: ['repair', 'money'] }
 ];
+
+/** Each rank check runs once per device. Mobile doubles the organic calls (about +$0.84 a refresh at list prices);
+ *  drop it here to halve them. */
+export const DEVICES: SeoDevice[] = ['desktop', 'mobile'];
 
 /** Also checked on Google Maps in every market. The map pack is where most local service calls start. */
 export const LOCAL_KEYWORDS = ['hvac company', 'furnace repair', 'ac repair', 'furnace replacement'];
@@ -60,19 +66,20 @@ export const LOCAL_KEYWORDS = ['hvac company', 'furnace repair', 'ac repair', 'f
  *  miles across, close to what a phone shows). */
 export const GRID = { keywords: ['hvac company', 'furnace repair'], spacingMiles: 2, marginMiles: 1, zoom: 14 };
 
-/** Unbranded questions. A prompt that names ARR would only measure whether the engine can echo it back. */
+/** Unbranded questions. A prompt that names ARR would only measure whether the engine can echo it back. `keyword`
+ *  ties a prompt to the tracked keyword it stands for, so Devices & Locations can show both side by side. */
 export const PROMPTS: AiPrompt[] = [
-  { id: 'best-hvac-orland', text: 'Who is the best HVAC company in Orland Park, IL?', service: 'general' },
-  { id: 'furnace-cost-south-suburbs', text: 'How much does a new furnace cost in the south suburbs of Chicago, and who has upfront pricing?', service: 'furnace' },
-  { id: 'upfront-pricing-tinley', text: 'Which heating and cooling companies near Tinley Park, IL show their prices online?', service: 'general' },
-  { id: 'furnace-out-oak-lawn', text: 'My furnace stopped working in Oak Lawn, IL. Who can come out today?', service: 'emergency' },
-  { id: 'ac-replace-palos', text: 'Best company to replace central air conditioning in Palos Heights, IL', service: 'ac' },
-  { id: 'heat-pump-chicago-suburbs', text: 'Is a heat pump worth it in the Chicago suburbs, and who installs them near Orland Park?', service: 'heat-pump' },
-  { id: 'boiler-homer-glen', text: 'Who services and repairs boilers near Homer Glen, IL?', service: 'boiler' },
-  { id: 'maintenance-plan-mokena', text: 'Which HVAC companies near Mokena, IL offer a good maintenance plan?', service: 'maintenance' }
+  { id: 'best-hvac-orland', text: 'Who is the best HVAC company in Orland Park, IL?', service: 'general', keyword: 'hvac company' },
+  { id: 'furnace-cost-south-suburbs', text: 'How much does a new furnace cost in the south suburbs of Chicago, and who has upfront pricing?', service: 'furnace', keyword: 'furnace replacement' },
+  { id: 'upfront-pricing-tinley', text: 'Which heating and cooling companies near Tinley Park, IL show their prices online?', service: 'general', keyword: 'hvac repair' },
+  { id: 'furnace-out-oak-lawn', text: 'My furnace stopped working in Oak Lawn, IL. Who can come out today?', service: 'emergency', keyword: 'emergency hvac repair' },
+  { id: 'ac-replace-palos', text: 'Best company to replace central air conditioning in Palos Heights, IL', service: 'ac', keyword: 'ac replacement' },
+  { id: 'heat-pump-chicago-suburbs', text: 'Is a heat pump worth it in the Chicago suburbs, and who installs them near Orland Park?', service: 'heat-pump', keyword: 'heat pump installation' },
+  { id: 'boiler-homer-glen', text: 'Who services and repairs boilers near Homer Glen, IL?', service: 'boiler', keyword: 'boiler repair' },
+  { id: 'maintenance-plan-mokena', text: 'Which HVAC companies near Mokena, IL offer a good maintenance plan?', service: 'maintenance', keyword: 'furnace tune up' }
 ];
 
-export const ENGINES: AiEngine[] = ['chatgpt', 'claude', 'perplexity', 'gemini', 'google_ai_overview'];
+export const ENGINES: AiEngine[] = ['chatgpt', 'claude', 'perplexity', 'gemini', 'google_ai_overview', 'google_ai_mode'];
 
 /** Engines the refresh asks straight through their own API when credentials are in the environment
  *  (OPENAI_API_KEY for ChatGPT, ANTHROPIC_API_KEY for Claude), instead of through DataForSEO. Direct calls run the
@@ -102,3 +109,6 @@ export const RANK_DEPTH = 50;
 
 /** How many discovered competitors to profile and to match in AI answers. */
 export const COMPETITOR_LIMIT = 8;
+
+/** The markets a keyword is checked in: its own list, or every market. */
+export const marketsFor = (k: TrackedKeyword, markets: SeoMarket[] = MARKETS) => (k.markets ? markets.filter((m) => k.markets!.includes(m.id)) : markets);

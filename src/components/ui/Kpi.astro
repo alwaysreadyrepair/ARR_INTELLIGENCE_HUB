@@ -1,12 +1,15 @@
 ---
-/* A headline number. The value is the chart here, so there's no plot. `detail` says what the number is
- * made of, so it can be checked. */
+/* A headline number. The value is the chart here, so there's no plot. `delta` says how it moved against a stated
+ * baseline (previous refresh, climate normal); pass it only when that baseline is real data. `detail` says what
+ * the number is made of, so it can be checked. */
 import Status from './Status.astro';
+import type { Delta } from '../../lib/takeaway.ts';
 
 interface Props {
   label: string;
   value: string;
   detail?: string;
+  delta?: Delta;
   status?: string;
   statusLabel?: string;
   href?: string;
@@ -15,12 +18,15 @@ interface Props {
   /** 'sm' for a secondary strip of supporting numbers under the headline KPIs. */
   size?: 'md' | 'sm';
 }
-const { label, value, detail, status, statusLabel, href, error, size = 'md' } = Astro.props;
+const { label, value, detail, delta, status, statusLabel, href, error, size = 'md' } = Astro.props;
 const Tag = href ? 'a' : 'div';
+const arrow = delta ? { up: '▲', down: '▼', flat: '■' }[delta.dir] : '';
+const tone = delta?.good == null || delta.dir === 'flat' ? 'neutral' : delta.good ? 'good' : 'bad';
 ---
 <Tag class:list={['kpi', size, { link: href }]} href={href}>
   <span class="label">{label}</span>
   <span class:list={['value', { long: !error && value.length > 9 }]}>{error ? '—' : value}</span>
+  {!error && delta && <span class:list={['delta', tone]}><span aria-hidden="true">{arrow}</span> {delta.text}</span>}
   {error ? <span class="detail err">{error}</span> : detail && <span class="detail">{detail}</span>}
   {status && !error && <span class="st"><Status value={status} label={statusLabel} /></span>}
 </Tag>
@@ -36,6 +42,12 @@ const Tag = href ? 'a' : 'div';
   .value { font: 650 var(--fs-kpi)/1.15 var(--font); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .value.long { font-size: 22px; line-height: 1.25; }
   .detail { font-size: var(--fs-sm); color: var(--text-2); }
+  .link { transition: border-color 0.1s, background-color 0.1s; }
+  .delta { font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .delta span { font-size: 10px; }
+  .neutral { color: var(--text-2); }
+  .good { color: var(--good); }
+  .bad { color: var(--critical); }
   .err { color: var(--critical); }
   .st { margin-top: 4px; }
 

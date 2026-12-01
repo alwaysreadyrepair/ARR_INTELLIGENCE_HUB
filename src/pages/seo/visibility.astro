@@ -1,0 +1,189 @@
+---
+/* The position-tracking landscape: how visible ARR is in the tracked Google searches, what changed between two
+ * refreshes and why, with a short view of every report below it. */
+import Shell from '../../components/layout/Shell.astro';
+import SeoTabs from '../../components/seo/SeoTabs.astro';
+import TrackingFilters from '../../components/seo/TrackingFilters.astro';
+import ChartNotes from '../../components/seo/ChartNotes.astro';
+import Delta from '../../components/seo/Delta.astro';
+import Pos from '../../components/seo/Pos.astro';
+import Panel from '../../components/ui/Panel.astro';
+import Kpi from '../../components/ui/Kpi.astro';
+import Lines from '../../components/charts/Lines.astro';
+import Columns from '../../components/charts/Columns.astro';
+import { errorOf } from '../../lib/load.ts';
+import { href } from '../../lib/filters.ts';
+import { num, pct } from '../../lib/format.ts';
+import { sentence, shortDate } from '../../lib/seo/stats.ts';
+import { loadTracking, periodText, visText } from '../../lib/seo/page.ts';
+import {
+  cannibalization, compare, DEVICE_LABEL, declined, domainStats, featureLabel, featureStats, improved, isDirectory, metrics, metricsTrend, pageStats,
+  summarize, tagStats, targetStats, topNMoves
+} from '../../lib/seo/tracking.ts';
+import type { Delta as KpiDelta } from '../../lib/takeaway.ts';
+
+const { repos, now, simulate } = Astro.locals;
+const url = Astro.url;
+const d = await loadTracking(repos.seo, url, { simulate, now });
+const { t, f, rows, dates, p, vol, ranks, kwMetrics, notes, marketName } = d;
+
+const at = (date: string) => rows.filter((r) => r.date === date);
+const mNow = p ? metrics(at(p.to), vol) : null;
+const mBefore = p ? metrics(at(p.from), vol) : null;
+const trend = metricsTrend(rows, vol);
+const changes = p ? compare(rows, p, vol) : [];
+const tiles = [3, 10, 20, 100].map((n) => ({ n, ...topNMoves(changes, n) }));
+const up = changes.filter(improved).length, down = changes.filter(declined).length;
+const gains = changes.filter((c) => c.visDelta > 0).sort((a, b) => b.visDelta - a.visDelta).slice(0, 6);
+const losses = changes.filter((c) => c.visDelta < 0).sort((a, b) => a.visDelta - b.visDelta).slice(0, 6);
+const summary = p && t ? summarize({ rows, p, vol, t, kwMetrics, label: { market: marketName, date: shortDate, keyword: sentence } }) : [];
+const domains = p && t ? domainStats(rows, p, vol, t.domain) : [];
+const tracked = new Set(t?.competitors.map((c) => c.domain));
+const topDomains = domains.filter((x) => x.own || tracked.has(x.domain) || !isDirectory(x.domain, t?.directories)).slice(0, 6);
+const tags = p && t ? tagStats(rows, p, t, kwMetrics, vol).slice(0, 6) : [];
+const pages = p ? pageStats(rows, p, vol).filter((x) => x.status !== 'lost').slice(0, 6) : [];
+const features = p ? featureStats(at(p.to)) : [];
+const cannibal = p ? cannibalization(at(p.to), vol) : null;
+const places = p ? targetStats(rows, p, vol) : [];
+const multiDevice = (t?.devices?.length ?? 1) > 1;
+const where = (c: { keyword: string; marketId: string; device: string }) => `${marketName(c.marketId)}${multiDevice ? ` · ${c.device}` : ''}`;
+
+const delta = (nowV: number | null | undefined, before: number | null | undefined, unit: 'pts' | 'num' | 'pos'): KpiDelta | undefined => {
+  if (nowV == null || before == null || !p || p.from === p.to) return undefined;
+  const v = nowV - before;
+  const shown = unit === 'pts' ? v * 100 : v;
+  const flat = Math.abs(shown) < (unit === 'num' ? 0.05 : 0.005);
+  const text = `${flat ? '±0' : `${shown > 0 ? '+' : '−'}${Math.abs(shown).toFixed(unit === 'num' ? 1 : 2)}`}${unit === 'pts' ? ' pts' : ''} since ${shortDate(p.from)}`;
+  return { text, dir: flat ? 'flat' : v > 0 ? 'up' : 'down', good: flat ? undefined : unit === 'pos' ? v < 0 : v > 0 };
+};
+const dist = [
+  { name: 'Positions 1–3', color: 'var(--series-1)', values: trend.map((x) => x.top3) },
+  { name: '4–10', color: 'var(--series-3)', values: trend.map((x) => x.top10 - x.top3) },
+  { name: '11–20', color: 'var(--series-4)', values: trend.map((x) => x.top20 - x.top10) },
+  { name: '21 or lower', color: 'var(--series-2)', values: trend.map((x) => x.ranked - x.top20) },
+  { name: 'Not ranked', color: '#5d6b82', values: trend.map((x) => x.checks - x.ranked) }
+];
+const linkWith = (path: string, extra: Record<string, string | undefined> = {}) => href(path, url, { from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device, service: f.service, tag: f.tag, ...extra });
+const visTakeaway = mNow && mBefore && p && p.from !== p.to ? `ARR's visibility is ${visText(mNow.visibility)}, ${mNow.visibility >= mBefore.visibility ? 'up' : 'down'} from ${visText(mBefore.visibility)} on ${shortDate(p.from)}.` : undefined;
+---
+<Shell title="Visibility" question="How visible ARR is across every tracked Google search, what changed between two refreshes, and where to look next." filters={{}}>
+  <SeoTabs />
+  <TrackingFilters t={t} f={f} dates={dates} period={p} />
+
+  <div class="grid cols-4">
+    <Kpi label="Visibility" value={mNow ? visText(mNow.visibility) : '—'} delta={delta(mNow?.visibility, mBefore?.visibility, 'pts')} detail={mNow ? `Click share across ${num(mNow.checks)} searches (estimate)` : undefined} error={errorOf(ranks)} />
+    <Kpi label="Est. traffic" value={mNow ? num(Math.round(mNow.traffic * 10) / 10) : '—'} delta={delta(mNow?.traffic, mBefore?.traffic, 'num')} detail="Visits a month from these searches (estimate)" error={errorOf(ranks)} />
+    <Kpi label="Average position" value={mNow?.avgPosition != null ? mNow.avgPosition.toFixed(1) : '—'} delta={delta(mNow?.avgPosition, mBefore?.avgPosition, 'pos')} detail="Not ranked counts as 100. Lower is better." error={errorOf(ranks)} />
+    <Kpi label="Improved vs declined" value={p ? `${num(up)} / ${num(down)}` : '—'} detail={p ? `Searches that moved, ${periodText(p)}` : undefined} href={linkWith('/seo/rankings')} error={errorOf(ranks)} />
+  </div>
+
+  <div class="grid split">
+    <Panel title="Visibility over time" takeaway={visTakeaway} subtitle="Estimated click share across the tracked searches, per refresh. #1 earns 100% of a search's clicks, #2 about a third, page two almost none." result={ranks} source="DataForSEO SERP · click-through estimate" emptyText="No rank checks match these filters.">
+      {trend.length > 0 && (
+        <Lines title="Visibility by refresh" unit="%" height={210} labelEvery={Math.ceil(trend.length / 6)}
+          buckets={trend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.checks)} searches` }))}
+          series={[{ name: 'Visibility', color: 'var(--series-1)', values: trend.map((x) => Math.round(x.visibility * 1000) / 10) }]} />
+      )}
+      <ChartNotes notes={notes} dates={trend.map((x) => x.date)} />
+    </Panel>
+    <Panel title="What changed" subtitle={p ? periodText(p) : undefined} result={ranks} source="Computed from the rank checks">
+      <ul class="summary">{summary.map((s) => <li>{s}</li>)}</ul>
+    </Panel>
+  </div>
+
+  <div class="grid split">
+    <Panel title="Rankings distribution" subtitle="Tracked searches by where ARR ranks, per refresh." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+      {trend.length > 0 && (
+        <Columns title="Searches by ARR's ranking band, per refresh" height={220} unit=" searches" labelEvery={Math.ceil(trend.length / 6)}
+          buckets={trend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.checks)} searches` }))} series={dist} />
+      )}
+    </Panel>
+    <Panel title="Top 3, 10, 20 and 100" subtitle={p ? `Searches in each band now, with entries and exits, ${periodText(p)}.` : undefined} result={ranks} source="DataForSEO SERP (Google organic)">
+      <div class="table-wrap"><table>
+        <thead><tr><th>Band</th><th class="num">Now</th><th class="num">New</th><th class="num">Lost</th></tr></thead>
+        <tbody>{tiles.map((x) => (
+          <tr><td>Top {x.n}</td><td class="num"><strong>{num(x.now)}</strong></td><td class="num"><Delta value={x.gained} /></td><td class="num"><Delta value={-x.lost} /></td></tr>
+        ))}</tbody>
+      </table></div>
+    </Panel>
+  </div>
+
+  <div class="grid cols-2">
+    <Panel title="Positive impact" subtitle="Searches that added the most visibility." result={ranks} source="Computed from the rank checks" flush emptyText="No rank checks yet.">
+      {gains.length ? (
+        <div class="table-wrap"><table>
+          <thead><tr><th>Keyword</th><th>Where</th><th class="num">Position</th><th class="num">Visibility</th></tr></thead>
+          <tbody>{gains.map((c) => <tr><td>{sentence(c.keyword)}</td><td class="small">{where(c)}</td><td class="num"><Pos position={c.to} delta={c.delta} /></td><td class="num"><Delta value={c.visDelta} kind="pts" /></td></tr>)}</tbody>
+        </table></div>
+      ) : <p class="muted pad">Nothing gained visibility in this period.</p>}
+    </Panel>
+    <Panel title="Negative impact" subtitle="Searches that lost the most visibility." result={ranks} source="Computed from the rank checks" flush emptyText="No rank checks yet.">
+      {losses.length ? (
+        <div class="table-wrap"><table>
+          <thead><tr><th>Keyword</th><th>Where</th><th class="num">Position</th><th class="num">Visibility</th></tr></thead>
+          <tbody>{losses.map((c) => <tr><td>{sentence(c.keyword)}</td><td class="small">{where(c)}</td><td class="num"><Pos position={c.to} delta={c.delta} /></td><td class="num"><Delta value={c.visDelta} kind="pts" /></td></tr>)}</tbody>
+        </table></div>
+      ) : <p class="muted pad">Nothing lost visibility in this period.</p>}
+    </Panel>
+  </div>
+
+  <div class="grid cols-2">
+    <Panel title="Competitors" subtitle="Visibility on the same searches. Directories are on the Competitors tab." result={ranks} source="DataForSEO SERP (Google organic, top 20)" flush>
+      <a slot="actions" class="small" href={linkWith('/seo/competitors')}>All domains →</a>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Domain</th><th class="num">Visibility</th><th class="num">Change</th></tr></thead>
+        <tbody>{topDomains.map((x) => <tr class:list={{ us: x.own }}><td>{x.own ? 'alwaysreadyrepair.com (us)' : x.domain}</td><td class="num">{visText(x.visibility)}</td><td class="num"><Delta value={x.visibility - x.prevVisibility} kind="pts" /></td></tr>)}</tbody>
+      </table></div>
+    </Panel>
+    <Panel title="Tags" subtitle="Visibility of each group of keywords." result={ranks} source="Computed from the rank checks" flush emptyText="No tags yet.">
+      <a slot="actions" class="small" href={linkWith('/seo/tags')}>All tags →</a>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Tag</th><th class="num">Keywords</th><th class="num">Visibility</th><th class="num">Change</th></tr></thead>
+        <tbody>{tags.map((x) => <tr><td><a href={linkWith('/seo/rankings', { tag: x.tag })}>{x.tag}</a></td><td class="num">{num(x.keywords)}</td><td class="num">{visText(x.now.visibility)}</td><td class="num"><Delta value={x.now.visibility - x.before.visibility} kind="pts" /></td></tr>)}</tbody>
+      </table></div>
+    </Panel>
+  </div>
+
+  <div class="grid cols-2">
+    <Panel title="Landing pages" subtitle="ARR pages Google ranks for the tracked searches." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No ARR page ranks yet.">
+      <a slot="actions" class="small" href={linkWith('/seo/pages')}>All pages →</a>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Page</th><th class="num">Searches</th><th class="num">Est. traffic</th><th class="num">Change</th></tr></thead>
+        <tbody>{pages.map((x) => <tr><td class="mono small">{x.url.replace(/^https?:\/\/(www\.)?/, '')}{x.tracking && <span class="flag" title="Google is ranking a tracking-tagged URL">tracking URL</span>}</td><td class="num">{num(x.searches)}</td><td class="num">{x.traffic.toFixed(1)}</td><td class="num"><Delta value={x.traffic - x.prevTraffic} /></td></tr>)}</tbody>
+      </table></div>
+    </Panel>
+    <Panel title="SERP features" subtitle={p ? `Latest refresh (${shortDate(p.to)}): how many searches show each feature, and how many show ARR in it.` : undefined} result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No features recorded.">
+      <div class="table-wrap"><table>
+        <thead><tr><th>Feature</th><th class="num">On the page</th><th class="num">ARR in it</th></tr></thead>
+        <tbody>{features.map((x) => <tr><td>{featureLabel(x.feature)}</td><td class="num">{num(x.shown)}</td><td class="num">{num(x.owned)} <span class="muted small">({pct(x.shown ? x.owned / x.shown : 0)})</span></td></tr>)}</tbody>
+      </table></div>
+    </Panel>
+  </div>
+
+  <div class="grid cols-2">
+    <Panel title="Cannibalization" subtitle="Searches where two or more ARR pages rank, so they split Google's attention." result={ranks} source="DataForSEO SERP (Google organic)">
+      <a slot="actions" class="small" href={linkWith('/seo/pages', { view: 'cannibal' })}>Details →</a>
+      {cannibal && <p class="big"><strong>{pct(cannibal.health)}</strong> <span class="muted">healthy: {num(cannibal.affected.length)} of {num(cannibal.ranked)} ranked searches have more than one ARR page</span></p>}
+    </Panel>
+    <Panel title="Visibility by location" subtitle="Each city and device, latest refresh." result={ranks} source="DataForSEO SERP (Google organic)" flush>
+      <a slot="actions" class="small" href={linkWith('/seo/locations')}>Devices & locations →</a>
+      <div class="table-wrap"><table>
+        <thead><tr><th>City</th>{multiDevice && <th>Device</th>}<th class="num">Visibility</th><th class="num">Change</th></tr></thead>
+        <tbody>{places.slice(0, 8).map((x) => <tr><td>{marketName(x.marketId)}</td>{multiDevice && <td>{DEVICE_LABEL[x.device]}</td>}<td class="num">{visText(x.now.visibility)}</td><td class="num"><Delta value={x.now.visibility - x.before.visibility} kind="pts" /></td></tr>)}</tbody>
+      </table></div>
+    </Panel>
+  </div>
+
+  <p class="muted small">Visibility and traffic are estimates: positions times an approximate click-through curve, times Chicago-market search volume split evenly across the cities and devices each keyword is checked in. They're for comparing over time and against competitors, not real analytics. Average position counts a search ARR doesn't rank in as 100.</p>
+</Shell>
+
+<style>
+  .summary { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); }
+  .pad { padding: 8px 18px; }
+  .big { font-size: var(--fs-md); }
+  .big strong { font: 650 var(--fs-kpi)/1.1 var(--font); letter-spacing: -0.02em; color: var(--accent); margin-right: 6px; }
+  .flag { margin-left: 6px; font-family: var(--font); font-size: var(--fs-xs); color: var(--warn); border: 1px solid rgba(255, 204, 4, 0.4); border-radius: 4px; padding: 0 4px; }
+  tr.us { background: var(--accent-dim); }
+  td.mono { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+</style>

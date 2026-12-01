@@ -12,21 +12,27 @@ try {
 } catch {
   // The panels report the failure themselves; the tab bar shouldn't.
 }
+// `tracking` tabs share the period / city / device / tag filters, so moving between them keeps the view.
 const TABS = [
   { path: '/seo', label: 'Overview' },
-  { path: '/seo/ai', label: 'AI answers' },
+  { path: '/seo/visibility', label: 'Visibility', tracking: true },
+  { path: '/seo/rankings', label: 'Rankings', tracking: true },
+  { path: '/seo/pages', label: 'Pages', tracking: true },
+  { path: '/seo/tags', label: 'Tags', tracking: true },
+  { path: '/seo/locations', label: 'Devices & locations', tracking: true },
+  { path: '/seo/competitors', label: 'Competitors', tracking: true },
   { path: '/seo/search-console', label: 'Search Console' },
-  { path: '/seo/rankings', label: 'Rankings' },
   { path: '/seo/local', label: 'Map pack' },
+  { path: '/seo/ai', label: 'AI answers' },
   { path: '/seo/keywords', label: 'Keywords' },
-  { path: '/seo/competitors', label: 'Competitors' },
   { path: '/seo/audit', label: 'Site audit' }
 ];
+const shared = Object.fromEntries(['from', 'to', 'market', 'device', 'service', 'tag'].map((k) => [k, url.searchParams.get(k) ?? undefined]));
 ---
 <div class="seo-head">
   <nav class="tabs" aria-label="SEO & AEO sections">
     {TABS.map((t) => (
-      <a href={href(t.path, url)} class:list={['tab', { on: url.pathname === t.path }]} aria-current={url.pathname === t.path ? 'page' : undefined}>{t.label}</a>
+      <a href={href(t.path, url, t.tracking ? shared : {})} class:list={['tab', { on: url.pathname === t.path }]} aria-current={url.pathname === t.path ? 'page' : undefined}>{t.label}</a>
     ))}
   </nav>
   <p class="src muted small">
@@ -34,6 +40,7 @@ const TABS = [
     {repos.seo.kind === 'mock'
       ? <>Synthetic data. Run <span class="mono">npm run seo:refresh</span> and set <span class="mono">SEO_DATA_SOURCE=snapshot</span> for ARR's own.</>
       : <>Last refresh <span title={dateTime(takenAt)}>{relative(takenAt, now)}</span> · <span class="mono">npm run seo:refresh</span></>}
+    <button class="print" type="button" onclick="window.print()">Print / PDF</button>
   </p>
 </div>
 
@@ -50,4 +57,13 @@ const TABS = [
   .src :global(svg) { vertical-align: -2px; margin-right: 4px; }
   .src .mono { overflow-wrap: anywhere; }
   .src .mono { font-size: var(--fs-xs); }
+  .print { margin-left: 10px; background: none; border: 1px solid var(--border-strong); border-radius: 6px; padding: 1px 8px; color: var(--text-2); font-size: var(--fs-xs); cursor: pointer; }
+  .print:hover { color: var(--text-1); }
+  /* Print / save as PDF: the report only, on white. */
+  @media print {
+    :global(.side), :global(.skip), .tabs, .print, :global(form), :global(.ph-actions), :global(.tv) { display: none !important; }
+    :global(body) { background: #fff !important; color: #111 !important; }
+    :global(.panel), :global(.kpi) { break-inside: avoid; box-shadow: none !important; background: #fff !important; border-color: #ccc !important; color: #111 !important; }
+    :global(.table-wrap) { overflow: visible !important; }
+  }
 </style>

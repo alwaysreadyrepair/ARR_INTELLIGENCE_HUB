@@ -65,17 +65,17 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314284e'/%3E%3Cpath d='M16 6 25 26h-4l-5-11-5 11H7z' fill='%2303bce6'/%3E%3C/svg%3E" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/arr-webclip.png" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <div class="app">
       <aside class="side" aria-label="Primary">
         <a class="brand" href={href('/', url)}>
-          <span class="mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#14284e" /><path d="M16 6 25 26h-4l-5-11-5 11H7z" fill="#03bce6" /><path d="M11.5 22h9" stroke="#ee292f" stroke-width="2.4" /></svg>
-          </span>
-          <span><strong>ARR</strong> Intelligence Hub</span>
+          <!-- Official lockup from alwaysreadyrepair.com; white type, so it only works on a dark ground. -->
+          <img class="mark" src="/arr-logo.svg" alt="Always Ready Repair" width="161" height="60" />
+          <span>Intelligence Hub</span>
         </a>
         <nav aria-label="Sections">
           {NAV_GROUPS.filter((grp) => grp.items.some((n) => shown(n.path))).map((grp) => (
@@ -203,8 +203,8 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
   }
   .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 8px; color: var(--text-1); font-size: var(--fs-md); line-height: 1.2; }
   .brand:hover { text-decoration: none; }
-  .brand strong { font-weight: 700; letter-spacing: 0.02em; }
-  .mark svg { width: 30px; height: 30px; display: block; }
+  .brand { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .mark { display: block; height: 60px; width: auto; }
   nav { display: grid; gap: 14px; }
   .grp { display: grid; gap: 1px; }
   .grp-label { font: 500 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); padding: 0 10px 4px; }

@@ -10,6 +10,7 @@ import { href, intParam, readGlobalFilters } from '../lib/filters.ts';
 import { HEATING_LABEL, num, pct, SOURCE_LABEL } from '../lib/format.ts';
 import { ratio } from '../lib/stats.ts';
 import type { HousingProfile } from '../repositories/types.ts';
+import { peakIndex, shareBuiltBefore } from '../lib/takeaway.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
@@ -29,9 +30,14 @@ const [profile, compare, aged, snapshots] = await Promise.all([
   load(() => repos.markets.snapshotCount(), { ...opts, isEmpty: (n) => n < 2 })
 ]);
 const p = hasData(profile) ? profile.data : null;
-const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-other)'];
+const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-muted)'];
 const preYear = (x: HousingProfile, y: number) => x.byDecade.filter((d) => d.decade + 10 <= y).reduce((s, d) => s + d.homes, 0);
 const sourceLabel = g.source ? SOURCE_LABEL[g.source] : 'County assessor records';
+const peak = p ? p.byDecade[peakIndex(p.byDecade.map((d) => d.homes))] : undefined;
+const pre = p ? shareBuiltBefore(p.byDecade, builtBefore) : null;
+const ageTakeaway = peak && pre != null ? `More homes were built in the ${peak.decade}s than any other decade; ${pct(pre)} predate ${builtBefore}.` : undefined;
+const topHeat = p ? [...p.byHeatingType].filter((h) => h.type !== 'unknown' && h.type !== 'other').sort((a, b) => b.homes - a.homes)[0] : undefined;
+const sizeTakeaway = p && topHeat ? `${pct(ratio(topHeat.homes, p.homes))} heat with ${(HEATING_LABEL[topHeat.type] ?? topHeat.type).toLowerCase()}; ${pct(ratio(p.centralAir.yes, p.homes))} have central air.` : undefined;
 ---
 <Shell title="Market Intelligence" question="What kinds of homes are in each territory, how old they are, and where equipment is most likely due, with every input shown.">
   <div class="grid cols-4">
@@ -58,15 +64,15 @@ const sourceLabel = g.source ? SOURCE_LABEL[g.source] : 'County assessor records
   </Panel>
 
   <div class="grid cols-2">
-    <Panel title="Home-age distribution" subtitle={p ? `${p.label} · homes by decade built` : undefined} result={profile} source={sourceLabel} emptyText="No homes match these filters.">
+    <Panel title="Home-age distribution" takeaway={ageTakeaway} subtitle={p ? `${p.label} · homes by decade built` : undefined} result={profile} source={sourceLabel} emptyText="No homes match these filters.">
       {p && <Columns title="Homes by decade built" height={200} unit=" homes" buckets={p.byDecade.map((d) => ({ label: `${d.decade}s`, tip: `Built ${d.decade}–${d.decade + 9}` }))} series={[{ name: 'Homes', color: 'var(--series-1)', values: p.byDecade.map((d) => d.homes) }]} />}
     </Panel>
-    <Panel title="Size and systems" subtitle={p?.label} result={profile} source={sourceLabel} emptyText="No homes match these filters.">
+    <Panel title="Size and systems" takeaway={sizeTakeaway} subtitle={p?.label} result={profile} source={sourceLabel} emptyText="No homes match these filters.">
       {p && (
         <div class="stack">
           <div><h3 class="h">Square footage</h3><BarList rows={p.bySqftBand.map((b) => ({ label: b.band, value: b.homes }))} shareOf={p.homes} /></div>
           <div><h3 class="h">Heating type</h3><Share parts={p.byHeatingType.map((h, i) => ({ label: HEATING_LABEL[h.type] ?? h.type, value: h.homes, color: heatColors[i]! }))} /></div>
-          <div><h3 class="h">Central air</h3><Share parts={[{ label: 'Yes', value: p.centralAir.yes, color: 'var(--series-1)' }, { label: 'No', value: p.centralAir.no, color: 'var(--series-2)' }, { label: 'Unknown', value: p.centralAir.unknown, color: 'var(--series-other)' }]} /></div>
+          <div><h3 class="h">Central air</h3><Share parts={[{ label: 'Yes', value: p.centralAir.yes, color: 'var(--series-1)' }, { label: 'No', value: p.centralAir.no, color: 'var(--series-2)' }, { label: 'Unknown', value: p.centralAir.unknown, color: 'var(--series-muted)' }]} /></div>
         </div>
       )}
     </Panel>
