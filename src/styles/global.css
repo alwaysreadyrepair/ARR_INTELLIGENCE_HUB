@@ -1,39 +1,39 @@
-/* ARR Intelligence Hub. A quiet dark operations-room theme on the ARR palette (arr-brand): navy surfaces, light blue
- * #03bce6 for data, focus and "you are here", red held back for the one primary action and critical states, yellow
- * only for warnings and the classification strip.
+/* ARR Intelligence Hub. A neutral dark product theme (the "Boom look", after the style study of useboom.ai): charcoal
+ * surfaces, near-white text, an inverted white primary button, violet for focus and "you are here".
  *
- * Polish rules (after the Boom style study):
+ * Rules:
  * - Depth comes from a flat surface ladder, never from shadows or gradients on panels.
- * - Colour carries meaning: status, data series, focus, the active-nav bar. Chrome stays grey-navy.
- * - The intelligence character comes from type: IBM Plex Mono for labels, codes, IDs and timestamps.
- * - Five text sizes, three radii.
- * Dark by design, so there is no light variant. Chart series colours were run through the dataviz validator against
- * --surface-1 (adjacent CVD ΔE ≥ 13, normal-vision ΔE ≥ 19, all ≥ 3:1 contrast). */
+ * - Colour carries meaning: status, data series, focus, the active-nav bar. Chrome stays grey.
+ * - Nunito Sans for headings, Inter for text and numbers, IBM Plex Mono for labels, codes, IDs and timestamps.
+ * - Five text sizes, three radii. One easing curve (--ease) for every transition.
+ * Dark by design, so there is no light variant (the ARR lockup is white type). Chart series colours were validated
+ * against the old navy card; they have not been re-run against --surface-1 here. */
 
 :root {
   color-scheme: dark;
 
   /* Surface ladder, darkest to lightest. Each step is a job, not a mood. */
-  --bg-0: #08101c;          /* sidebar: frames the app */
-  --bg: #0b1422;            /* page canvas */
-  --surface-1: #111c2e;     /* cards and panels */
-  --surface-2: #17243a;     /* raised: inputs, inner cards, popovers */
-  --surface-3: #1e2e4a;     /* selected: active nav, filled tags */
-  --surface-4: #263a5a;     /* hover on raised */
+  --bg-0: #17171a;          /* sidebar: frames the app */
+  --bg: #1e1e22;            /* page canvas */
+  --surface-1: #252529;     /* cards and panels */
+  --surface-2: #2d2d32;     /* raised: inputs, inner cards, popovers */
+  --surface-3: #3a3a40;     /* selected: active nav, filled tags */
+  --surface-4: #45454c;     /* hover on raised */
 
-  --border: #22334f;        /* hairlines between and inside cards */
-  --border-strong: #2f4568; /* buttons, dividers that need to read */
+  --border: #35353a;        /* hairlines between and inside cards */
+  --border-strong: #47474e; /* buttons, dividers that need to read */
   --grid: rgba(255, 255, 255, 0.07); /* chart gridlines */
-  --input: #56719a;         /* form-control outline: ≥ 3:1 against --surface-2 (WCAG 1.4.11) */
+  --input: #7c7c88;         /* form-control outline: ≥ 3:1 against --surface-2 (WCAG 1.4.11) */
 
-  --text-1: #eef2f7;
-  --text-2: #b3c0d2;
-  --text-3: #8595ac;        /* ≥ 4.5:1 on every surface up to --surface-3 */
+  --text-1: #f8f8f8;
+  --text-2: #b6b6c1;
+  --text-3: #a3a3af;        /* ≥ 4.5:1 on every surface up to --surface-3 */
 
-  --accent: #03bce6;        /* ARR light blue: links, focus, active nav, the highlighted series */
-  --accent-dim: rgba(3, 188, 230, 0.12);
-  --action: #d0222a;        /* ARR red, deepened so white text clears 4.5:1 (5.3:1) */
-  --action-hover: #b81d24;
+  --accent: #a78bfa;        /* violet: links, focus, active nav, the highlighted series */
+  --accent-dim: rgba(167, 139, 250, 0.14);
+  --action: #f8f8f8;        /* the one primary action: an inverted, near-white button */
+  --on-action: #17171a;
+  --action-hover: #dcdce0;
   --arr-blue: #084e91;
   --arr-navy: #14284e;
 
@@ -55,12 +55,12 @@
   --seq-5: #22b6db;
 
   /* Status: never reused as a series colour, always shipped with an icon and a label. Pills tint at 15%. */
-  --good: #3fb27f;
-  --warn: #ffcc04;
+  --good: #00bb7f;
+  --warn: #f99c00;
   --serious: #f08a24;
   --critical: #ff6f73;
-  --good-wash: rgba(63, 178, 127, 0.15);
-  --warn-wash: rgba(255, 204, 4, 0.13);
+  --good-wash: rgba(0, 187, 127, 0.15);
+  --warn-wash: rgba(249, 156, 0, 0.14);
   --serious-wash: rgba(240, 138, 36, 0.15);
   --critical-wash: rgba(255, 111, 115, 0.15);
 
@@ -78,18 +78,15 @@
   --radius-pill: 999px;
 
   --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-display: var(--font);
+  --font-display: 'Nunito Sans', var(--font);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
-  /* The plotting-grid backdrop stays, faint, on the canvas only. Panels sit flat on top of it. */
-  background:
-    linear-gradient(rgba(3, 188, 230, 0.028) 1px, transparent 1px) 0 0 / 32px 32px,
-    linear-gradient(90deg, rgba(3, 188, 230, 0.028) 1px, transparent 1px) 0 0 / 32px 32px,
-    var(--bg);
+  background: var(--bg-0); /* the sidebar colour frames the inset content panel */
   color: var(--text-1);
   font: var(--fs-md)/1.5 var(--font);
   font-feature-settings: 'tnum' 1, 'cv11' 1;
@@ -102,9 +99,9 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
 h1, h2, h3 { margin: 0; line-height: 1.25; text-wrap: balance; }
-h1 { font: 650 var(--fs-xl)/1.3 var(--font); letter-spacing: -0.02em; }
-/* Panel titles read like a file header: mono, uppercase, quiet. */
-h2 { font: 500 var(--fs-xs)/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); }
+h1 { font: 700 var(--fs-xl)/1.3 var(--font-display); letter-spacing: -0.01em; }
+/* Panel titles: sentence case, semibold, in the heading face. */
+h2 { font: 700 var(--fs-md)/1.4 var(--font-display); color: var(--text-1); }
 h3 { font-size: var(--fs-md); font-weight: 600; }
 p { margin: 0; }
 
@@ -160,15 +157,16 @@ input[type='text'], input[type='search'], input[type='number'], select {
   background: var(--surface-2); border: 1px solid var(--input); border-radius: var(--radius-sm);
   padding: 6px 10px; min-height: 34px; color: var(--text-1); width: 100%; font-size: var(--fs-sm);
 }
-input:hover, select:hover { border-color: #6a86b0; }
+input:hover, select:hover { border-color: var(--text-3); }
 input::placeholder { color: var(--text-3); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 14px;
   border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface-2);
   color: var(--text-1); font-weight: 600; font-size: var(--fs-sm); cursor: pointer; text-decoration: none; white-space: nowrap;
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease);
 }
 .btn:hover { background: var(--surface-4); text-decoration: none; }
-.btn.primary { background: var(--action); border-color: var(--action); color: #fff; }
+.btn.primary { background: var(--action); border-color: var(--action); color: var(--on-action); }
 .btn.primary:hover { background: var(--action-hover); border-color: var(--action-hover); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn.ghost:hover { background: var(--surface-2); color: var(--text-1); }
@@ -274,5 +272,35 @@ input::placeholder { color: var(--text-3); }
 }
 #hub-tip.on { opacity: 1; transform: none; }
 [data-tip] { cursor: default; }
+
+/* Popover menu on <details>: the table "Display" picker and row menus. Closes on outside click (Shell.astro). */
+.pop { position: relative; display: inline-block; }
+.pop > summary { list-style: none; cursor: pointer; }
+.pop > summary::-webkit-details-marker { display: none; }
+.pop > .pop-body {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 190px; padding: 6px; display: grid; gap: 2px;
+  background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius); text-align: left;
+  animation: rise 0.25s var(--ease);
+}
+.pop-body .item {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--text-1); font-size: var(--fs-sm); text-align: left; cursor: pointer; white-space: nowrap;
+}
+.pop-body .item:hover { background: var(--surface-3); text-decoration: none; }
+.pop-body .item[disabled] { color: var(--text-3); cursor: not-allowed; }
+.pop-body .item[disabled]:hover { background: none; }
+.pop-body hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
+.pop-body .pop-label { padding: 4px 8px 2px; }
+tbody tr:nth-last-child(-n + 3) .pop-body { top: auto; bottom: calc(100% + 6px); } /* near the table's end, open upward so the scroll box doesn't clip it */
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); border: 0; background: none; color: var(--text-2); cursor: pointer; }
+.icon-btn:hover { background: var(--surface-2); color: var(--text-1); }
+
+/* Entry motion: content rises 12px out of a slight blur, each block 40ms after the last. */
+@keyframes rise { from { opacity: 0; transform: translateY(12px); filter: blur(3px); } }
+main > * { animation: rise 0.5s var(--ease) backwards; } /* backwards only: a finished animation must not trap popovers in a stacking context */
+main > :nth-child(2) { animation-delay: 40ms; }
+main > :nth-child(3) { animation-delay: 80ms; }
+main > :nth-child(4) { animation-delay: 120ms; }
+main > :nth-child(n + 5) { animation-delay: 160ms; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

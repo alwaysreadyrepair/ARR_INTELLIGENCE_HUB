@@ -135,17 +135,21 @@ thresholds live in one place (`STALE_AFTER_DAYS` in `src/lib/freshness.ts`).
 fixed-order categorical colours checked with the dataviz palette validator against the panel surface, and status
 colours reserved for status. Tokens are in `src/styles/global.css`.
 
-**Visual system.** A quiet dark operations-room theme on the ARR palette, polished after a study of calm, status-led
-product UIs:
-- **Depth from a flat surface ladder** (`--bg-0` sidebar → `--bg` page → `--surface-1` card → `--surface-2` raised →
-  `--surface-3` selected), never from panel shadows or gradients. A faint plotting grid sits on the page canvas only.
-- **Colour means something.** ARR light blue `#03bce6` for data, focus and the active-nav bar; ARR red, deepened to
-  `#d0222a` so white text passes 4.5:1, only for the one primary action and critical states; yellow only for warnings
-  and the classification strip. Status pills are a 15% tint of their colour with an icon and a label.
-- **The intelligence character comes from type.** Inter for text and numbers; IBM Plex Mono, uppercase, for panel
-  titles, labels, codes, IDs and timestamps. Five sizes (12/13/14/16/24, plus 28 for KPIs), three radii (6/10/pill).
+**Visual system.** A calm charcoal theme (tokens in `src/styles/global.css`), with the ARR logo kept:
+- **Depth from a flat surface ladder** (`--bg-0` frame and sidebar → `--bg` page → `--surface-1` card → `--surface-2`
+  popover → `--surface-3` selected), never from panel shadows or gradients. The content sits in an inset, rounded panel.
+- **Colour means something.** Violet `#a78bfa` for data, focus and the active-nav bar; the one primary action is an
+  inverted white button; green and amber only for status and the classification strip. Status pills are a tint of
+  their colour with an icon and a label.
+- **Type.** Inter for text and numbers; Nunito Sans for page and panel titles; IBM Plex Mono for labels, codes, IDs
+  and timestamps. Five sizes (12/13/14/16/24, plus 28 for KPIs), three radii (6/10/pill).
+- **Motion.** One easing (`--ease`); page content rises in with a short stagger, off under reduced motion.
 - **One targeting motif:** corner brackets (`Panel feature`) on a page's hero element, the territory map.
 - Page navigation is underline tabs; filters are chips. Empty states show ghost rows and one sentence.
+
+**Shell and sections.** `src/data/sections.ts` is the one list of sections: it drives the sidebar, the command palette
+(Ctrl+K) and the coming-soon route `src/pages/[...soon].astro`. A section with `soon` gets a page that says what it
+will do and what it waits on, and shows no data. The sidebar collapses with Ctrl+B and is a drawer on phones.
 
 ## SEO & AEO
 
