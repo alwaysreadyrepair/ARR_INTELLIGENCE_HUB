@@ -1,0 +1,44 @@
+---
+/* One page for every section that isn't built yet (src/data/sections.ts). It shows no numbers, only what the section
+ * will do and what it is waiting on. Any path that isn't a listed coming-soon section is a 404. */
+import Shell from '../components/layout/Shell.astro';
+import Icon from '../components/ui/Icon.astro';
+import { cleanPath } from '../lib/access.ts';
+import { sectionAt } from '../data/sections.ts';
+import { href } from '../lib/filters.ts';
+
+const s = sectionAt(cleanPath(Astro.url.pathname));
+if (!s?.soon) return new Response('Not found.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+const back = s.path.startsWith('/settings/') ? { to: '/settings', label: 'Settings' } : { to: '/', label: 'Overview' };
+---
+<Shell title={s.label} question={s.soon.does} filters={{}}>
+  <section class="soon">
+    <span class="ic"><Icon name={s.icon} size={22} /></span>
+    <span class="tag">Coming soon</span>
+    <h2>{s.label} isn't built yet</h2>
+    <p>{s.soon.does}</p>
+    <dl>
+      <dt>Waiting on</dt><dd>{s.soon.needs}</dd>
+      <dt>Shown here today</dt><dd>Nothing. No sample or placeholder numbers.</dd>
+    </dl>
+    <div class="row">
+      <button class="btn primary" disabled>Open {s.label}</button>
+      <a class="btn" href={href(back.to, Astro.url)}>Back to {back.label}</a>
+    </div>
+  </section>
+</Shell>
+
+<style>
+  .soon {
+    display: grid; justify-items: center; gap: 12px; text-align: center; margin: 6vh auto 0; padding: 36px 28px; max-width: 560px;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .ic { width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius); background: var(--accent-dim); color: var(--accent); }
+  h2 { font-size: var(--fs-lg); color: var(--text-1); }
+  p { color: var(--text-2); max-width: 46ch; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 6px 0; padding: 12px 14px; text-align: left; font-size: var(--fs-sm);
+    background: var(--surface-2); border-radius: var(--radius-sm); width: 100%; }
+  dt { color: var(--text-3); }
+  dd { margin: 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+</style>

@@ -61,6 +61,12 @@ const profileTakeaway = pre1980 != null ? `${pct(pre1980)} of homes were built b
 const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention` : '';
 ---
 <Shell title="Overview" question="What we know about the homes in ARR's territory, how complete and current it is, and what the weather is doing to demand.">
+  {!covErr && indexed > 0 && (
+    <section class="hello">
+      <p class="muted">Hi, {Astro.locals.user.name.split(/[\s@]/)[0]}</p>
+      <p class="big">The Hub has <strong>{num(indexed)}</strong> homes on file across {num(zips.filter((a) => a.homesIndexed > 0).length)} ZIPs.</p>
+    </section>
+  )}
   <div class="grid cols-4">
     <Kpi label="Homes indexed" value={num(indexed)} detail={`${num(zips.filter((a) => a.homesIndexed > 0).length)} of ${zips.length} ZIPs · ${townships.filter((t) => t.homesIndexed > 0).length} of ${townships.length} townships`} href={href('/properties', url)} error={covErr} />
     <Kpi label="Coverage completeness" value={pct(ratio(indexed, expected))} detail={`${num(indexed)} of ~${num(expected)} residential parcels`} href={href('/coverage', url)} error={covErr} />
@@ -160,6 +166,9 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
 </Shell>
 
 <style>
+  .hello { text-align: center; padding: 18px 12px 6px; }
+  .big { font: 700 clamp(22px, 3vw, 32px)/1.25 var(--font-display); max-width: 24ch; margin: 4px auto 0; text-wrap: balance; }
+
   .profile { display: grid; gap: 18px; }
   .profile > * { min-width: 0; }
   .h { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; margin-bottom: 8px; }

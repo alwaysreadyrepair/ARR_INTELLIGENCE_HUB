@@ -23,6 +23,9 @@ test('mock sections are hidden, and landing picks the first real one', () => {
   for (const p of ['/', '/properties', '/properties/1', '/markets', '/weather', '/imports/new', '/projects', '/_server-islands/WeatherDemand', '/seox']) assert.equal(canShow(p, mixed, true), false, p);
   for (const p of ['/seo', '/seo/', '/seo/ai', '/traffic/ai']) assert.equal(canShow(p, mixed, true), true, p);
   assert.equal(canShow('/markets', mixed, false), true);
+  // Coming-soon and static sections carry no data, so they show; anything under them that isn't listed does not.
+  for (const p of ['/campaigns', '/inbox/', '/settings', '/settings/roles', '/integrations']) assert.equal(canShow(p, mixed, true), true, p);
+  for (const p of ['/campaigns/1', '/settings/nope', '/integrationsx']) assert.equal(canShow(p, mixed, true), false, p);
   assert.equal(canShow('/seo', { ...mixed, seo: 'mock' }, true), false);
   assert.equal(landing(mixed, true), '/seo');
   assert.equal(landing({ ...mixed, seo: 'mock' }, true), '/traffic');
