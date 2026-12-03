@@ -41,7 +41,7 @@ test('metrics: visibility averages click share, unranked counts as 100 in the av
   const vol = new Map([['a', 100]]);
   const m = metrics([row('d', 'a', 'm1', 1), row('d', 'a', 'm2', null)], vol);
   assert.equal(m.visibility, 0.5);
-  assert.equal(m.traffic, 100);
+  assert.ok(Math.abs(m.traffic - 36.4) < 1e-9); // 100 searches × 36.4% clicking #1
   assert.equal(m.avgPosition, 50.5);
   assert.deepEqual([m.top3, m.ranked, m.checks], [1, 1, 2]);
 });
@@ -96,7 +96,9 @@ test('pageStats marks new and lost pages and tracking URLs; cannibalization find
     row('d2', 'b', 'm1', 4, { url: 'https://x/b' })
   ];
   const p = pageStats(rows, { from: 'd1', to: 'd2' }, new Map([['a', 100], ['b', 100]]));
-  assert.deepEqual(p.map((x) => [x.url, x.status]), [['https://x/?utm_source=gbp', 'new'], ['https://x/b', 'new'], ['https://x/old', 'lost']]);
+  // Every ARR page in the results counts (Semrush's Pages report), not only the best one per search.
+  assert.deepEqual(p.map((x) => [x.url, x.status]), [['https://x/?utm_source=gbp', 'new'], ['https://x/b', 'new'], ['https://x/city', 'new'], ['https://x/old', 'lost']]);
+  assert.deepEqual([p[2]!.searches, p[2]!.avgPosition], [1, 9]);
   assert.ok(p[0]!.tracking);
   const c = cannibalization(rows.filter((r) => r.date === 'd2'), new Map());
   assert.equal(c.affected.length, 1);
@@ -164,4 +166,23 @@ test('AI Mode, intent and difficulty parsers', () => {
   assert.deepEqual(parseAiMode([]), { text: '', citations: [] });
   assert.deepEqual([...parseSearchIntent([{ items: [{ keyword: 'Furnace Repair', keyword_intent: { label: 'commercial' } }, { keyword: 'x', keyword_intent: { label: 'weird' } }] }])], [['furnace repair', 'commercial']]);
   assert.deepEqual([...parseKeywordDifficulty([{ items: [{ keyword: 'A', keyword_difficulty: 42 }, { keyword: 'b' }] }])], [['a', 42]]);
+});
+
+
+/* ARR's own Semrush Position Tracking project on 2026-12-03 (116 keywords, ZIP 60462, desktop, local volume):
+ * ARR's position and local monthly volume per keyword, from Semrush's Rankings Overview. Semrush's Landscape showed
+ * visibility 16.29%, average position 33.51, top 3/10/20/100 of 20/43/65/89 and estimated traffic 1.67 a day. */
+const SEMRUSH_POS = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 6, 7, 7, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 11, 11, 11, 12, 12, 12, 12, 13, 15, 15, 15, 15, 16, 16, 17, 17, 18, 19, 19, 20, 20, 20, 21, 21, 21, 22, 22, 23, 23, 24, 24, 24, 25, 26, 26, 26, 27, 27, 28, 29, 29, 33, 36, 41, 41, 47, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null];
+const SEMRUSH_VOL = [0, 0, 0, 0, 20, 0, 0, 20, 0, 0, 0, 10, 50, 70, 30, 0, 0, 0, 20, 30, 0, 0, 50, 0, 0, 0, 0, 0, 0, 30, 0, 20, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 30, 0, 0, 0, 30, 0, 0, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0, 10, 0, 10, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 90, 0, 30, 20, 30, 0, 0, 0, 10, 0, 20, 0, 20, 10, 10];
+
+test('reproduces Semrush Landscape figures from the same positions', () => {
+  const rows = SEMRUSH_POS.map((p, i) => row('d', 'k' + i, 'm1', p));
+  const vol = new Map(SEMRUSH_VOL.map((v, i) => ['k' + i, v]));
+  const m = metrics(rows, vol);
+  assert.equal((m.visibility * 100).toFixed(2), '16.29');
+  assert.equal(m.avgPosition!.toFixed(2), '33.51');
+  assert.deepEqual([m.top3, m.top10, m.top20, m.ranked], [20, 43, 65, 89]);
+  assert.equal((m.traffic / 30).toFixed(2), '1.67'); // Semrush shows visits a day
+  assert.equal(ctr(2), 0.3434);
+  assert.ok(ctr(60) < ctr(58) && ctr(60) > ctr(70) && ctr(100) > 0 && ctr(101) === 0);
 });
