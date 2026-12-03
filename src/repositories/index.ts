@@ -3,18 +3,23 @@ import { mockSeoRepository } from './mock/seo.ts';
 import { mockTrafficRepository } from './mock/traffic.ts';
 import { kvSeoRepository, seoRepositoryFrom, type SeoKv } from './seo.ts';
 import { kvTrafficRepository, trafficRepositoryFrom, type TrafficKv } from './traffic.ts';
+import { supabaseRepositories } from './supabase/index.ts';
 import type { Repositories, SeoRepository, TrafficRepository } from './types.ts';
 
-type HubEnv = { DATA_SOURCE?: string; SEO_DATA_SOURCE?: string; SEO?: SeoKv; TRAFFIC_DATA_SOURCE?: string; TRAFFIC?: TrafficKv };
+type HubEnv = {
+  DATA_SOURCE?: string; SEO_DATA_SOURCE?: string; SEO?: SeoKv; TRAFFIC_DATA_SOURCE?: string; TRAFFIC?: TrafficKv;
+  SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string;
+};
 
-/* Picks the data source for a request. `DATA_SOURCE=supabase` is reserved for the Supabase repositories (README,
- * "Connecting Supabase"). Until they exist, that setting yields repositories whose every call rejects. Each panel
- * then shows its error state with the reason, and a misconfigured deploy never quietly falls back to mock numbers. */
-export function getRepositories(env: HubEnv | undefined): Repositories {
+/* Picks the data source for a request. `DATA_SOURCE=supabase` returns the Supabase repositories, scoped to the
+ * signed-in user's token so RLS applies; the ones not implemented yet reject with a clear reason, so each panel
+ * shows its error state and a misconfigured deploy never quietly falls back to mock numbers. `accessToken` is the
+ * request's Supabase JWT (absent for the dev stub, which only runs in mock mode). */
+export function getRepositories(env: HubEnv | undefined, accessToken?: string): Repositories {
   const source = (env?.DATA_SOURCE ?? 'mock').toLowerCase();
   const base =
     source === 'mock' ? mockRepositories()
-    : source === 'supabase' ? failingRepositories('supabase', 'DATA_SOURCE=supabase, but the Supabase repositories are not implemented yet.')
+    : source === 'supabase' ? supabaseRepositories(env ?? {}, accessToken)
     : failingRepositories('supabase', `Unknown DATA_SOURCE "${source}". Expected "mock" or "supabase".`);
   // Spread would read every property through the failing proxy, so build the object explicitly.
   return Object.assign(Object.create(base) as Repositories, { kind: base.kind, seo: getSeoRepository(env), traffic: getTrafficRepository(env) });
