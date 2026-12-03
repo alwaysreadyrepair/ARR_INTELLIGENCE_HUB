@@ -55,7 +55,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   // Bindings and vars come from `cloudflare:workers` (Astro 6+ removed `locals.runtime.env`; reading it now throws).
-  locals.repos = getRepositories(env);
+  // The Supabase repositories query as the signed-in user, so hand them the request's access token (the refreshed
+  // one if the session was just renewed, else the cookie's). The dev stub has no token and only runs in mock mode.
+  const token = stub ? undefined : (locals.session?.tokens?.access ?? readTokens(cookies, url).access);
+  locals.repos = getRepositories(env, token);
   locals.now = new Date();
   const kinds = { base: locals.repos.kind, seo: locals.repos.seo.kind, traffic: locals.repos.traffic.kind };
   locals.hideMock = !dev || env.HIDE_MOCK === 'true';
