@@ -85,8 +85,10 @@ export interface SerpResult {
   position: number;
 }
 
-/** One organic Google result for a keyword in a city on one date. `position` counts organic results only (what a
- *  person counts down the page); null means ARR wasn't within `SeoTargets.rankDepth` results. */
+/** One Google results page for a keyword in a city on one date. `position` is ARR's best ranking on the page the way
+ *  Semrush Position Tracking counts it: the organic position, ARR's place in the map pack, or its place among the
+ *  sites the AI Overview cites, whichever is best. null means ARR wasn't within `SeoTargets.rankDepth` results.
+ *  Rows from before 2026-12-03 have no `via` and their `position` is organic only. */
 export interface RankObservation {
   date: ISODate;
   keyword: string;
@@ -94,6 +96,10 @@ export interface RankObservation {
   /** Missing on rows from before devices were tracked: those are desktop. */
   device?: SeoDevice;
   position: number | null;
+  /** Organic results only (what a person counts down the page). Missing on old rows: use `position`. */
+  organic?: number | null;
+  /** Which part of the page `position` comes from. */
+  via?: 'organic' | 'local_pack' | 'ai_overview' | null;
   url: string | null;
   /** The best-placed competitor above ARR, if any. */
   topCompetitor: { domain: string; position: number } | null;
