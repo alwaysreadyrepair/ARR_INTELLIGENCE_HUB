@@ -96,9 +96,11 @@ test('repository factory', async () => {
   assert.equal(getRepositories(undefined).kind, 'mock');
   const supa = getRepositories({ DATA_SOURCE: 'supabase' });
   assert.equal(supa.kind, 'supabase');
-  // properties is implemented; with no SUPABASE_URL/key it rejects at query time, never at construction.
+  // properties/markets/coverage are implemented; with no SUPABASE_URL/key they reject at query time, not construction.
   await assert.rejects(supa.properties.search({}), /not configured/);
-  // the aggregate repos are not implemented yet and reject with that reason.
-  await assert.rejects(supa.markets.profile({}), /not implemented/);
+  await assert.rejects(supa.markets.profile({}), /not configured/);
+  await assert.rejects(supa.coverage.list(), /not configured/);
+  // the remaining aggregate repos are not implemented yet and reject with that reason.
+  await assert.rejects(supa.weather.areas(), /not implemented/);
   await assert.rejects(getRepositories({ DATA_SOURCE: 'bogus' }).coverage.list(), /Unknown DATA_SOURCE/);
 });

@@ -1,9 +1,11 @@
-/* Supabase repositories. Only `properties` reads real data so far; the aggregate-heavy repos (markets, coverage,
- * weather, demand) each need a SQL view or RPC first (README, "Connecting Supabase"), so until then they reject with
- * a clear reason and the panel shows its error state rather than a mock number. seo/traffic are set by the factory
- * in ./index.ts and never read from here. */
+/* Supabase repositories. `properties`, `markets` and `coverage` read real data; the remaining aggregate-heavy repos
+ * (weather, demand, …) each need a SQL view or RPC first (README, "Connecting Supabase"), so until then they reject
+ * with a clear reason and the panel shows its error state rather than a mock number. seo/traffic are set by the
+ * factory in ./index.ts and never read from here. */
 import type { Repositories } from '../types.ts';
 import type { SupabaseEnv } from './client.ts';
+import { supabaseCoverageRepository } from './coverage.ts';
+import { supabaseMarketRepository } from './market.ts';
 import { supabasePropertyRepository } from './property.ts';
 
 const pending = (name: string) =>
@@ -13,8 +15,8 @@ export function supabaseRepositories(env: SupabaseEnv, accessToken: string | und
   return {
     kind: 'supabase',
     properties: supabasePropertyRepository(env, accessToken),
-    markets: pending('markets'),
-    coverage: pending('coverage'),
+    markets: supabaseMarketRepository(env, accessToken),
+    coverage: supabaseCoverageRepository(env, accessToken),
     weather: pending('weather'),
     demand: pending('demand'),
     ingestion: pending('ingestion'),

@@ -62,5 +62,5 @@ test('SEO_DATA_SOURCE picks the source independently of DATA_SOURCE', async () =
   assert.equal(repos.kind, 'supabase');
   assert.equal(repos.seo.kind, 'mock');
   assert.ok((await repos.seo.rankings()).length > 0);
-  await assert.rejects(repos.coverage.list(), /not implemented/);
+  await assert.rejects(repos.coverage.list(), /not configured/);
 });
