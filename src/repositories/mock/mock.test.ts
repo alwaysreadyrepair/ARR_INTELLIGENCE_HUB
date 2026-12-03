@@ -94,7 +94,11 @@ test('quality issues point at real records', async () => {
 
 test('repository factory', async () => {
   assert.equal(getRepositories(undefined).kind, 'mock');
-  const broken = getRepositories({ DATA_SOURCE: 'supabase' });
-  await assert.rejects(broken.properties.search({}), /not implemented/);
+  const supa = getRepositories({ DATA_SOURCE: 'supabase' });
+  assert.equal(supa.kind, 'supabase');
+  // properties is implemented; with no SUPABASE_URL/key it rejects at query time, never at construction.
+  await assert.rejects(supa.properties.search({}), /not configured/);
+  // the aggregate repos are not implemented yet and reject with that reason.
+  await assert.rejects(supa.markets.profile({}), /not implemented/);
   await assert.rejects(getRepositories({ DATA_SOURCE: 'bogus' }).coverage.list(), /Unknown DATA_SOURCE/);
 });

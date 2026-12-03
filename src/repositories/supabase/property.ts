@@ -1,8 +1,8 @@
 /* PropertyRepository over the pre-joined `hub_service_property_snapshot` matview. Filtering, sorting, counting and
  * paging all run in PostgREST, never in the Worker — the snapshot is ~780k rows. Row→domain mapping is in map.ts. */
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Property, PropertyDetail } from '../../domain/types.ts';
 import type { Page, PropertyQuery, PropertyRepository } from '../types.ts';
+import { supabaseDb, type SupabaseEnv } from './client.ts';
 import { mapDetail, mapProperty, sanitizeTerm, SORT_COLUMN, storiesToDb, type SnapshotRow } from './map.ts';
 
 const SNAPSHOT = 'hub_service_property_snapshot';
@@ -42,14 +42,18 @@ function applyFilters<T>(qb: T, q: PropertyQuery): T {
   return b as T;
 }
 
-export function supabasePropertyRepository(db: SupabaseClient): PropertyRepository {
+export function supabasePropertyRepository(env: SupabaseEnv, accessToken: string | undefined): PropertyRepository {
+  // Build the client lazily and once. Construction never touches Supabase, so the factory can return repositories
+  // even when it is unconfigured; a missing URL/key then surfaces as a rejected query, not a thrown factory call.
+  let client: ReturnType<typeof supabaseDb> | undefined;
+  const db = () => (client ??= supabaseDb(env, accessToken));
   return {
     async search(q: PropertyQuery): Promise<Page<Property>> {
       const pageSize = Math.min(100, Math.max(1, q.pageSize ?? 25));
       const page = Math.max(1, q.page ?? 1);
       const from = (page - 1) * pageSize;
       const column = SORT_COLUMN[q.sort ?? 'address'];
-      let qb = db.from(SNAPSHOT).select(COLUMNS, { count: 'exact' });
+      let qb = db().from(SNAPSHOT).select(COLUMNS, { count: 'exact' });
       qb = applyFilters(qb, q);
       qb = qb.order(column, { ascending: q.dir !== 'desc', nullsFirst: false }).range(from, from + pageSize - 1);
       const { data, error, count } = await qb;
@@ -58,14 +62,14 @@ export function supabasePropertyRepository(db: SupabaseClient): PropertyReposito
     },
 
     async get(id: string): Promise<PropertyDetail | null> {
-      const { data, error } = await db.from(SNAPSHOT).select(COLUMNS).eq('property_key', id).maybeSingle();
+      const { data, error } = await db().from(SNAPSHOT).select(COLUMNS).eq('property_key', id).maybeSingle();
       if (error) throw new Error(`properties.get: ${error.message}`);
       return data ? mapDetail(data as SnapshotRow) : null;
     },
 
     async facets(): Promise<{ zips: string[]; cities: string[]; townships: string[] }> {
       // One row of arrays from the hub_property_facets view (distinct values over the snapshot).
-      const { data, error } = await db.from('hub_property_facets').select('zips,cities,townships').maybeSingle();
+      const { data, error } = await db().from('hub_property_facets').select('zips,cities,townships').maybeSingle();
       if (error) throw new Error(`properties.facets: ${error.message}`);
       const r = (data ?? {}) as { zips?: string[]; cities?: string[]; townships?: string[] };
       return { zips: r.zips ?? [], cities: r.cities ?? [], townships: r.townships ?? [] };
