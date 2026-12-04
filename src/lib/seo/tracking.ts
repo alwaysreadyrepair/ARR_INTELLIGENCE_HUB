@@ -265,17 +265,6 @@ export const isDirectory = (domain: string, list: string[] = []) => list.some((d
 
 // ─── Landing pages ───
 
-/** Same page with or without tracking parameters (utm_*, gclid…) is still one page. */
-export function cleanUrl(u: string): string {
-  try {
-    const x = new URL(u);
-    for (const k of [...x.searchParams.keys()]) if (/^(utm_|gclid|fbclid|msclkid)/i.test(k)) x.searchParams.delete(k);
-    x.hash = '';
-    return x.toString();
-  } catch {
-    return u;
-  }
-}
 export const hasTracking = (u: string) => /[?&](utm_|gclid|fbclid|msclkid)/i.test(u);
 
 export interface PageStat {
