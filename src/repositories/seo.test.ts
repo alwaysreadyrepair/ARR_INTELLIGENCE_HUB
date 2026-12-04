@@ -38,7 +38,7 @@ test('snapshot repository filters and sorts by date', async () => {
   assert.deepEqual((await repo.notes()).map((n) => n.date), [...(snap.notes ?? [])].map((n) => n.date).sort());
 });
 
-test('snapshot mode reads KV once per request and explains what is missing', async () => {
+test('snapshot mode reads the store once per request and explains what is missing', async () => {
   let reads = 0;
   const kv = { get: async (key: string) => (reads++, key === SEO_SNAPSHOT_KEY ? JSON.parse(JSON.stringify(snap)) : null) };
   const repo = kvSeoRepository(kv);
@@ -48,7 +48,7 @@ test('snapshot mode reads KV once per request and explains what is missing', asy
 
   await assert.rejects(kvSeoRepository({ get: async () => null }).rankings(), /seo:refresh/);
   assert.equal(await kvSeoRepository({ get: async () => null }).takenAt(), null);
-  await assert.rejects(kvSeoRepository(undefined).targets(), /KV binding is missing/);
+  await assert.rejects(kvSeoRepository(undefined).targets(), /SNAPSHOT_BUCKET is not set/);
   await assert.rejects(kvSeoRepository({ get: async () => ({ ...snap, version: 2 }) }).targets(), /version 2/);
 });
 

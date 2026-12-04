@@ -4,22 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run types && astro dev --port 4322",
-    "build": "npm run types && astro build",
+    "dev": "astro dev --port 4322",
+    "build": "astro build",
     "preview": "astro preview --port 4322",
-    "check": "npm run types && astro check",
-    "types": "wrangler types --strict-vars=false",
+    "check": "astro check",
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "seo:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/seo-refresh.ts",
-    "seo:load": "wrangler kv key put seo:snapshot --path .seo/snapshot.json --binding SEO --local",
-    "seo:daily": "npm run seo:refresh -- --only=rankings && npm run seo:load",
+    "seo:daily": "npm run seo:refresh -- --only=rankings",
     "traffic:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/traffic-refresh.ts",
-    "traffic:load": "wrangler kv key put traffic:snapshot --path .traffic/snapshot.json --binding TRAFFIC --local",
     "deploy": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/deploy.ts",
-    "snapshot": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/snapshot.ts"
+    "snapshot": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/snapshot.ts"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.9",
+    "@astrojs/node": "^11.1.15",
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@supabase/server": "^1.9.2",
     "@supabase/supabase-js": "^2.119.2",
     "astro": "^7.4.13"
@@ -29,8 +27,8 @@
     "@astrojs/check": "^0.9.12",
     "@types/node": "^22.20.4",
     "jose": "^6.2.18",
-    "typescript": "^5.9.3",
-    "wrangler": "^4.166.0"
+    "sst": "^4.17.2",
+    "typescript": "^5.9.3"
   },
   "engines": {
     "node": ">=22.23.4"

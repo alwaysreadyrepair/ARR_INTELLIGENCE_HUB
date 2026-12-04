@@ -1,22 +1,9 @@
 /// <reference types="astro/client" />
-/// <reference path="../worker-configuration.d.ts" />
-/* `Env` itself is generated from wrangler.json by `npm run types` (worker-configuration.d.ts, git-ignored): the SEO
- * and TRAFFIC KV bindings plus the DATA_SOURCE, SEO_DATA_SOURCE and TRAFFIC_DATA_SOURCE vars. This adds the settings wrangler.json doesn't declare. */
-declare namespace Cloudflare {
-  interface Env {
-    /** `supabase` turns real sign-in on in `astro dev`; builds always use it. */
-    AUTH_MODE?: string;
-    /** `true` hides mock sections in `astro dev`, as every build does. */
-    HIDE_MOCK?: string;
-    SUPABASE_URL?: string;
-    /** Publishable key (`sb_publishable_…`): safe in the Worker, row-level security applies. */
-    SUPABASE_PUBLISHABLE_KEY?: string;
-    /** Used by @supabase/server to verify Supabase Auth JWTs. */
-    SUPABASE_JWKS_URL?: string;
-  }
-}
+/* Server settings are plain environment variables (src/lib/env.ts): DATA_SOURCE, SEO_DATA_SOURCE, TRAFFIC_DATA_SOURCE,
+ * SNAPSHOT_BUCKET, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (`sb_publishable_…`, safe on the server: row-level security
+ * applies), SUPABASE_JWKS_URL, and the dev-only AUTH_MODE (`supabase` turns real sign-in on) and HIDE_MOCK. */
 declare namespace App {
-  interface Locals extends import('@astrojs/cloudflare').Runtime {
+  interface Locals {
     user: import('./lib/session.ts').HubUser;
     repos: import('./repositories/types.ts').Repositories;
     /** One clock per request, so every freshness stamp on a page agrees. */

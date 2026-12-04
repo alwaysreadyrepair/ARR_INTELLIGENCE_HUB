@@ -18,7 +18,7 @@ const SOURCES = [
   { name: 'DataForSEO', icon: 'globe', feeds: 'SEO & AEO', to: '/seo', how: 'A paid refresh writes one snapshot; browsing costs nothing.', s: seo },
   { name: 'Google Search Console', icon: 'search', feeds: 'SEO & AEO, Search Console', to: '/seo/search-console', how: 'Read during the SEO refresh.', s: seo },
   { name: 'Cloudflare analytics', icon: 'pulse', feeds: 'Web Traffic, AI crawlers', to: '/traffic', how: 'A free, read-only refresh writes one snapshot.', s: traffic },
-  { name: 'Supabase', icon: 'box', feeds: 'Sign-in and, later, all property data', to: '/settings', how: 'Publishable key and row-level security. No secret key in the Worker.', s: repos.kind === 'mock' ? { value: 'queued', label: 'Data not connected' } : base }
+  { name: 'Supabase', icon: 'box', feeds: 'Sign-in and, later, all property data', to: '/settings', how: 'Publishable key and row-level security. No secret key on the server.', s: repos.kind === 'mock' ? { value: 'queued', label: 'Data not connected' } : base }
 ];
 const live = SOURCES.filter((x) => x.s.value === 'active').length;
 ---

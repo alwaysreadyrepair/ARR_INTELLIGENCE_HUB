@@ -1,12 +1,12 @@
 /* The traffic repository over one `TrafficSnapshot`, the same shape as the SEO one: mock mode builds a synthetic
  * snapshot (repositories/mock/traffic.ts), snapshot mode reads the one `npm run traffic:refresh` wrote and
- * `traffic:load` put in the TRAFFIC KV namespace. */
+ * `npm run snapshot -- push` put in the S3 snapshot bucket (in dev, `.traffic/snapshot.json`). */
 
 import type { TrafficSnapshot } from '../domain/traffic.ts';
 import { within } from '../lib/traffic/stats.ts';
 import type { TrafficRepository } from './types.ts';
 
-/** KV key the loader writes and this repository reads. */
+/** S3 key (and `.traffic/` file) the push writes and this repository reads. */
 export const TRAFFIC_SNAPSHOT_KEY = 'traffic:snapshot';
 
 export function trafficRepositoryFrom(kind: TrafficRepository['kind'], get: () => Promise<TrafficSnapshot | null>): TrafficRepository {
@@ -15,7 +15,7 @@ export function trafficRepositoryFrom(kind: TrafficRepository['kind'], get: () =
   const snap = () => (pending ??= get());
   const need = async () => {
     const s = await snap();
-    if (!s) throw new Error('No traffic snapshot loaded yet. Run `npm run traffic:refresh`, then `npm run traffic:load`.');
+    if (!s) throw new Error('No traffic snapshot loaded yet. Run `npm run traffic:refresh`, then `npm run snapshot -- push traffic <stage>` (in dev, the refresh alone is enough).');
     return s;
   };
   return {
@@ -54,15 +54,15 @@ export function trafficRepositoryFrom(kind: TrafficRepository['kind'], get: () =
   };
 }
 
-/** The one KV method this needs. */
+/** The one store method this needs (src/lib/snapshots.ts). */
 export interface TrafficKv {
   get(key: string, type: 'json'): Promise<unknown>;
 }
 
-/** Snapshot mode: read the JSON the loader put in KV. A missing binding or key is an error the panels show. */
+/** Snapshot mode: read the JSON the refresh pushed to S3. A missing binding or key is an error the panels show. */
 export function kvTrafficRepository(kv: TrafficKv | undefined): TrafficRepository {
   return trafficRepositoryFrom('snapshot', async () => {
-    if (!kv) throw new Error('TRAFFIC_DATA_SOURCE=snapshot, but the TRAFFIC KV binding is missing (see wrangler.json).');
+    if (!kv) throw new Error('TRAFFIC_DATA_SOURCE=snapshot, but SNAPSHOT_BUCKET is not set (see sst.config.ts).');
     const snapshot = (await kv.get(TRAFFIC_SNAPSHOT_KEY, 'json')) as TrafficSnapshot | null;
     if (snapshot && snapshot.version !== 1) throw new Error(`Traffic snapshot version ${String(snapshot.version)} isn't supported by this build.`);
     return snapshot;

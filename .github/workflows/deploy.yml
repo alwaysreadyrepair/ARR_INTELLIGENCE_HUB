@@ -1,0 +1,38 @@
+# Deploys to AWS with SST. Off until the repository variable DEPLOY_ENABLED is "true". Each GitHub environment
+# (staging, production) needs the variable AWS_DEPLOY_ROLE_ARN: an IAM role that trusts GitHub's OIDC provider for
+# this repository and environment (docs/RUNBOOK.md). No AWS keys are stored in GitHub.
+name: Deploy
+on:
+  push:
+    branches: [main]          # every merge deploys staging
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        options: [staging, production]
+        default: staging
+permissions:
+  id-token: write             # lets the job ask GitHub for an OIDC token to assume the AWS role
+  contents: read
+concurrency: deploy-${{ inputs.stage || 'staging' }}
+jobs:
+  deploy:
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.stage || 'staging' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-2
+      # Checks deploy.json, runs test, check and build, then `sst deploy`.
+      - run: npm run deploy -- ${{ inputs.stage || 'staging' }}

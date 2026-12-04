@@ -12,4 +12,4 @@ jobs:
       - run: npm ci
       - run: npm test           # lib, SEO and mock-repository tests
       - run: npm run check      # astro check (types)
-      - run: npm run build      # build (not deployed anywhere yet)
+      - run: npm run build      # build (deploy.yml deploys)

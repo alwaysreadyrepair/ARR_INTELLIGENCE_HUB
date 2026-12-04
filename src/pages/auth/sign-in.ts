@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { env } from '../../lib/env.ts';
 import { createAuth } from '../../lib/auth.ts';
 import { safeNext } from '../../lib/access.ts';
 import { writeTokens } from '../../lib/cookies.ts';

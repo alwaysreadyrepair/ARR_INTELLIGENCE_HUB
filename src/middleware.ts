@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { env } from 'cloudflare:workers';
+import { env } from './lib/env.ts';
 import { getRepositories } from './repositories/index.ts';
 import { DEV_USER } from './lib/session.ts';
 import { createAuth, resolveSession, type Check, type Tokens } from './lib/auth.ts';
@@ -10,9 +10,9 @@ import type { Simulate } from './lib/load.ts';
 const SIMULATE = new Set(['error', 'empty', 'slow']);
 const text = (status: number, body: string) => new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
-/* Every request: verify the session (fail closed), refuse pages whose data is still mock in a built Worker, attach the
+/* Every request: verify the session (fail closed), refuse pages whose data is still mock in a build, attach the
  * repositories and the request clock. The stub user needs a dev build *and* a localhost
- * request, so a wrongly built Worker on a real hostname still demands sign-in. AUTH_MODE=supabase and HIDE_MOCK=true switch the deployed behaviour on in `astro dev`. */
+ * request, so a wrongly built server on a real hostname still demands sign-in. AUTH_MODE=supabase and HIDE_MOCK=true switch the deployed behaviour on in `astro dev`. */
 export const onRequest = defineMiddleware(async (context, next) => {
   const { locals, url, cookies, request } = context;
   const finish = (res: Response) => {
@@ -54,7 +54,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
     locals.user = s.user;
   }
 
-  // Bindings and vars come from `cloudflare:workers` (Astro 6+ removed `locals.runtime.env`; reading it now throws).
   locals.repos = getRepositories(env);
   locals.now = new Date();
   const kinds = { base: locals.repos.kind, seo: locals.repos.seo.kind, traffic: locals.repos.traffic.kind };

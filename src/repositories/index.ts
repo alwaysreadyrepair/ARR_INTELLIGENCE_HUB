@@ -21,7 +21,7 @@ export function getRepositories(env: HubEnv | undefined): Repositories {
 }
 
 /* SEO has its own switch: its real data (DataForSEO + a site crawl) can be live while the property data is still
- * mock. `SEO_DATA_SOURCE=snapshot` reads the snapshot from the SEO KV namespace; an unknown value errors the same
+ * mock. `SEO_DATA_SOURCE=snapshot` reads the snapshot from the S3 snapshot bucket; an unknown value errors the same
  * way DATA_SOURCE does instead of falling back to synthetic numbers. */
 export function getSeoRepository(env: { SEO_DATA_SOURCE?: string; SEO?: SeoKv } | undefined): SeoRepository {
   const source = (env?.SEO_DATA_SOURCE ?? 'mock').toLowerCase();
@@ -30,7 +30,7 @@ export function getSeoRepository(env: { SEO_DATA_SOURCE?: string; SEO?: SeoKv } 
   return seoRepositoryFrom('snapshot', () => Promise.reject(new Error(`Unknown SEO_DATA_SOURCE "${source}". Expected "mock" or "snapshot".`)));
 }
 
-/* Web traffic (Cloudflare) has its own switch too, for the same reason. `snapshot` reads the TRAFFIC KV namespace. */
+/* Web traffic (Cloudflare) has its own switch too, for the same reason. `snapshot` reads the S3 snapshot bucket. */
 export function getTrafficRepository(env: Pick<HubEnv, 'TRAFFIC_DATA_SOURCE' | 'TRAFFIC'> | undefined): TrafficRepository {
   const source = (env?.TRAFFIC_DATA_SOURCE ?? 'mock').toLowerCase();
   if (source === 'mock') return mockTrafficRepository();

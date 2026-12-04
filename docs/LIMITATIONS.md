@@ -10,4 +10,5 @@
 - Fonts load from Google.
 - The PR 3 prices for direct AI answers are assumptions, so their recorded cost is approximate.
 - `--max-usd` is checked against an estimate, not actual charges.
-- Search Console, OpenAI, Anthropic, the remote KV scripts and the scheduled jobs have not been run live.
+- Search Console, OpenAI, Anthropic, the S3 snapshot scripts, the AWS deploy (`sst.config.ts`, Dockerfile) and the scheduled jobs have not been run live.
+- The load balancer's own address answers too, so a request can skip Cloudflare Access. Supabase sign-in still applies there.
