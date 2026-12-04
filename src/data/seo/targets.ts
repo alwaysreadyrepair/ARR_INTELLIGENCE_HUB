@@ -82,14 +82,20 @@ export const PROMPTS: AiPrompt[] = [
 export const ENGINES: AiEngine[] = ['chatgpt', 'claude', 'perplexity', 'gemini', 'google_ai_overview', 'google_ai_mode'];
 
 /** Engines the refresh asks straight through their own API when credentials are in the environment
- *  (OPENAI_API_KEY for ChatGPT, ANTHROPIC_API_KEY for Claude), instead of through DataForSEO. Direct calls run the
- *  web search from AI_SEARCH_LOCATION, so the answer reflects what a homeowner here would get. OPENAI_MODEL and
- *  ANTHROPIC_MODEL override the models; effort is kept low because these are quick consumer questions.
+ *  (OPENAI_API_KEY for ChatGPT, ANTHROPIC_API_KEY for Claude, GEMINI_API_KEY for Gemini, PERPLEXITY_API_KEY for
+ *  Perplexity), instead of through DataForSEO. Direct calls run the web search from AI_SEARCH_LOCATION (Gemini has no
+ *  location option, so its place comes from the prompt), so the answer reflects what a homeowner here would get.
+ *  OPENAI_MODEL, ANTHROPIC_MODEL, GEMINI_MODEL and PERPLEXITY_MODEL override the models; effort is kept low because
+ *  these are quick consumer questions.
  *  Prices are list prices used to record what each answer cost: check them against the provider's pricing page when
  *  you change the model (the gpt-5.5 figures are an assumption carried over from gpt-5). */
 export const AI_DIRECT = {
   chatgpt: { model: 'gpt-5.5', effort: 'low', price: { inputPerMTok: 1.25, outputPerMTok: 10, perSearch: 0.01 } },
-  claude: { model: 'claude-opus-5-5', effort: 'low', price: { inputPerMTok: 4, outputPerMTok: 20, perSearch: 0.01 } }
+  claude: { model: 'claude-opus-5-5', effort: 'low', price: { inputPerMTok: 4, outputPerMTok: 20, perSearch: 0.01 } },
+  // Google's 2027 list price (until 2026-12-31 it's $0.75 / $3.75); grounding is $14 per 1,000 searches after 5,000 free a month.
+  gemini: { model: 'gemini-3.8-flash', price: { inputPerMTok: 1.5, outputPerMTok: 7.5, perSearch: 0.014 } },
+  // Agent API "fast" web search: $1 per 1,000.
+  perplexity: { model: 'perplexity/sonar', price: { inputPerMTok: 0.25, outputPerMTok: 2.5, perSearch: 0.001 } }
 } as const;
 
 /** Where direct AI answers' web searches run from: the shop's home market. */
@@ -104,8 +110,10 @@ export const NOT_COMPETITORS = [
   'threebestrated.com', 'networx.com', 'modernize.com', 'instagram.com', 'linkedin.com', 'indeed.com', 'bestpickreports.com'
 ];
 
-/** Organic results checked per search. DataForSEO bills per 10 results, so 50 costs five times 10. */
-export const RANK_DEPTH = 50;
+/** Organic results checked per search. DataForSEO bills per 10 results, so 20 costs twice 10 and 50 five times.
+ *  Top 20 is where nearly all clicks are; below it ARR counts as "not ranked" (position 100 in averages, as
+ *  Semrush counts a miss), so average position reads worse than at depth 50 or 100 when ARR sits at 21–100. */
+export const RANK_DEPTH = 20;
 
 /** How many discovered competitors to profile and to match in AI answers. */
 export const COMPETITOR_LIMIT = 8;

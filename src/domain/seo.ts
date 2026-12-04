@@ -37,6 +37,8 @@ export type SeoDevice = 'desktop' | 'mobile';
 /** An AI answer engine. `google_ai_overview` comes from the same Google SERP as the rank check; `google_ai_mode` is
  *  Google's AI Mode results page. */
 export type AiEngine = 'chatgpt' | 'perplexity' | 'gemini' | 'claude' | 'google_ai_overview' | 'google_ai_mode';
+/** Who an AI answer came through: DataForSEO, or the engine maker's own API. */
+export type AiVia = 'dataforseo' | 'openai' | 'anthropic' | 'google' | 'perplexity';
 
 /** A question a homeowner might ask an AI assistant. Unbranded on purpose: a prompt that names ARR proves nothing. */
 export interface AiPrompt {
@@ -145,7 +147,7 @@ export interface AiAnswer {
   excerpt: string;
   /** How the answer was fetched: through DataForSEO, or straight from the engine's own API. Missing in older
    *  snapshots, which were all DataForSEO. */
-  via?: 'dataforseo' | 'openai' | 'anthropic';
+  via?: AiVia;
   /** The model that answered, when known. */
   model?: string | null;
 }
@@ -246,7 +248,7 @@ export interface SiteAudit {
 export interface SeoSpend {
   date: ISODate;
   /** `openai` and `anthropic` are AI answers asked directly; `ai` is the ones asked through DataForSEO. */
-  area: 'rankings' | 'local' | 'grid' | 'ai' | 'openai' | 'anthropic' | 'keywords' | 'competitors';
+  area: 'rankings' | 'local' | 'grid' | 'ai' | Exclude<AiVia, 'dataforseo'> | 'keywords' | 'competitors';
   calls: number;
   usd: number;
 }

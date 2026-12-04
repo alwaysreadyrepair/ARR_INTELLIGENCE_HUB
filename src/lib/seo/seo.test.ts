@@ -456,6 +456,71 @@ test('askOpenAi records the served model and cost, and surfaces OpenAI errors wi
   assert.equal(calls, 2);
 });
 
+// ─── gemini.ts ───
+
+test('geminiRequest sends the bare prompt with Google Search grounding', async () => {
+  const { geminiRequest, GEMINI_URL } = await import('./gemini.ts');
+  assert.deepEqual(geminiRequest('q'), { contents: [{ role: 'user', parts: [{ text: 'q' }] }], tools: [{ google_search: {} }] });
+  assert.equal(GEMINI_URL('gemini-3.8-flash'), 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+});
+
+test('parseGeminiResponse keeps only sources a sentence rests on, as domains, and counts searches and tokens', async () => {
+  const { parseGeminiResponse } = await import('./gemini.ts');
+  const p = parseGeminiResponse({
+    candidates: [{
+      finishReason: 'STOP',
+      content: { parts: [{ text: '**ARR Heating + Cooling** shows prices ' }, { text: 'online.' }] },
+      groundingMetadata: {
+        webSearchQueries: ['hvac orland park', 'upfront pricing hvac'],
+        groundingChunks: [
+          { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/a', title: 'alwaysreadyrepair.com' } },
+          { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/b', title: 'yelp.com' } },
+          { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/c', title: 'Not a domain' } }
+        ],
+        groundingSupports: [{ segment: { startIndex: 0, endIndex: 10 }, groundingChunkIndices: [0, 2] }]
+      }
+    }],
+    usageMetadata: { promptTokenCount: 100, toolUsePromptTokenCount: 900, candidatesTokenCount: 200, thoughtsTokenCount: 300 }
+  });
+  assert.equal(p.answer.text, 'ARR Heating + Cooling shows prices online.');
+  assert.deepEqual(p.answer.citations.map((c) => c.domain), ['alwaysreadyrepair.com']);
+  assert.deepEqual([p.inputTokens, p.outputTokens, p.searches, p.complete], [1000, 500, 2, true]);
+  assert.equal(parseGeminiResponse({ candidates: [{ finishReason: 'MAX_TOKENS' }] }).complete, false);
+});
+
+test('askGemini sends the key header and surfaces Google errors without retrying', async () => {
+  const { askGemini } = await import('./gemini.ts');
+  const price = { inputPerMTok: 1, outputPerMTok: 1, perSearch: 0.014 };
+  let calls = 0, header = '';
+  const ok = (async (_: string, init: RequestInit) => (calls++, header = (init.headers as Record<string, string>)['x-goog-api-key']!, new Response(JSON.stringify({ modelVersion: 'gemini-3.8-flash-001', candidates: [{ finishReason: 'STOP', groundingMetadata: { webSearchQueries: ['a'] } }] }), { status: 200 }))) as unknown as typeof fetch;
+  const a = await askGemini('k', 'gemini-3.8-flash', 'q', price, ok);
+  assert.deepEqual([header, a.model, a.usd, a.complete], ['k', 'gemini-3.8-flash-001', 0.014, true]);
+  const bad = (async () => (calls++, new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 400 }))) as unknown as typeof fetch;
+  await assert.rejects(askGemini('k', 'm', 'q', price, bad), /Gemini 400: API key not valid/);
+  assert.equal(calls, 2);
+});
+
+// ─── perplexity.ts ───
+
+test('perplexityRequest places a fast web search in our area', async () => {
+  const { perplexityRequest } = await import('./perplexity.ts');
+  const body = perplexityRequest('perplexity/sonar', 'q', { city: 'Orland Park', region: 'Illinois', country: 'US', timezone: 'America/Chicago' });
+  assert.deepEqual(body, { model: 'perplexity/sonar', input: 'q', tools: [{ type: 'web_search', search_type: 'fast', user_location: { country: 'US', region: 'Illinois', city: 'Orland Park' } }] });
+});
+
+test('parsePerplexityResponse uses inline citations, else the sources list, and the cost Perplexity sends', async () => {
+  const { parsePerplexityResponse } = await import('./perplexity.ts');
+  const price = { inputPerMTok: 0.25, outputPerMTok: 2.5, perSearch: 0.001 };
+  const sources = { type: 'search_results', results: [{ url: 'https://alwaysreadyrepair.com/', title: 'ARR' }, { url: 'https://www.angi.com/x', title: 'Angi' }] };
+  const msg = (annotations: unknown[]) => ({ type: 'message', content: [{ type: 'output_text', text: 'Try ARR Heating + Cooling.', annotations }] });
+  const bare = parsePerplexityResponse({ status: 'completed', output: [sources, msg([])], usage: { input_tokens: 1_000_000, output_tokens: 0 } }, price);
+  assert.deepEqual(bare.answer.citations.map((c) => c.domain), ['alwaysreadyrepair.com', 'angi.com']);
+  assert.deepEqual([bare.searches, bare.usd, bare.complete], [1, 0.251, true]);
+  const inline = parsePerplexityResponse({ status: 'completed', output: [sources, msg([{ type: 'url_citation', url: 'https://www.angi.com/x' }])], usage: { cost: { total_cost: 0.00312 } } }, price);
+  assert.deepEqual(inline.answer.citations.map((c) => c.domain), ['angi.com']);
+  assert.equal(inline.usd, 0.0031);
+});
+
 // ─── claude.ts ───
 
 test('parseClaudeContent joins the text blocks and keeps only web-search citations', async () => {
