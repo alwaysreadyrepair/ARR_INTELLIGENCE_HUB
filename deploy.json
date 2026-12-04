@@ -1,0 +1,12 @@
+{
+  "staging": {
+    "domain": "REPLACE_ME",
+    "cert": "REPLACE_ME",
+    "vars": { "DATA_SOURCE": "mock", "SEO_DATA_SOURCE": "snapshot", "TRAFFIC_DATA_SOURCE": "snapshot", "SUPABASE_URL": "REPLACE_ME", "SUPABASE_PUBLISHABLE_KEY": "REPLACE_ME" }
+  },
+  "production": {
+    "domain": "REPLACE_ME",
+    "cert": "REPLACE_ME",
+    "vars": { "DATA_SOURCE": "mock", "SEO_DATA_SOURCE": "snapshot", "TRAFFIC_DATA_SOURCE": "snapshot", "SUPABASE_URL": "REPLACE_ME", "SUPABASE_PUBLISHABLE_KEY": "REPLACE_ME" }
+  }
+}

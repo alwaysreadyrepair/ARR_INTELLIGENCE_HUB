@@ -24,14 +24,14 @@ test('repository limits daily series to the window asked for', async () => {
   assert.equal(await trafficRepositoryFrom('mock', async () => ({ ...snap, visits: null })).visits('2026-11-01', '2026-11-10'), null);
 });
 
-test('snapshot mode reads KV once per request and explains what is missing', async () => {
+test('snapshot mode reads the store once per request and explains what is missing', async () => {
   let reads = 0;
   const kv = { get: async (key: string) => (reads++, key === TRAFFIC_SNAPSHOT_KEY ? JSON.parse(JSON.stringify(snap)) : null) };
   const repo = kvTrafficRepository(kv);
   await Promise.all([repo.days('2026-11-01', '2026-11-19'), repo.pages(), repo.crawlers('2026-11-01', '2026-11-19')]);
   assert.equal(reads, 1);
   await assert.rejects(kvTrafficRepository({ get: async () => null }).pages(), /traffic:refresh/);
-  await assert.rejects(kvTrafficRepository(undefined).zone(), /TRAFFIC KV binding is missing/);
+  await assert.rejects(kvTrafficRepository(undefined).zone(), /SNAPSHOT_BUCKET is not set/);
   await assert.rejects(kvTrafficRepository({ get: async () => ({ ...snap, version: 2 }) }).zone(), /version 2/);
 });
 

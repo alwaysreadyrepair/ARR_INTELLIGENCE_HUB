@@ -3,7 +3,7 @@
  *   npm run traffic:refresh                     zone traffic, Web Analytics, AI crawlers (last 30 days)
  *   npm run traffic:refresh -- --days=90        a longer window for the daily series
  *   npm run traffic:refresh -- --only=zone,rum  some steps only (zone, rum, crawlers)
- *   npm run traffic:load                        put the snapshot in the Hub's local TRAFFIC KV
+ *   (in dev the Hub reads .traffic/snapshot.json directly with TRAFFIC_DATA_SOURCE=snapshot)
  *
  * Credentials (.env or the environment):
  *   CLOUDFLARE_API_TOKEN       required. A read-only token: Zone › Zone › Read, Zone › Analytics › Read,
@@ -202,7 +202,7 @@ const snapshot: TrafficSnapshot = {
 mkdirSync(join(OUT, 'history'), { recursive: true });
 writeFileSync(join(OUT, 'snapshot.json'), JSON.stringify(snapshot));
 writeFileSync(join(OUT, 'history', `${todayUtc}.json`), JSON.stringify(snapshot));
-log(`\nWrote .traffic/snapshot.json. Next: npm run traffic:load, and TRAFFIC_DATA_SOURCE=snapshot in .dev.vars.`);
+log(`\nWrote .traffic/snapshot.json. Next: TRAFFIC_DATA_SOURCE=snapshot in .env, or push it: npm run snapshot -- push traffic <stage>.`);
 if (failures.length) {
   log(`\n${failures.length} step(s) failed:\n  ${failures.join('\n  ')}`);
   process.exit(2);

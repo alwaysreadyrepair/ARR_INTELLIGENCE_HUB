@@ -28,13 +28,14 @@ npm install
 npm run dev      # http://localhost:4322 (Astro 7 runs it in the background: `npx astro dev stop` / `status` / `logs`)
 npm run test     # lib + mock-repository tests (node --test)
 npm run check    # astro check (types)
-npm run build    # production build (Cloudflare adapter, deploys as a Worker)
-npm run preview  # serve the build in workerd
+npm run build    # production build (Node adapter, standalone server)
+npm run preview  # serve the build locally
+npm run deploy -- staging   # deploy to AWS with SST (docs/RUNBOOK.md)
 ```
 
-`dev`, `check` and `build` first run `npm run types` (`wrangler types`), which generates the `Env` type from
-`wrangler.json` into `worker-configuration.d.ts` (git-ignored). Server code reads bindings and vars with
-`import { env } from 'cloudflare:workers'`; `Astro.locals.runtime` no longer exists.
+Server settings are environment variables, read through `src/lib/env.ts` (`import { env } from './lib/env.ts'`). In
+`astro dev`, `.env` fills them in (see `.env.example`); deployed, they come from `deploy.json` via `sst.config.ts`.
+The Hub runs on AWS: a container on ECS Fargate behind a load balancer, with snapshots in S3 (docs/RUNBOOK.md).
 
 **Reviewing data states.** In mock mode, append `?simulate=error`, `?simulate=empty` or `?simulate=slow` to any URL to
 force that state on every panel. Stale data needs no simulating: the mock Lyons and Worth townships are deliberately
@@ -161,7 +162,7 @@ property data is still mock:
 | `SEO_DATA_SOURCE` | Pages read | Banner |
 |---|---|---|
 | `mock` (default) | A deterministic synthetic snapshot built from the real targets, with invented `.example` competitors | Mock data |
-| `snapshot` | The `seo:snapshot` key in the `SEO` KV namespace | none; each panel shows how old the data is |
+| `snapshot` | The `seo:snapshot` object in the stage's S3 snapshot bucket (in dev, `.seo/snapshot.json`) | none; each panel shows how old the data is |
 
 **Refreshing (weekly).** Browsing never spends money. Only the refresh script calls DataForSEO:
 
@@ -171,11 +172,11 @@ npm run seo:refresh -- --only=audit   # the free site crawl only, no key needed
 npm run seo:refresh -- --only=search-console   # Google Search Console only, free; needs GSC_SERVICE_ACCOUNT
 npm run seo:refresh -- --sandbox      # DataForSEO's free sandbox: checks credentials and request shapes
 npm run seo:refresh                   # everything: audit, search-console, rankings, local, grid, ai, keywords, competitors
-npm run seo:load                      # copy .seo/snapshot.json into the local SEO KV
-npm run seo:daily                     # rankings only, then load: daily positions for ~$1.70
+npm run seo:daily                     # rankings only: daily positions for ~$1.70
+npm run snapshot -- push seo staging  # put it live (pull first; docs/RUNBOOK.md)
 ```
 
-Then run the Hub with `SEO_DATA_SOURCE=snapshot` (put it in `.dev.vars`). Credentials go in
+Then run the Hub with `SEO_DATA_SOURCE=snapshot` (put it in `.env`); in dev it reads `.seo/snapshot.json`. Credentials go in
 `.env`: `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` (the API password from the API Access
 page), or OpenSEO's `DATAFORSEO_API_KEY` (base64 of `login:password`). A step that fails is reported and skipped,
 and the previous refresh's data for it is kept. The snapshot keeps every refresh from the last 35 days, then one per
@@ -234,20 +235,19 @@ D1, Workflows, accounts, billing, MCP) is not part of the Hub.
 ## Web Traffic (Cloudflare)
 
 The `/traffic` pages show what Cloudflare sees in front of the website. Like SEO, it has **its own source switch**,
-`TRAFFIC_DATA_SOURCE` (`mock` by default, or `snapshot` to read the `traffic:snapshot` key in the `TRAFFIC` KV
-namespace). Pages never call Cloudflare; the refresh script does, and reading analytics is free.
+`TRAFFIC_DATA_SOURCE` (`mock` by default, or `snapshot` to read the `traffic:snapshot` object in the S3
+snapshot bucket; in dev, `.traffic/snapshot.json`). Pages never call Cloudflare; the refresh script does, and reading analytics is free.
 
 ```bash
 npm run traffic:refresh                    # last 30 days: zone traffic, Web Analytics, AI crawlers
 npm run traffic:refresh -- --days=90       # a longer window for the daily series
 npm run traffic:refresh -- --only=crawlers # some steps only (zone, rum, crawlers)
-npm run traffic:load                       # copy .traffic/snapshot.json into the local TRAFFIC KV
 ```
 
 Put `CLOUDFLARE_API_TOKEN` in `.env`: a custom API token with **Zone › Zone › Read**, **Zone › Analytics › Read**,
 **Zone › DNS › Read** and **Account › Account Analytics › Read**, scoped to the site's zone and account. The zone is found by name
 (`TRAFFIC_ZONE`, default the site domain); `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_WEB_ANALYTICS_SITE_TAG` skip the lookups. Then set `TRAFFIC_DATA_SOURCE=snapshot` in `.dev.vars`.
+`CLOUDFLARE_WEB_ANALYTICS_SITE_TAG` skip the lookups. Then set `TRAFFIC_DATA_SOURCE=snapshot` in `.env`.
 
 **What each step reads.**
 - `zone`: daily totals for the zone (`httpRequests1dGroups`): requests, cached, bandwidth, page views, unique IPs,
@@ -279,10 +279,10 @@ The swap is one directory plus the factory. Pages and components don't change.
    `audit_events`.
 2. **Aggregates in SQL, not JS.** `MarketRepository.profile / compareTerritories / countByAgeAndPermit` and the coverage
    rollups become views or RPCs (`percentile_cont` for medians, `date_trunc` for decades), so nothing reduces 250k
-   rows in a Worker.
+   rows on the server.
 3. **Implement `src/repositories/supabase/`.** One class per interface in `repositories/types.ts`. Use
    `@supabase/server` / `@supabase/supabase-js` with the publishable key and row-level security. Keep the secret
-   key (`sb_secret_…`, the old `service_role`) out of the Worker.
+   key (`sb_secret_…`, the old `service_role`) out of the Hub.
 4. **Wire the factory.** In `repositories/index.ts`, return the Supabase repositories when `DATA_SOURCE=supabase`.
    Until then, that setting makes every panel show an error rather than quietly falling back to mock numbers.
 5. **Auth: done.** `src/middleware.ts` verifies the Supabase token on every request (`src/lib/auth.ts`,
@@ -292,7 +292,7 @@ The swap is one directory plus the factory. Pages and components don't change.
 7. Run the mock repository tests against the Supabase repositories as a contract test, then point `DATA_SOURCE` at
    Supabase.
 
-Env (`wrangler.json` vars / `.dev.vars` locally): `DATA_SOURCE`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+Env (`deploy.json` vars / `.env` locally): `DATA_SOURCE`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
 `SUPABASE_JWKS_URL` (Auth JWT verification for `@supabase/server`).
 
 **External sources to wire behind the same interfaces:**

@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { env } from '../../lib/env.ts';
 import { createAuth, resolveSession } from '../../lib/auth.ts';
 import { clearTokens, readTokens } from '../../lib/cookies.ts';
 

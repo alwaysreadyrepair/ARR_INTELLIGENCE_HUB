@@ -1,4 +1,4 @@
-# Off until the repository variable REFRESH_ENABLED is "true". Needs the "production" GitHub environment's secrets (docs/RUNBOOK.md).
+# Off until the repository variable REFRESH_ENABLED is "true". Needs the "production" GitHub environment's secrets and variables (docs/RUNBOOK.md).
 name: Refresh traffic
 on:
   schedule:
@@ -10,6 +10,7 @@ on:
         type: boolean
         default: false
 permissions:
+  id-token: write   # OIDC token for the AWS snapshot role
   contents: read
 concurrency: refresh-traffic
 jobs:
@@ -29,10 +30,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_SNAPSHOT_ROLE_ARN }}
+          aws-region: us-east-2
       - run: npm run snapshot -- pull traffic production $FIRST
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_KV_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SNAPSHOT_BUCKET_PRODUCTION: ${{ vars.SNAPSHOT_BUCKET }}
       # A failed step keeps the previous data for that step, so a partial refresh is still pushed; the job then fails.
       - id: refresh
         run: npm run traffic:refresh
@@ -41,7 +45,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
       - run: npm run snapshot -- push traffic production $FIRST
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_KV_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SNAPSHOT_BUCKET_PRODUCTION: ${{ vars.SNAPSHOT_BUCKET }}
       - if: steps.refresh.outcome == 'failure'
         run: exit 1

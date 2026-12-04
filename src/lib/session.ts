@@ -10,7 +10,7 @@ export interface HubUser {
   stub: boolean;
 }
 
-/** Local `astro dev` only. The middleware never uses it in a built Worker. */
+/** Local `astro dev` only. The middleware never uses it in a build. */
 export const DEV_USER: HubUser = { id: 'dev', name: 'Dev session', role: 'admin', stub: true };
 
 /** The user behind verified claims, or null when they have no Hub role. The role comes from `app_metadata`, which only
