@@ -1,7 +1,7 @@
 /* Roll-ups for the SEO & AEO pages. Pure functions over repository rows, so they're unit-tested and identical in
  * mock and snapshot mode. Every figure is a count with its denominator; there is no blended "SEO score". */
 
-import type { AiAnswer, AiEngine, AuditIssue, AuditSeverity, LocalPackResult, RankObservation, SeoBrand, SiteAudit, GridResult, GscMetrics, GscQueryRow, TrackedKeyword } from '../../domain/seo.ts';
+import type { AiAnswer, AiEngine, AiVia, AuditIssue, AuditSeverity, LocalPackResult, RankObservation, SeoBrand, SiteAudit, GridResult, GscMetrics, GscQueryRow, TrackedKeyword } from '../../domain/seo.ts';
 
 export const ENGINE_LABEL: Record<AiEngine, string> = {
   chatgpt: 'ChatGPT',
@@ -11,6 +11,9 @@ export const ENGINE_LABEL: Record<AiEngine, string> = {
   google_ai_overview: 'Google AI Overview',
   google_ai_mode: 'Google AI Mode'
 };
+
+/** Direct APIs an AI answer can come through, as named in panel footers. */
+export const VIA_LABEL: Record<Exclude<AiVia, 'dataforseo'>, string> = { openai: 'OpenAI API', anthropic: 'Anthropic API', google: 'Gemini API', perplexity: 'Perplexity API' };
 
 /** Short names for chart end labels, which have about 10 characters of room. */
 export const ENGINE_SHORT: Record<AiEngine, string> = { ...ENGINE_LABEL, google_ai_overview: 'Google AIO', google_ai_mode: 'AI Mode' };

@@ -217,14 +217,35 @@ function aiAnswerOf(blocks: Item[]): ParsedAiAnswer | null {
   return { text: markdownToText(md), citations: citationsFrom(refs) };
 }
 
-export function parseOrganic(result: unknown[], ownDomain: string): OrganicParse {
+/** `names` are ARR's business names: a map-pack listing without a website link is matched by its title. */
+export function parseOrganic(result: unknown[], ownDomain: string, names: string[] = []): OrganicParse {
   const all = items(result);
   const organic = all.filter((i) => i.type === 'organic' && typeof i.domain === 'string');
   const pos = (i: Item) => numOrNull(i.rank_group) ?? numOrNull(i.rank_absolute);
   const isOurs = (i: Item) => ownedDomain(String(i.domain), ownDomain);
   const ours = organic.find(isOurs);
-  const position = ours ? pos(ours) : null;
-  const above = organic.filter((i) => !isOurs(i) && (position == null || (pos(i) ?? 999) < position));
+  const organicPos = ours ? pos(ours) : null;
+  // Semrush counts the map pack and the AI Overview as rankings too: ARR's place in the pack, or among the cited sites.
+  const named = (t: unknown) => typeof t === 'string' && names.some((n) => t.toLowerCase().includes(n.toLowerCase()));
+  const packList = all.filter((i) => i.type === 'local_pack');
+  const packIdx = packList.findIndex((i) => (typeof i.domain === 'string' && ownedDomain(i.domain, ownDomain)) || named(i.title));
+  const packPos = packIdx >= 0 ? (numOrNull(packList[packIdx]!.rank_group) ?? packIdx + 1) : null;
+  const aioRefs = all.filter((i) => i.type === 'ai_overview').flatMap((b) => [b, ...(Array.isArray(b.items) ? (b.items as Item[]) : [])]).flatMap((b) => (Array.isArray(b.references) ? (b.references as Item[]) : []));
+  const refDomain = (r: Item) => {
+    try {
+      return bareDomain(str(r.domain) ?? (str(r.url) ? new URL(str(r.url)!).hostname : null));
+    } catch {
+      return null;
+    }
+  };
+  const aioDomains = [...new Set(aioRefs.map(refDomain).filter((d): d is string => !!d))];
+  const aioIdx = aioDomains.findIndex((d) => ownedDomain(d, ownDomain));
+  const aioPos = aioIdx >= 0 ? aioIdx + 1 : null;
+  const candidates = ([[organicPos, 'organic'], [packPos, 'local_pack'], [aioPos, 'ai_overview']] as const).filter((c): c is [number, (typeof c)[1]] => c[0] != null);
+  // Ties go to organic, then the pack: the order of `candidates`.
+  const [position, via] = candidates.length ? candidates.reduce((a, b) => (b[0] < a[0] ? b : a)) : [null, null];
+  const viaUrl = via === 'local_pack' ? str(packList[packIdx]!.url) : via === 'ai_overview' ? str(aioRefs.find((r) => ownedDomain(refDomain(r) ?? '', ownDomain))?.url) : null;
+  const above = organic.filter((i) => !isOurs(i) && (organicPos == null || (pos(i) ?? 999) < organicPos));
   const best = above[0];
   const pack = all.filter((i) => i.type === 'local_pack');
   const types = ((result[0] as { item_types?: unknown[] } | undefined)?.item_types ?? []).filter((t): t is string => typeof t === 'string');
@@ -238,11 +259,11 @@ export function parseOrganic(result: unknown[], ownDomain: string): OrganicParse
   const owned = new Set(all.filter((i) => typeof i.type === 'string' && i.type !== 'organic' && i.type !== 'paid' && refersTo(i, ownDomain)).map((i) => String(i.type)));
   return {
     row: {
-      position,
-      url: ours ? str(ours.url) : null,
+      position, organic: organicPos, via,
+      url: viaUrl ?? (ours ? str(ours.url) : null),
       topCompetitor: best ? { domain: bareDomain(str(best.domain))!, position: pos(best) ?? 0 } : null,
       features: [...new Set(types.filter((t) => t !== 'organic' && t !== 'paid'))],
-      inLocalPack: pack.some((i) => typeof i.domain === 'string' && ownedDomain(i.domain, ownDomain)),
+      inLocalPack: packIdx >= 0,
       urls: organic.filter(isOurs).flatMap((i) => (str(i.url) && pos(i) != null ? [{ url: str(i.url)!, position: pos(i)! }] : [])),
       results: results.slice(0, RESULTS_KEPT),
       owned: [...owned]

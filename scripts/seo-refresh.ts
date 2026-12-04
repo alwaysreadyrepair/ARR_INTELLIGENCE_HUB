@@ -11,10 +11,12 @@
  * Steps: audit, search-console, rankings, local, grid, ai, keywords, competitors. Credentials: DATAFORSEO_LOGIN +
  * DATAFORSEO_PASSWORD (or DATAFORSEO_API_KEY = base64 "login:password") in the environment or .env.
  *
- * AI answers: OPENAI_API_KEY makes the ai step ask ChatGPT through OpenAI's own API, and ANTHROPIC_API_KEY (or
- * ANTHROPIC_AUTH_TOKEN, or ANTHROPIC_PROFILE naming an `ant auth login` profile) asks Claude through Anthropic's, both
- * with web search from AI_SEARCH_LOCATION, instead of DataForSEO. OPENAI_MODEL / ANTHROPIC_MODEL override the
- * models. Other engines, and these two without credentials, go through DataForSEO.
+ * AI answers: OPENAI_API_KEY makes the ai step ask ChatGPT through OpenAI's own API, ANTHROPIC_API_KEY (or
+ * ANTHROPIC_AUTH_TOKEN, or ANTHROPIC_PROFILE naming an `ant auth login` profile) asks Claude through Anthropic's,
+ * GEMINI_API_KEY asks Gemini through Google's (grounded with Google Search) and PERPLEXITY_API_KEY asks Perplexity
+ * through its Agent API, instead of DataForSEO. OPENAI_MODEL / ANTHROPIC_MODEL / GEMINI_MODEL / PERPLEXITY_MODEL
+ * override the models. Google AI Overview and AI Mode have no API, so they always go through DataForSEO, as do
+ * engines without credentials.
  *
  * Search Console: GSC_SERVICE_ACCOUNT is a service-account JSON key, or the path to the key file. Add the account's
  * client_email as a user on the property in Search Console first. GSC_PROPERTY overrides the property in
@@ -29,7 +31,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AiAnswer, AiEngine, AuditIssue, AuditPage, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SearchConsoleData, SeoBrand, SeoSnapshot, SeoSpend, SiteAudit } from '../src/domain/seo.ts';
+import type { AiAnswer, AiEngine, AiVia, AuditIssue, AuditPage, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SearchConsoleData, SeoBrand, SeoSnapshot, SeoSpend, SiteAudit } from '../src/domain/seo.ts';
 import { AI_DIRECT, AI_SEARCH_LOCATION, BRAND, COMPETITOR_LIMIT, DEVICES, ENGINES, GRID, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, LOCAL_KEYWORDS, MARKETS, marketsFor, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../src/data/seo/targets.ts';
 import {
   aiModeTask, API_BASE, credentialsFromEnv, createClient, ESTIMATE, LLM_SLUG, llmTask, mapsTask, MODEL_FALLBACK, organicTask, parseAiMode, parseBacklinks,
@@ -41,7 +43,10 @@ import { auditPage, parseRobots, parseSitemap } from '../src/lib/seo/audit.ts';
 import { keepDates } from '../src/lib/seo/tracking.ts';
 import { httpUrl } from '../src/lib/url.ts';
 import { gridPoints } from '../src/lib/seo/grid.ts';
-import { askOpenAi, costOf } from '../src/lib/seo/openai.ts';
+import { askOpenAi, costOf, type ModelPrice } from '../src/lib/seo/openai.ts';
+import { askGemini } from '../src/lib/seo/gemini.ts';
+import { askPerplexity } from '../src/lib/seo/perplexity.ts';
+import { VIA_LABEL } from '../src/lib/seo/stats.ts';
 import { askClaude, claudeClient, hasAnthropicCredentials } from '../src/lib/seo/claude.ts';
 import { accessToken, historyStart, parseServiceAccount, searchAnalytics, totalsOf, windows, withPrevious, type ServiceAccount } from '../src/lib/seo/gsc.ts';
 
@@ -88,16 +93,21 @@ function fail(msg: string): never {
 const log = (msg: string) => console.log(msg);
 
 // ── Plan / dry run ──
-// ChatGPT goes straight to OpenAI when there's a key; everything else (and ChatGPT without one) through DataForSEO.
-// The DataForSEO sandbox is free; direct calls aren't, so a sandbox run skips them.
-const openAiKey = sandbox ? undefined : process.env.OPENAI_API_KEY?.trim();
-const openAiModel = process.env.OPENAI_MODEL?.trim() || AI_DIRECT.chatgpt.model;
-const viaOpenAi = (e: AiEngine) => e === 'chatgpt' && !!openAiKey;
-// Claude likewise straight to Anthropic when there are credentials.
+// An engine whose maker's credentials are set is asked straight through that API; the rest (and these without
+// credentials) through DataForSEO. The DataForSEO sandbox is free; direct calls aren't, so a sandbox run skips them.
+const env = (k: string) => process.env[k]?.trim() || undefined;
+const openAiKey = sandbox ? undefined : env('OPENAI_API_KEY');
+const geminiKey = sandbox ? undefined : env('GEMINI_API_KEY');
+const perplexityKey = sandbox ? undefined : env('PERPLEXITY_API_KEY');
 const anthropicOn = !sandbox && hasAnthropicCredentials(process.env);
-const anthropicModel = process.env.ANTHROPIC_MODEL?.trim() || AI_DIRECT.claude.model;
-const viaAnthropic = (e: AiEngine) => e === 'claude' && anthropicOn;
-const llmEngines = ENGINES.filter((e): e is keyof typeof LLM_SLUG => e !== 'google_ai_overview' && e !== 'google_ai_mode' && !viaOpenAi(e) && !viaAnthropic(e));
+const DIRECT: Record<keyof typeof LLM_SLUG, { via: Exclude<AiVia, 'dataforseo'>; on: boolean; model: string; price: ModelPrice; hint: string }> = {
+  chatgpt: { via: 'openai', on: !!openAiKey, model: env('OPENAI_MODEL') ?? AI_DIRECT.chatgpt.model, price: AI_DIRECT.chatgpt.price, hint: 'OPENAI_API_KEY for ChatGPT' },
+  claude: { via: 'anthropic', on: anthropicOn, model: env('ANTHROPIC_MODEL') ?? AI_DIRECT.claude.model, price: AI_DIRECT.claude.price, hint: 'ANTHROPIC_API_KEY for Claude' },
+  gemini: { via: 'google', on: !!geminiKey, model: env('GEMINI_MODEL') ?? AI_DIRECT.gemini.model, price: AI_DIRECT.gemini.price, hint: 'GEMINI_API_KEY for Gemini' },
+  perplexity: { via: 'perplexity', on: !!perplexityKey, model: env('PERPLEXITY_MODEL') ?? AI_DIRECT.perplexity.model, price: AI_DIRECT.perplexity.price, hint: 'PERPLEXITY_API_KEY for Perplexity' }
+};
+const directOf = (e: AiEngine) => (e in DIRECT && DIRECT[e as keyof typeof DIRECT].on ? DIRECT[e as keyof typeof DIRECT] : null);
+const llmEngines = ENGINES.filter((e): e is keyof typeof LLM_SLUG => e !== 'google_ai_overview' && e !== 'google_ai_mode' && !directOf(e));
 const rankJobs = KEYWORDS.flatMap((k) => marketsFor(k).flatMap((m) => DEVICES.map((device) => ({ k, m, device }))));
 const serpEngines = (ENGINES.includes('google_ai_overview') ? ESTIMATE.aiOverviewSerp : 0) + (ENGINES.includes('google_ai_mode') ? ESTIMATE.aiMode : 0);
 // A rough direct-answer size for the dry run: a short prompt, a few searches' worth of results read, a short answer.
@@ -110,8 +120,7 @@ const plan = {
   ai: {
     calls: PROMPTS.length * ENGINES.length,
     usd: PROMPTS.length * (llmEngines.length * ESTIMATE.llm + serpEngines
-      + (openAiKey && ENGINES.includes('chatgpt') ? costOf(AI_DIRECT.chatgpt.price, DIRECT_GUESS.inputTokens, DIRECT_GUESS.outputTokens, DIRECT_GUESS.searches) : 0)
-      + (anthropicOn && ENGINES.includes('claude') ? costOf(AI_DIRECT.claude.price, DIRECT_GUESS.inputTokens, DIRECT_GUESS.outputTokens, DIRECT_GUESS.searches) : 0))
+      + ENGINES.reduce((s, e) => s + (directOf(e) ? costOf(directOf(e)!.price, DIRECT_GUESS.inputTokens, DIRECT_GUESS.outputTokens, DIRECT_GUESS.searches) : 0), 0))
   },
   keywords: { calls: 4, usd: 2 * ESTIMATE.searchVolume + ESTIMATE.searchIntent + ESTIMATE.keywordDifficulty },
   competitors: { calls: (COMPETITOR_LIMIT + 1) * 2, usd: (COMPETITOR_LIMIT + 1) * (ESTIMATE.domainRank + ESTIMATE.backlinks) }
@@ -127,8 +136,8 @@ for (const s of steps) {
   else log(`  ${s.padEnd(12)} ${String(plan[s].calls).padStart(4)} calls  ~$${plan[s].usd.toFixed(2)}`);
 }
 if (steps.has('ai')) {
-  const how = (e: AiEngine) => (viaOpenAi(e) ? ` (OpenAI API, ${openAiModel})` : viaAnthropic(e) ? ` (Anthropic API, ${anthropicModel})` : '');
-  const hint = sandbox ? '' : [!openAiKey && 'OPENAI_API_KEY for ChatGPT', !anthropicOn && 'ANTHROPIC_API_KEY for Claude'].filter(Boolean).join(', ');
+  const how = (e: AiEngine) => (directOf(e) ? ` (${VIA_LABEL[directOf(e)!.via]}, ${directOf(e)!.model})` : '');
+  const hint = sandbox ? '' : Object.entries(DIRECT).filter(([e, d]) => !d.on && ENGINES.includes(e as AiEngine)).map(([, d]) => d.hint).join(', ');
   log(`  ai engines   ${ENGINES.map((e) => e + how(e)).join(', ')}${sandbox ? ' · sandbox: direct API calls are skipped' : hint ? ` · to ask directly, set ${hint}` : ''}`);
 }
 if (gscSkipped) log("  search-console  skipped (no GSC_SERVICE_ACCOUNT); the last snapshot's data is kept");
@@ -322,7 +331,7 @@ async function runRankings(): Promise<RankObservation[]> {
   return pool(rankJobs, 5, async ({ k, m, device }) => {
     const r = await client!.post(PATH.organic, organicTask(k.keyword, m.locationName, RANK_DEPTH, false, device));
     cost('rankings', r.cost);
-    const parsed = parseOrganic(r.result, SITE_DOMAIN);
+    const parsed = parseOrganic(r.result, SITE_DOMAIN, BRAND.names);
     // Competitor discovery counts desktop only, so adding mobile doesn't double everyone's count.
     if (device === 'desktop') for (const d of new Set(parsed.top10)) top10Counts.set(d, (top10Counts.get(d) ?? 0) + 1);
     noteNames(parsed.packNames);
@@ -370,18 +379,19 @@ async function runAi(competitors: SeoBrand[]): Promise<AiAnswer[]> {
   const home = MARKETS[0]!;
   const jobs = PROMPTS.flatMap((p) => ENGINES.map((engine) => ({ p, engine })));
   const rows = await pool(jobs, 3, async ({ p, engine }) => {
-    const direct = viaOpenAi(engine) ? 'openai' as const : viaAnthropic(engine) ? 'anthropic' as const : null;
+    const direct = directOf(engine);
     const base = {
-      date: today, promptId: p.id, engine: engine as AiEngine, via: direct ?? 'dataforseo' as const,
-      model: direct === 'openai' ? openAiModel : direct === 'anthropic' ? anthropicModel : engine === 'google_ai_overview' ? null : (models[engine as keyof typeof LLM_SLUG] ?? null)
+      date: today, promptId: p.id, engine: engine as AiEngine, via: direct?.via ?? 'dataforseo' as AiVia,
+      model: direct ? direct.model : engine === 'google_ai_overview' ? null : (models[engine as keyof typeof LLM_SLUG] ?? null)
     };
     try {
       let answer;
       if (direct) {
-        const a = direct === 'openai'
-          ? await askOpenAi(openAiKey!, openAiModel, p.text, AI_SEARCH_LOCATION, AI_DIRECT.chatgpt.effort, AI_DIRECT.chatgpt.price)
-          : await askClaude(claude!, anthropicModel, p.text, AI_SEARCH_LOCATION, AI_DIRECT.claude.effort, AI_DIRECT.claude.price);
-        cost(direct, a.usd);
+        const a = direct.via === 'openai' ? await askOpenAi(openAiKey!, direct.model, p.text, AI_SEARCH_LOCATION, AI_DIRECT.chatgpt.effort, direct.price)
+          : direct.via === 'anthropic' ? await askClaude(claude!, direct.model, p.text, AI_SEARCH_LOCATION, AI_DIRECT.claude.effort, direct.price)
+          : direct.via === 'google' ? await askGemini(geminiKey!, direct.model, p.text, direct.price)
+          : await askPerplexity(perplexityKey!, direct.model, p.text, AI_SEARCH_LOCATION, direct.price);
+        cost(direct.via, a.usd);
         if (!a.complete) log(`  ${engine} · ${p.id}: answer cut short or declined`);
         answer = a;
         base.model = a.model;
@@ -456,7 +466,7 @@ async function runCompetitors(competitors: SeoBrand[], ranks: RankObservation[] 
       client!.post(PATH.backlinks, { target: b.domain, include_subdomains: true }).then((r) => (cost('competitors', r.cost), parseBacklinks(r.result)))
     ]);
     // Desktop only, to match how top10Counts is counted.
-    const appearances = b.own ? (ranks ?? []).filter((r) => r.device !== 'mobile' && r.position != null && r.position <= 10).length : (top10Counts.get(b.domain) ?? 0);
+    const appearances = b.own ? (ranks ?? []).filter((r) => r.device !== 'mobile' && (r.organic ?? r.position) != null && (r.organic ?? r.position)! <= 10).length : (top10Counts.get(b.domain) ?? 0);
     return { domain: b.domain, name: b.name, own: b.own, ...rank, ...links, trackedAppearances: appearances };
   });
 }

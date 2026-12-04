@@ -203,12 +203,15 @@ week back to 26 weeks, so a daily rankings run doesn't push the half-year trend 
 - `ai`: every prompt to ChatGPT, Perplexity and Gemini (DataForSEO LLM Responses, web search on), as a Google
   search for its AI Overview, and to Google AI Mode. Each answer is matched for ARR and competitor names and citations. Model names come
   from DataForSEO's free catalog first, because an unknown model name fails as a *billed* task.
-  Claude is tracked too. With `OPENAI_API_KEY` in `.env`, ChatGPT is asked straight through OpenAI's Responses API,
-  and with `ANTHROPIC_API_KEY` Claude is asked straight through the Anthropic API (Claude Opus 5.5, web search,
-  server-side fallback to another Claude model if it declines). Both place the web search in Orland Park; models
-  are in `AI_DIRECT` or `OPENAI_MODEL` / `ANTHROPIC_MODEL`. Each answer's cost is priced from its tokens and
-  searches at the list prices in `AI_DIRECT`. The answer card on `/seo/ai` says
-  which API and model answered.
+  Claude is tracked too. Each engine is asked straight through its maker's API when its key is in `.env`:
+  `OPENAI_API_KEY` (ChatGPT, OpenAI Responses API), `ANTHROPIC_API_KEY` (Claude Opus 5.5, server-side fallback to
+  another Claude model if it declines), `GEMINI_API_KEY` (Gemini API grounded with Google Search) and
+  `PERPLEXITY_API_KEY` (Perplexity Agent API, Sonar with fast web search). All but Gemini place the web search in
+  Orland Park; Gemini has no location option, so it relies on the town named in each prompt. Models are in
+  `AI_DIRECT` or `OPENAI_MODEL` / `ANTHROPIC_MODEL` / `GEMINI_MODEL` / `PERPLEXITY_MODEL`. Each answer's cost is
+  priced from its tokens and searches at the list prices in `AI_DIRECT` (Perplexity's own cost figure when it
+  sends one). Google AI Overview and AI Mode have no API, so they stay on DataForSEO. The answer card on `/seo/ai`
+  says which API and model answered.
 - `keywords`: Google Ads volume, CPC and monthly history for the Chicago market, US volume, and search intent and
   keyword difficulty from DataForSEO Labs.
 - `competitors`: the domains that show up most in our top-10 results, minus directories (`NOT_COMPETITORS`), profiled

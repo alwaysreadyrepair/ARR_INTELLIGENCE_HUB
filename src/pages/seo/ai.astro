@@ -11,7 +11,7 @@ import { enumParam, href } from '../../lib/filters.ts';
 import { num, pct } from '../../lib/format.ts';
 import { ratio } from '../../lib/stats.ts';
 import { mentionShare, pointsDelta } from '../../lib/takeaway.ts';
-import { ENGINE_COLOR, ENGINE_LABEL, ENGINE_SHORT, latest, mentionTrend, pct100, SERVICE_LABEL, shareOfVoice, shortDate, topCitedDomains } from '../../lib/seo/stats.ts';
+import { ENGINE_COLOR, ENGINE_LABEL, ENGINE_SHORT, latest, mentionTrend, pct100, SERVICE_LABEL, shareOfVoice, shortDate, topCitedDomains, VIA_LABEL } from '../../lib/seo/stats.ts';
 import type { AiAnswer, AiEngine } from '../../domain/seo.ts';
 
 const { repos, now, simulate } = Astro.locals;
@@ -29,8 +29,8 @@ const t = hasData(targets) ? targets.data : null;
 const all = hasData(ai) ? ai.data : [];
 
 // Answers asked straight through an engine's own API name it in the panel footers.
-const directVias = new Set((hasData(ai) ? ai.data : []).map((a) => a.via).filter((v) => v === 'openai' || v === 'anthropic'));
-const directSrc = [...directVias].map((v) => (v === 'openai' ? ' · OpenAI API' : ' · Anthropic API')).join('');
+const directVias = new Set((hasData(ai) ? ai.data : []).map((a) => a.via).filter((v) => v != null && v !== 'dataforseo'));
+const directSrc = [...directVias].map((v) => ` · ${VIA_LABEL[v]}`).join('');
 const engines = t?.engines ?? [];
 const promptId = t?.prompts.some((p) => p.id === url.searchParams.get('prompt')) ? url.searchParams.get('prompt')! : undefined;
 const prompt = t?.prompts.find((p) => p.id === promptId);
@@ -94,7 +94,7 @@ const sovTakeaway = ownRank ? (ownRank === 1 ? 'ARR is named more than any track
           const h = history(prompt.id, e);
           return (
             <article class="answer">
-              <header><strong style={`color:${ENGINE_COLOR[e]}`}>{ENGINE_LABEL[e]}</strong> <span class:list={['v', verdict(a)]}>{VERDICT[verdict(a)]}</span>{a?.via && a.via !== 'dataforseo' && <span class="via muted small">{a.via === 'openai' ? 'OpenAI API' : 'Anthropic API'}{a.model ? ` · ${a.model}` : ''}</span>}</header>
+              <header><strong style={`color:${ENGINE_COLOR[e]}`}>{ENGINE_LABEL[e]}</strong> <span class:list={['v', verdict(a)]}>{VERDICT[verdict(a)]}</span>{a?.via && a.via !== 'dataforseo' && <span class="via muted small">{VIA_LABEL[a.via]}{a.model ? ` · ${a.model}` : ''}</span>}</header>
               {a?.answered ? <blockquote>{a.excerpt || 'No excerpt captured.'}</blockquote> : <p class="muted small">{e === 'google_ai_overview' ? 'Google showed no AI Overview for this search.' : 'No answer collected.'}</p>}
               {a && a.competitorsMentioned.length > 0 && <p class="small">Also named: {a.competitorsMentioned.map(competitorName).join(', ')}</p>}
               {a && a.citedDomains.length > 0 && <p class="small muted">Cites: {a.citedDomains.join(', ')}</p>}

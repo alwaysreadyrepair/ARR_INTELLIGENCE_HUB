@@ -37,6 +37,8 @@ export type SeoDevice = 'desktop' | 'mobile';
 /** An AI answer engine. `google_ai_overview` comes from the same Google SERP as the rank check; `google_ai_mode` is
  *  Google's AI Mode results page. */
 export type AiEngine = 'chatgpt' | 'perplexity' | 'gemini' | 'claude' | 'google_ai_overview' | 'google_ai_mode';
+/** Who an AI answer came through: DataForSEO, or the engine maker's own API. */
+export type AiVia = 'dataforseo' | 'openai' | 'anthropic' | 'google' | 'perplexity';
 
 /** A question a homeowner might ask an AI assistant. Unbranded on purpose: a prompt that names ARR proves nothing. */
 export interface AiPrompt {
@@ -85,8 +87,10 @@ export interface SerpResult {
   position: number;
 }
 
-/** One organic Google result for a keyword in a city on one date. `position` counts organic results only (what a
- *  person counts down the page); null means ARR wasn't within `SeoTargets.rankDepth` results. */
+/** One Google results page for a keyword in a city on one date. `position` is ARR's best ranking on the page the way
+ *  Semrush Position Tracking counts it: the organic position, ARR's place in the map pack, or its place among the
+ *  sites the AI Overview cites, whichever is best. null means ARR wasn't within `SeoTargets.rankDepth` results.
+ *  Rows from before 2026-12-03 have no `via` and their `position` is organic only. */
 export interface RankObservation {
   date: ISODate;
   keyword: string;
@@ -94,6 +98,10 @@ export interface RankObservation {
   /** Missing on rows from before devices were tracked: those are desktop. */
   device?: SeoDevice;
   position: number | null;
+  /** Organic results only (what a person counts down the page). Missing on old rows: use `position`. */
+  organic?: number | null;
+  /** Which part of the page `position` comes from. */
+  via?: 'organic' | 'local_pack' | 'ai_overview' | null;
   url: string | null;
   /** The best-placed competitor above ARR, if any. */
   topCompetitor: { domain: string; position: number } | null;
@@ -139,7 +147,7 @@ export interface AiAnswer {
   excerpt: string;
   /** How the answer was fetched: through DataForSEO, or straight from the engine's own API. Missing in older
    *  snapshots, which were all DataForSEO. */
-  via?: 'dataforseo' | 'openai' | 'anthropic';
+  via?: AiVia;
   /** The model that answered, when known. */
   model?: string | null;
 }
@@ -240,7 +248,7 @@ export interface SiteAudit {
 export interface SeoSpend {
   date: ISODate;
   /** `openai` and `anthropic` are AI answers asked directly; `ai` is the ones asked through DataForSEO. */
-  area: 'rankings' | 'local' | 'grid' | 'ai' | 'openai' | 'anthropic' | 'keywords' | 'competitors';
+  area: 'rankings' | 'local' | 'grid' | 'ai' | Exclude<AiVia, 'dataforseo'> | 'keywords' | 'competitors';
   calls: number;
   usd: number;
 }

@@ -34,7 +34,7 @@ On a schedule, create a GitHub `production` environment with:
 | Kind | Name |
 |---|---|
 | Secret | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `CLOUDFLARE_ANALYTICS_TOKEN` (read-only), `CLOUDFLARE_KV_TOKEN` (KV edit), `CLOUDFLARE_ACCOUNT_ID` |
-| Optional secret | `GSC_SERVICE_ACCOUNT`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` |
+| Optional secret | `GSC_SERVICE_ACCOUNT`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY` |
 | Variable | `SEO_MAX_USD` (unset means 0, so a paid run refuses to start) |
 | Repository variable | `REFRESH_ENABLED` = `true` turns both schedules on |
 
