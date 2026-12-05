@@ -35,7 +35,7 @@ Property Data API.
  └───────────────────────────────────────────────────────────────────────┘
                                                         │ raw pages (gzip JSONL, sha256)
                                                         ▼
-                                          R2 (prod) / local filesystem (dev) — immutable snapshots
+                                          S3 (prod) / local filesystem (dev) — immutable snapshots
  Property Data API (later) ──reads──▶ Postgres ──▶ KV read cache ──▶ pricing app
 ```
 
@@ -49,7 +49,7 @@ Adjusted from the proposal: extract incrementally, create nothing empty.
 
 | Path | Status | Contents |
 |---|---|---|
-| `packages/property-data` | **new** | Domain types, zod schemas, area catalog (server-side enums), job state machine, `authorize()`, repository interfaces, in-memory adapters, Postgres adapter scaffold, snapshot interfaces (R2 + filesystem), `ImportService`, validation gates. The core has no `node:` imports, so it runs in Workers and Node. Node-only pieces (filesystem snapshots, `postgres` driver) sit behind a `./node` entry point. |
+| `packages/property-data` | **new** | Domain types, zod schemas, area catalog (server-side enums), job state machine, `authorize()`, repository interfaces, in-memory adapters, Postgres adapter scaffold, snapshot interfaces (S3 + filesystem), `ImportService`, validation gates. The core has no `node:` imports, so it runs in Workers and Node. Node-only pieces (filesystem snapshots, `postgres` driver) sit behind a `./node` entry point. |
 | `packages/county` | **extended** | New `connectors/` with a `SourceConnector` interface, `cook` connector (paging, rate limit, backoff, `AbortSignal`) and a `will` connector that declares itself unsupported. Existing `cook.ts` / `normalize.ts` / `will.ts` exports are unchanged because the pricing Worker imports them. `extract-cook.ts` becomes a thin wrapper over the connector and writes **byte-compatible** KV JSONL, so today's KV load path keeps working. |
 | `apps/property-ingestion` | **new** | Node CLI + worker loop: `npm run property:import`, `npm run property:worker`. The same `ImportService` the Hub calls. |
 | `apps/intelligence-hub` | **extended** | `/api/import-jobs*` routes, a New Import screen, and a job-detail screen. The Hub's repository interfaces move to `packages/property-data`, with `domain/types.ts` re-exporting from there during the move. |
@@ -87,7 +87,7 @@ transaction. They're deleted N days after the job reaches a terminal state.
 | `ingestion.jobs` | id, source (enum), jurisdiction, area_type (`township` · `zip` · `municipality` · `custom`), areas `text[]`, source_year, mode (`full` · `incremental` · `dry_run`), datasets `text[]`, record_limit, status (enum §4), counts (discovered, downloaded, accepted, rejected, inserted, updated, unchanged), checkpoint `jsonb`, runner_requirement (`office` · `any`), lease_owner, lease_expires_at, heartbeat_at, retry_count, max_retries, dead_lettered, idempotency_key (**unique**, so a double-submit creates one job), requested_by, requested_at, started_at, completed_at, error `jsonb` (`{code, message, retryable, detail}`) |
 | `ingestion.job_batches` | job_id, dataset, seq, cursor range, status, counts, snapshot_id, attempts. **`unique (job_id, dataset, seq)`**, so a duplicate delivery of a batch is a no-op. |
 | `ingestion.job_events` | Structured log: job_id, batch_id, at, level, code, message, data. The job-detail screen reads this. |
-| `ingestion.snapshots` | job_id, batch_id, source, dataset, storage (`r2` · `fs`), object_key, sha256, bytes, record_count, retained_until. `unique (object_key)`. |
+| `ingestion.snapshots` | job_id, batch_id, source, dataset, storage (`s3` · `fs`), object_key, sha256, bytes, record_count, retained_until. `unique (object_key)`. |
 | `ingestion.coverage` | (jurisdiction, area_type, area_id, dataset, source_year), with parcels_expected, homes_indexed, missing-field counts, last_job_id and last_published_at. Recomputed at publish. |
 | `ingestion.quality_issues` | rule (enum §6), severity, status, job_id, property_id, area, detail, detected_at, resolved_by/at |
 | `ingestion.area_catalog` | The server-controlled list of importable areas per jurisdiction and area type: Cook Assessor township names, service-area ZIPs. **The API validates against this; it never takes free text.** |
@@ -144,8 +144,8 @@ pending ──claim──▶ running ──all batches staged──▶ validatin
 
 | Mode | When | How it authenticates |
 |---|---|---|
-| **Office agent** (primary for Cook) | Cook blocks datacenter IPs (DATA-SOURCES.md), so imports run from a machine on ARR's network. It's `npm run property:worker` as a Windows service or scheduled task. | A dedicated `ingestion_runner` Postgres role (ingestion + staging + publish function only; **not** `service_role`) and an R2 token scoped to one bucket, kept in the machine's credential store. Outbound HTTPS only; no inbound ports. |
-| **Cloud worker** (later) | Sources that allow datacenter egress: NOAA, NWS, possibly Cook if that changes. | Same role, as a Worker secret. It only claims `runner_requirement = 'any'` jobs. |
+| **Office agent** (primary for Cook) | Cook blocks datacenter IPs (DATA-SOURCES.md), so imports run from a machine on ARR's network. It's `npm run property:worker` as a Windows service or scheduled task. | A dedicated `ingestion_runner` Postgres role limited to ingestion, staging, and publishing. Give the runner scoped access to its S3 upload prefix. Connections are outbound only. |
+| **AWS worker** (later) | Sources that allow datacenter egress, such as NOAA and NWS. | An ECS task role scoped to the snapshot prefix and its own restricted Postgres credentials in Secrets Manager. It only claims `runner_requirement = 'any'` jobs. |
 | **CLI** (recovery and dev) | `npm run property:import -- --source cook --area-type township --area Orland --mode dry-run --limit 100` | Local: in-memory store and filesystem snapshots, no credentials. Staging and prod: the runner role. The CLI **creates a job and runs it through `ImportService`**, the same code path the Hub triggers. |
 
 ## 6. Validation gates (run on staged rows; any blocking failure ⇒ nothing is published)
@@ -175,22 +175,23 @@ transaction rolls back and the previous dataset is exactly as it was.
 |---|---|---|---|
 | Hub data | `DATA_SOURCE=mock` (today), or `memory` (jobs work end to end in one process), or `supabase` against local Supabase | Supabase staging project | Supabase production project |
 | Database | None (memory), or **Supabase CLI local** (Docker, PostGIS included) | `arr-hub-staging` | `arr-hub-prod` (Pro tier: the free tier's 500 MB won't hold ~250k parcels with versions and facts) |
-| Snapshots | `.data/snapshots/` (gitignored) | R2 `arr-property-snapshots-staging` | R2 `arr-property-snapshots` |
+| Snapshots | `.data/snapshots/` (gitignored) | Private S3 staging bucket | Private S3 production bucket |
 | Runner | CLI, in-process | Office agent (staging role) | Office agent (prod role) |
-| Auth | Stub user with a selectable role (dev only; refuses to run when `NODE_ENV=production`) | Supabase Auth, MFA optional | Supabase Auth, **MFA (AAL2) required** for operator and admin |
+| Auth | Stub user with a selectable role (dev only) | Cognito staging user pool | Cognito production user pool with MFA for operator and admin |
 
-Hub hosting for staging and prod is undecided. Webflow Cloud is the wrong home for an authenticated internal tool. The
-likely choice is its own Cloudflare Worker behind Cloudflare Access *and* Supabase Auth. That's decided at Phase C.
+Stage and run the Astro Node service on ECS Fargate. Cognito handles identity, S3 holds source artifacts, and Supabase
+Postgres remains the database. [ARR Hub developer handoff](superpowers/plans/2026-12-02-arr-hub-integration-handoff.md)
 
 ## 8. Authentication, authorization, security
 
 - **Roles:** viewer (read) · analyst (+ sales, exports within limits) · operator (+ start, cancel and retry imports) ·
   admin (+ projects, API clients, manual overrides, role grants, dead-letter requeue).
-- **Enforced twice:** `authorize(user, action)` in `packages/property-data` (unit-tested for every role × action), and
-  RLS in Postgres (SQL-tested). Operator and admin write policies also require `auth.jwt()->>'aal' = 'aal2'` in
-  production.
-- **Secrets:** the browser gets the anon key and the user's session only. `service_role` is used by nothing in this
-  design. The runner has its own least-privilege role. `.env.example` files document every variable with no values.
+- **Authorization.** Verify the Cognito session at the server and enforce ARR roles with `authorize(user, action)`.
+  Keep database grants and RLS policies scoped to each service's Postgres role. Where a policy needs the actor's
+  identity, set it from verified server-side claims for the current transaction. Verify that privileged writes require
+  production MFA and that a pooled database connection cannot reuse another request's actor.
+- **Secrets.** Database credentials stay server-side. ECS loads service credentials from Secrets Manager and each
+  runner has its own least-privilege role. `.env.example` files document variable names.
 - **PII boundary:** this database holds public-record property data only. Leads, customer names, phones and emails stay
   in the pricing app's `LEADS` KV, Monday and Sera. They're never joined into these schemas. `business.*` demand data
   (later) is aggregate counts, not people.
@@ -237,7 +238,7 @@ worker. HDD and CDD are computed at ingest on NOAA's 65 °F base; normals are lo
 - **Suggested objectives (not yet measured, not claimed):** a monthly Cook refresh finishes within 4 hours of being
   queued; ≥ 98 % of rows accepted; no area stale beyond 45 days; a failed job is visible in the Hub within 5 minutes.
 - **Backups:** Supabase daily backups (Pro), plus PITR if enabled. Restores are practised on staging once per quarter.
-  Raw snapshots in R2 are the second line: any published state can be rebuilt by replaying them.
+  Raw snapshots in S3 provide the inputs to replay a published dataset.
 - **Snapshot retention:** keep everything from the current and prior source year. Older snapshots are thinned to one
   full set per source year. Nothing is deleted while a published version references it.
 - **Runbooks to write** (in RUNBOOK.md): failed import; blocked source access (Cook returns 403 or timeouts from the
@@ -260,8 +261,8 @@ worker. HDD and CDD are computed at ingest on NOAA's 65 °F base; normals are lo
 
 | Phase | Scope | Needs |
 |---|---|---|
-| **A — foundation (proposed for approval now)** | Migrations and SQL tests (written, not applied to any cloud); `packages/property-data` (types, schemas, catalog, state machine, authz, repositories, in-memory adapters, Postgres adapter scaffold, filesystem and R2 snapshot adapters, ImportService, validation gates); Cook connector refactor with `extract-cook.ts` output kept identical; `apps/property-ingestion` CLI + worker (memory store; dry run end to end against the real Cook source from this machine); Hub `/api/import-jobs*` + New Import + job detail on the memory store; tests from the definition of done. | No accounts. New npm deps: `zod`, `postgres`, `@supabase/supabase-js`, `aws4fetch`. |
+| **A — foundation (proposed for approval now)** | Migrations and SQL tests (written, not applied to any cloud); `packages/property-data` (types, schemas, catalog, state machine, authz, repositories, in-memory adapters, Postgres adapter scaffold, filesystem and S3 snapshot adapters, ImportService, validation gates); Cook connector refactor with `extract-cook.ts` output kept identical; `apps/property-ingestion` CLI + worker (memory store; dry run end to end against the real Cook source from this machine); Hub `/api/import-jobs*` + New Import + job detail on the memory store; tests from the definition of done. | Local dependency candidates include `zod`, `postgres`, and `@aws-sdk/client-s3`. |
 | **B — local database** | Supabase CLI local (Docker); Postgres adapter implemented; RLS and SQL tests run in CI against a `postgis/postgis` service container; full and incremental imports publishing locally; Hub on `DATA_SOURCE=supabase` locally. | Docker Desktop on the dev machine. |
-| **C — staging** *(approval required)* | Provision the Supabase staging project, R2 staging bucket, Auth + MFA and the runner role; install the office agent; first real Cook import to staging; decide Hub hosting. | Accounts, secrets, office machine. |
+| **C — staging** *(approval required)* | Connect the Supabase staging database and provision the ECS service, private S3 bucket, and Cognito user pool. Configure scoped runner access, set up the office agent, and verify the first Cook import in staging. | Accounts, secrets, office machine. |
 | **D — Property Data API + shadow** | `apps/property-api`; shadow comparison in pricing (logging only); KV cache. | Staging data. |
 | **E — cut-over and breadth** *(approval required)* | Switch pricing reads behind a flag; weather ingestion; Sera demand; production. | Sign-off on the diff report. |

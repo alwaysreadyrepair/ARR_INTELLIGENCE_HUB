@@ -46,7 +46,7 @@ const [projects, audit] = await Promise.all([
         );
       })}
     </div>
-    <p class="muted small note">Only a key's prefix is ever stored for display. The full secret is shown once, when it's issued. Key management turns on with Supabase Auth.</p>
+    <p class="muted small note">Only a key's prefix is stored for display. The full secret is shown once, when it's issued. Key management is planned for the property-data release.</p>
   </Panel>
 
   <Panel title="Audit history" result={audit} source="Audit log" flush emptyText="No audit events yet.">

@@ -95,6 +95,6 @@ test('quality issues point at real records', async () => {
 test('repository factory', async () => {
   assert.equal(getRepositories(undefined).kind, 'mock');
   const broken = getRepositories({ DATA_SOURCE: 'supabase' });
-  await assert.rejects(broken.properties.search({}), /not implemented/);
+  await assert.rejects(broken.properties.search({}), /requires SUPABASE_URL and SUPABASE_SECRET_KEY/);
   await assert.rejects(getRepositories({ DATA_SOURCE: 'bogus' }).coverage.list(), /Unknown DATA_SOURCE/);
 });

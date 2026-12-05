@@ -1,13 +1,12 @@
 ---
-/* The role matrix as the code enforces it today: every role with a seat reads every section, and nothing writes.
- * Rows change here when a write action lands behind auth and an audit event. */
 import Shell from '../../components/layout/Shell.astro';
 import { ROLES } from '../../lib/session.ts';
 import { href } from '../../lib/filters.ts';
 
 const READ = ['Intelligence (Overview, Properties, Markets, Weather)', 'Data operations (Coverage, Imports, Quality)', 'Growth (SEO & AEO, Web Traffic)', 'Projects & API, audit history', 'Settings and Integrations'];
 const WRITE = ['Start an import', 'Resolve a data quality issue', 'Rotate an API key or edit access'];
-const you = Astro.locals.user.role;
+const { user, repos } = Astro.locals;
+const you = user.role;
 ---
 <Shell title="Roles" question="What each role can do in the Hub today." filters={{}}>
   <a class="small" href={href('/settings', Astro.url)}>← Settings</a>
@@ -18,10 +17,13 @@ const you = Astro.locals.user.role;
         <tr class="sub"><td colspan={ROLES.length + 1}>Read</td></tr>
         {READ.map((a) => <tr><td>{a}</td>{ROLES.map(() => <td><span class="pill yes">View</span></td>)}</tr>)}
         <tr class="sub"><td colspan={ROLES.length + 1}>Change</td></tr>
+        <tr><td>Refresh the property snapshot</td>{ROLES.map((role) => <td>
+          <span class:list={['pill', { yes: role === 'admin' && !user.stub && !!repos.propertySync }]}>{role === 'admin' ? (user.stub || !repos.propertySync ? 'Unavailable' : 'Allowed') : 'Admin only'}</span>
+        </td>)}</tr>
         {WRITE.map((a) => <tr><td>{a}</td>{ROLES.map(() => <td><span class="pill">Not built yet</span></td>)}</tr>)}
       </tbody>
     </table></div>
-    <footer class="muted small">A role is set on the Supabase user by a project admin (<span class="mono">app_metadata.hub_role</span>). Someone with no role cannot sign in. The Hub has no write actions yet, so the four roles read the same things today.</footer>
+    <footer class="muted small">An administrator assigns Hub roles through Amazon Cognito groups. A Hub role is required to open the app.</footer>
   </section>
 </Shell>
 

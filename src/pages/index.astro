@@ -31,8 +31,9 @@ const [coverage, profile, stress, jobs, issues, activity] = await Promise.all([
     if (!area) return null;
     const { from, to } = rangeDates('30d', now);
     const obs = (await repos.weather.observations(area.id, from, to)).slice(-7);
-    const s = weatherStress(obs, await repos.weather.normals(area.id));
-    return s && { ...s, area, retrievedAt: obs.at(-1)?.source.retrievedAt ?? null };
+    const normals = await repos.weather.normals(area.id);
+    const s = weatherStress(obs, normals);
+    return s && { ...s, area, hasNormals: normals.length > 0, retrievedAt: obs.at(-1)?.source.retrievedAt ?? null };
   }, { ...opts, isEmpty: (s) => s == null, asOf: (s) => s?.retrievedAt ?? null, staleKind: 'weatherObs' }),
   load(() => repos.ingestion.list(), { ...opts, asOf: (j) => newest(j.map((x) => x.finishedAt ?? x.startedAt ?? x.createdAt)) }),
   load(() => repos.quality.list({ status: 'open' }), { ...opts, asOf: (i) => newest(i.map((x) => x.detectedAt)) }),
@@ -71,8 +72,8 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
     <Kpi label="Homes indexed" value={num(indexed)} detail={`${num(zips.filter((a) => a.homesIndexed > 0).length)} of ${zips.length} ZIPs · ${townships.filter((t) => t.homesIndexed > 0).length} of ${townships.length} townships`} href={href('/properties', url)} error={covErr} />
     <Kpi label="Coverage completeness" value={pct(ratio(indexed, expected))} detail={`${num(indexed)} of ~${num(expected)} residential parcels`} href={href('/coverage', url)} error={covErr} />
     <Kpi label="Refreshed in 30 days" value={num(refreshed30)} detail={`${pct(ratio(refreshed30, indexed))} of indexed homes`} href={href('/coverage', url)} error={covErr} />
-    <Kpi label="Weather stress, last 7 days" value={s ? s.label : '—'} delta={stressDelta}
-      detail={s ? `${heating ? `${s.hdd} heating degree days vs ${s.hddNormal}` : `${s.cdd} cooling degree days vs ${s.cddNormal}`} normal · ${s.area.name}` : undefined}
+    <Kpi label="Weather stress, last 7 days" value={s ? s.hasNormals ? s.label : `${heating ? s.hdd : s.cdd} ${heating ? 'HDD' : 'CDD'}` : '—'} delta={stressDelta}
+      detail={s ? `${s.area.name}${s.hasNormals ? ` · ${heating ? s.hddNormal : s.cddNormal} normal degree days` : ''}` : undefined}
       href={href('/weather', url)} error={stress.status === 'error' ? stress.message : undefined} />
   </div>
 

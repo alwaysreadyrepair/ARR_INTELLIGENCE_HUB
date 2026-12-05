@@ -1,17 +1,15 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
-import { createAuth, resolveSession } from '../../lib/auth.ts';
-import { clearTokens, readTokens } from '../../lib/cookies.ts';
+import { createAuth } from '../../lib/auth.ts';
+import { clearLoginFlow, clearTokens, readTokens } from '../../lib/cookies.ts';
 
-export const POST: APIRoute = async ({ cookies, url, redirect }) => {
-  const t = readTokens(cookies, url);
-  const auth = createAuth(env);
-  if (auth && (t.access || t.refresh)) {
-    // An expired access token can't revoke anything, so refresh first: the refresh token must not outlive a sign-out.
-    const s = await resolveSession(auth, t.access, t.refresh);
-    const access = s.tokens?.access ?? t.access;
-    if (access) await auth.signOut(access);
-  }
+export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
+  if (request.headers.get('origin') !== url.origin) return new Response('Forbidden', { status: 403 });
+  const auth = createAuth(process.env);
+  if (auth && url.origin !== auth.origin) return new Response('Forbidden', { status: 403 });
+
+  const { refresh } = readTokens(cookies, url);
   clearTokens(cookies, url);
-  return redirect('/sign-in', 303);
+  clearLoginFlow(cookies, url);
+  if (auth && refresh) await auth.signOut(refresh);
+  return redirect(auth?.logoutUrl ?? '/sign-in', 303);
 };

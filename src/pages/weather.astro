@@ -45,7 +45,7 @@ const cddN = obs.reduce((s, o) => s + dailyNormal(o.date, normals).cdd, 0);
 // A freeze event is the first day of a run of lows at or below 32°F.
 const freezeEvents = obs.filter((o, i) => o.tMinF <= 32 && (i === 0 || obs[i - 1]!.tMinF > 32)).length;
 const hddSum = sum((o) => o.hdd), cddSum = sum((o) => o.cdd);
-const normalOf = (n: number) => `1991–2020 normal for these days: ${num(Math.round(n))}`;
+const normalOf = (n: number) => normals.length ? `1991–2020 normal for these days: ${num(Math.round(n))}` : undefined;
 const ddTakeaway = (() => {
   const h = normalPhrase(hddSum, hddN), c = normalPhrase(cddSum, cddN);
   if (!h && !c) return undefined;
@@ -65,7 +65,8 @@ const b = bucket(withNormal, grain, ['hdd', 'cdd', 'hddN', 'cddN', 'precipIn', '
 const xs = b.map((x) => ({ label: x.label, tip: grain === 'week' ? `Week of ${x.label}` : `${x.label} ${x.key.slice(0, 4)}` }));
 const v = (k: string) => b.map((x) => Math.round(x.values[k] ?? 0));
 const daily = obs.map((o) => ({ label: new Date(`${o.date}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) }));
-const obsSource = area ? `NOAA NCEI GHCN-Daily · station ${area.stationId}` : undefined;
+const obsSource = obs[0]?.source.label;
+const alertSource = repos.kind === 'supabase' ? 'Visual Crossing' : 'National Weather Service';
 ---
 <Shell title="Weather Intelligence" question="How heat, cold and severe weather are loading the territory, and how that lines up with calls." filters={{ territory: true, range: true }}>
   <form slot="actions" method="get" class="area-pick">
@@ -76,36 +77,36 @@ const obsSource = area ? `NOAA NCEI GHCN-Daily · station ${area.stationId}` : u
     <noscript><button class="btn">Show</button></noscript>
   </form>
 
-  {area && <p class="muted small">Station <span class="mono">{area.stationId}</span> · NWS grid <span class="mono">{area.nwsGrid}</span> · ZIPs {area.zips.join(', ')}. Weather is stored once per area. Each property points at its area and never carries a copy.</p>}
+  {area && <p class="muted small">{area.name} · ZIPs {area.zips.join(', ')}.</p>}
 
   <div class="grid cols-4">
-    <Kpi label={`Heating degree days, ${rangeLabel}`} value={num(hddSum)} delta={normalDelta(hddSum, hddN)} detail={normalOf(hddN)} error={obsErr} />
-    <Kpi label={`Cooling degree days, ${rangeLabel}`} value={num(cddSum)} delta={normalDelta(cddSum, cddN)} detail={normalOf(cddN)} error={obsErr} />
+    <Kpi label={`Heating degree days, ${rangeLabel}`} value={num(obs.length ? hddSum : null)} delta={normalDelta(hddSum, hddN)} detail={normalOf(hddN)} error={obsErr} />
+    <Kpi label={`Cooling degree days, ${rangeLabel}`} value={num(obs.length ? cddSum : null)} delta={normalDelta(cddSum, cddN)} detail={normalOf(cddN)} error={obsErr} />
     <Kpi label="Extreme days" value={`${obs.filter((o) => o.tMaxF >= 90).length} hot · ${obs.filter((o) => o.tMinF <= 0).length} cold`} detail="Highs ≥ 90°F · lows ≤ 0°F" error={obsErr} />
     <Kpi label="Freeze · precip · snow" value={`${freezeEvents} · ${sum((o) => o.precipIn).toFixed(1)}″ · ${sum((o) => o.snowIn).toFixed(1)}″`} detail="Freeze events (first day ≤ 32°F), total precipitation, total snowfall" error={obsErr} />
   </div>
 
   <div class="grid split">
-    <Panel title="Degree days vs. normal" takeaway={ddTakeaway} subtitle={`By ${grain}. The dashed tick is the 1991–2020 normal for the same days.`} result={obsR} source={obsSource}>
+    <Panel title={normals.length ? 'Degree days vs. normal' : 'Degree days'} takeaway={ddTakeaway} subtitle={normals.length ? `By ${grain}. The dashed tick is the 1991–2020 normal for the same days.` : `By ${grain}`} result={obsR} source={obsSource}>
       <div class="two">
         <div><h3 class="h"><Icon name="flame" size={14} /> Heating degree days</h3>
-          <Columns title="Heating degree days vs normal" buckets={xs} unit=" HDD" height={170} labelEvery={grain === 'week' ? 2 : 1} series={[{ name: 'HDD', color: 'var(--series-2)', values: v('hdd') }]} reference={{ name: 'Normal', values: v('hddN') }} />
+          <Columns title="Heating degree days" buckets={xs} unit=" HDD" height={170} labelEvery={grain === 'week' ? 2 : 1} series={[{ name: 'HDD', color: 'var(--series-2)', values: v('hdd') }]} reference={normals.length ? { name: 'Normal', values: v('hddN') } : undefined} />
         </div>
         <div><h3 class="h"><Icon name="snow" size={14} /> Cooling degree days</h3>
-          <Columns title="Cooling degree days vs normal" buckets={xs} unit=" CDD" height={170} labelEvery={grain === 'week' ? 2 : 1} series={[{ name: 'CDD', color: 'var(--series-1)', values: v('cdd') }]} reference={{ name: 'Normal', values: v('cddN') }} />
+          <Columns title="Cooling degree days" buckets={xs} unit=" CDD" height={170} labelEvery={grain === 'week' ? 2 : 1} series={[{ name: 'CDD', color: 'var(--series-1)', values: v('cdd') }]} reference={normals.length ? { name: 'Normal', values: v('cddN') } : undefined} />
         </div>
       </div>
     </Panel>
 
     <div class="grid">
-      <Panel title="Active alerts" subtitle={area ? `NWS ${area.nwsGrid}` : undefined} result={alertsR} source="National Weather Service" emptyText="No active NWS alerts for this area.">
+      <Panel title="Active alerts" subtitle={area?.name} result={alertsR} source={alertSource} emptyText="No active alerts are available for this area.">
         <ul class="alerts">
           {hasData(alertsR) && alertsR.data.map((a) => (
             <li><Status value={a.severity} /><div><strong>{a.event}</strong><p class="small">{a.headline}</p><p class="muted small">{dateTime(a.onset)} – {dateTime(a.ends)}</p></div></li>
           ))}
         </ul>
       </Panel>
-      <Panel title="7-day forecast" result={forecastR} source={hasData(forecastR) ? forecastR.data!.source.label : 'National Weather Service'} emptyText="No forecast available.">
+      <Panel title="7-day forecast" result={forecastR} source={hasData(forecastR) ? forecastR.data!.source.label : alertSource} emptyText="No forecast available.">
         <ol class="fc">
           {hasData(forecastR) && forecastR.data!.periods.map((p) => (
             <li>

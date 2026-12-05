@@ -1,57 +1,84 @@
-# Runbook
+# ARR Hub on AWS
 
-Nothing here has run against a live Supabase or Cloudflare environment yet. Check each step the first time.
+The Astro Node service runs on ECS Fargate, uses Cognito for staff sign-in, and stores SEO and Web Traffic snapshots in private, versioned S3. Property data and property snapshot requests use the existing Supabase project. No database migration is required.
 
-## First deploy
-1. **Repository:** make it private first.
-2. **Supabase** (one project per environment): turn off public sign-up, use asymmetric JWT signing keys (legacy HS256 tokens are refused), and keep the access-token lifetime short. A removed user keeps access until their current token expires.
-3. **KV:** create four namespaces (SEO and TRAFFIC, staging and production) and put their ids in `wrangler.json`.
-4. **wrangler.json:** replace every `REPLACE_ME`. The publishable key is safe there; a `sb_secret_` key never is.
-5. **Zone settings:** turn on Always Use HTTPS, and add a rate-limit rule on `/auth/sign-in` (unlimited attempts there use up the shared Supabase limit). Keep Supabase's default refresh-token reuse interval.
-6. **Cloudflare Access:** put the hostname behind it before the first deploy.
-7. `npm run deploy -- staging --dry-run`, then `npm run deploy -- staging`. It refuses to run with gaps and runs tests, types and build first.
-8. **Signed out, confirm:** `/`, `/seo` and `/properties` redirect or refuse, and `/api/health` answers `{"ok":true}`.
-9. Repeat for production.
+## Stage the AWS service
 
-## Users
-Add a user in Supabase (Authentication, Users), then run this in its SQL editor. Roles: `viewer`, `analyst`, `operator`, `admin`. All four currently see the same read-only pages.
+1. Confirm the ARR AWS account, region, HTTPS hostname, an issued ACM certificate for that hostname, and two public subnets in different Availability Zones in the same VPC. The ALB handles inbound HTTPS. Tasks get outbound IPv4 for ECR, Cognito, S3 and report providers. Their security group accepts web traffic only from the ALB.
+2. Deploy [registry.yaml](../infra/aws/registry.yaml) once per account and region. Authenticate Docker to the resulting ECR registry. Build and publish an immutable release image using a unique tag. Use the same hostname in the image and stack. Fetch the published digest from ECR before deploying.
 
-```sql
-update auth.users
-set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"hub_role":"viewer"}'::jsonb
-where email = 'person@example.com';
+   ```bash
+   aws cloudformation deploy --stack-name arr-hub-images --template-file infra/aws/registry.yaml
+
+   ARR_HUB_REPOSITORY_URI=$(aws cloudformation describe-stacks --stack-name arr-hub-images \
+     --query "Stacks[0].Outputs[?OutputKey=='RepositoryUri'].OutputValue | [0]" --output text)
+   aws ecr get-login-password | docker login --username AWS --password-stdin "${ARR_HUB_REPOSITORY_URI%%/*}"
+
+   docker buildx build --platform linux/amd64 --build-arg HUB_ORIGIN="https://$ARR_HUB_HOSTNAME" \
+     --tag "$ARR_HUB_REPOSITORY_URI:$ARR_HUB_RELEASE_TAG" --push .
+
+   aws ecr describe-images --repository-name arr-hub-images \
+     --image-ids "imageTag=$ARR_HUB_RELEASE_TAG" --query 'imageDetails[0].imageDigest' --output text
+   ```
+
+3. Deploy [phase0.yaml](../infra/aws/phase0.yaml). Set `ARR_HUB_IMAGE_URI` to the ECR repository URI followed by `@sha256:…`. Apply account and region explicitly through the CLI profile. The refresh tasks and schedules are defined, and the schedules start disabled.
+
+   ```bash
+   aws cloudformation deploy --stack-name arr-hub-staging --template-file infra/aws/phase0.yaml \
+     --capabilities CAPABILITY_IAM --parameter-overrides \
+     EnvironmentName=staging HubHostname="$ARR_HUB_HOSTNAME" CertificateArn="$ARR_HUB_CERTIFICATE_ARN" \
+     VpcId="$ARR_HUB_VPC_ID" PublicSubnets="$ARR_HUB_PUBLIC_SUBNETS" ImageUri="$ARR_HUB_IMAGE_URI"
+   ```
+
+4. Point the staging hostname at the `LoadBalancerDnsName` output. Use an alias in Route 53 or a CNAME at the DNS provider for a subdomain. `/api/health` should return HTTP 200 with `{"ok":true}`. A signed-out HTML request to `/seo` should redirect to sign-in. An unauthorized API request should return 401.
+5. Seed the two S3 snapshots and verify with an authorized staging user. Compare the existing report timestamps, figures and sample CSV exports against the captured baseline. Confirm sign-out and that mock property sections stay hidden. Exercise the refresh jobs manually in staging before enabling schedules.
+
+## Existing property and weather data
+
+Store the Supabase server API key as a raw Secrets Manager value and pass its ARN as `SupabaseSecretArn`. Pass the same project's HTTPS origin as `SupabaseUrl`. Set `WeatherProviderSecretArn` to the Secrets Manager ARN of the existing Visual Crossing API key. Use the default Secrets Manager key. The ECS web execution role reads only the specified secrets. The reporting tasks do not receive those credentials.
+
+Sign in on the new account's staging endpoint. Compare the live property count, a filtered search, one property detail, coverage totals, a market profile and the snapshot status with Cloudflare. Verify that staff outside the admin group cannot request a property snapshot refresh. Use existing request history to verify sync in the shared database without starting a test refresh.
+
+## Cognito users
+
+Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` groups. These roles currently see the same read-only pages. Copy approved user email addresses and role assignments from the existing ARR identity source into the new pool using the `CognitoUserPoolId` output. Existing passwords and sessions are replaced with a new Cognito invitation and sign-in. Test an authorized user and an account with no ARR group before cutover. The production template requires authenticator MFA for every staff role.
+
+For offboarding, disable the Cognito user and revoke their sessions. An already-issued access token can remain valid in the Hub until its 15-minute expiry. Recover a password through Cognito or an AWS administrator.
+
+## Seed reporting snapshots
+
+Capture the current authoritative SEO and traffic JSON and any available dated backups before switching hosts. In the former deployment these were KV keys `seo:snapshot` and `traffic:snapshot`. Use the actual legacy namespace IDs and read credentials from the operator's configured environment. Save originals outside the working snapshot folders and compare their SHA-256 hashes after transfer. Archive dated source files privately under `legacy/` in the destination bucket as needed. Keep staging and production in their own buckets.
+
+Set `AWS_REGION` and `SNAPSHOT_BUCKET` (the `SnapshotBucketName` stack output). Use a staging or production AWS profile appropriate to the target. The following illustrates seeding staging SEO using an exported file:
+
+```bash
+SNAPSHOT_ENVIRONMENT=staging npm run snapshot -- pull seo staging --first-run
+cp "$ARR_HUB_EXPORTED_SEO_JSON" .seo/snapshot.json
+SNAPSHOT_ENVIRONMENT=staging npm run snapshot -- push seo staging --first-run
 ```
 
-- **Change a role:** run it again; it applies at the next token refresh or sign-in.
-- **Remove:** delete the user, which ends their refresh; also remove them from Cloudflare Access for an immediate cut-off.
-- **Reset a password:** an admin sets it in Supabase. The Hub has no self-service reset.
+Repeat for traffic with `traffic` and `.traffic/snapshot.json`. A first-run pull checks that the target is absent and moves any pre-existing local working file to a dated backup path. First-run push uses a conditional first write. Current objects are `staging/seo/snapshot.json` and `staging/traffic/snapshot.json` in the staging bucket. The production bucket uses the `production/` prefix.
 
 ## Refreshing data
-By hand: `npm run snapshot -- pull seo production`, `npm run seo:refresh -- --max-usd=5`, `npm run snapshot -- push seo production`. Same for `traffic` with `traffic:refresh`. Push refuses if live changed since your pull, and first copies live to a dated backup key. For the very first run add `--first-run` to both snapshot commands; it stops if the key already exists or can't be listed.
 
-On a schedule, create a GitHub `production` environment with:
+**Staging and production scheduling.** Supply the two Secrets Manager ARNs to the stack. Use the default Secrets Manager key for these secrets. The SEO secret is a JSON object with `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `GSC_SERVICE_ACCOUNT`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. Set optional values to empty strings. The second secret is the raw read-only `CLOUDFLARE_API_TOKEN` for the public website. The web task does not have access to either secret.
 
-| Kind | Name |
-|---|---|
-| Secret | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `CLOUDFLARE_ANALYTICS_TOKEN` (read-only), `CLOUDFLARE_KV_TOKEN` (KV edit), `CLOUDFLARE_ACCOUNT_ID` |
-| Optional secret | `GSC_SERVICE_ACCOUNT`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` |
-| Variable | `SEO_MAX_USD` (unset means 0, so a paid run refuses to start) |
-| Repository variable | `REFRESH_ENABLED` = `true` turns both schedules on |
+Run the refresh task definitions using the cluster, task definition and security group outputs. Use the service's subnets and enable public IP assignment. Inspect the ECS exit status and CloudWatch logs under the reported log group. Use `npm run seo:refresh -- --dry-run` to estimate the DataForSEO cost and set `SeoMaxUsd` to a positive, approved budget that covers the estimate. Then enable staging schedules with `EnableRefreshSchedules=true`. Traffic runs daily at 10:00 UTC and SEO runs Mondays at 11:00 UTC. Direct model costs are billed separately from the DataForSEO budget.
 
-`--max-usd` checks the estimate before starting. It is not a hard cap: also set spending limits at each provider. Direct OpenAI and Anthropic calls are billed separately.
+The legacy GitHub workflows use the previous release while `REFRESH_ENABLED=true`. Turn that repository variable off when switching production schedules to AWS so the two schedulers do not duplicate provider calls.
 
-## When something breaks
-| Symptom | Do |
-|---|---|
-| "Sign-in is not configured" | `SUPABASE_URL` or the publishable key is missing or malformed |
-| "Sign-in is temporarily unavailable" | Supabase status; signing keys endpoint. Also shown when Supabase rate-limits |
-| Everyone returns to sign-in | Project uses HS256 tokens, or `SUPABASE_URL` is another project's |
-| "Your account has no Hub access" | Set `hub_role` (above) |
-| Panel says no snapshot | Run the refresh, then push |
-| Refresh job failed | Read the log. A failed step keeps its previous data. Don't blindly rerun a paid step |
-| Pull failed | Fix access. Don't use `--first-run`: it discards history |
-| Bad deploy | `npx wrangler rollback --env production`, then fix on a branch |
-| Bad snapshot | Copy a good `.seo/history/<date>.json` to `.seo/snapshot.json`, then push with `--rollback` |
-| Key leaked | Revoke at the provider, replace the secret, rerun |
+**Manual publication.** Pull the current snapshot, run the collector, and push. The helper runs that sequence and publishes only if the file changes. A partial refresh preserves prior data for failed steps and returns a failing exit status after publishing any changed snapshot. Use separate checkouts if working on two environments at the same time.
 
-Monitor `/api/health` from any uptime service. GitHub emails on a failed scheduled job.
+```bash
+SNAPSHOT_ENVIRONMENT=staging SEO_MAX_USD="$ARR_HUB_APPROVED_SEO_BUDGET" npm run refresh:publish -- seo
+SNAPSHOT_ENVIRONMENT=staging npm run refresh:publish -- traffic
+```
+
+**Snapshot rollback.** Find the desired S3 version ID in the bucket's object versions and use `npm run snapshot -- rollback seo staging <version-id>`. Rollback makes the specified version current through a conditional write. The operator needs permission to read prior versions and publish. Routine refresh tasks can read and write the current object for their report only. Web tasks can read both current objects.
+
+## Cutover and rollback
+
+- Stage sign-in, access controls, snapshot reads, one scheduled refresh per report, and version restore before moving production traffic. Capture the origin DNS and its TTL before changes.
+- Provision a separate production stack with `EnvironmentName=production`. Seed and compare the reports and run the same verification on its AWS endpoint before cutover. Keep the prior endpoint and original snapshots available until AWS checks pass.
+- For a bad release on AWS, redeploy the preceding image digest. For an initial cutover rollback, restore the prior DNS target and pause the AWS schedules. A bad snapshot can be rolled back independently by version.
+- Check ECS service events and CloudWatch logs if the health task fails. Check the exact build and ECS `HUB_ORIGIN` values and Cognito callback if a same-origin login fails. Check snapshot paths, environment and role permissions when report panels cannot load a snapshot.

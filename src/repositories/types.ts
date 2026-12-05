@@ -86,6 +86,8 @@ export interface MarketRepository {
   /** Count of homes built before `builtBefore` with no HVAC permit since `noPermitSince`. Transparent inputs,
    *  not a score — see the Markets page copy. */
   countByAgeAndPermit(filter: TerritoryFilter & { builtBefore: number; noPermitSince: ISODate }): Promise<{ matching: number; of: number }>;
+  /** Older homes in the live service-area snapshot, which has no permit dates. */
+  countByAge?(filter: TerritoryFilter & { builtBefore: number }): Promise<{ matching: number; of: number }>;
   /** Number of property snapshots collected; trends need at least two. */
   snapshotCount(): Promise<number>;
 }
@@ -111,6 +113,12 @@ export interface DemandRepository {
 export interface IngestionRepository {
   list(filter?: { status?: IngestionJob['status'] }): Promise<IngestionJob[]>;
   get(id: string): Promise<IngestionJob | null>;
+}
+
+export interface PropertySyncRepository {
+  status(): Promise<{ refreshNeeded: boolean; snapshotRows: number; lastRefreshedAt: string | null }>;
+  runs(): Promise<{ id: string; status: string; requestedBy: string | null; startedAt: string; finishedAt: string | null; rowsAfter: number | null }[]>;
+  queue(requestedBy: string): Promise<{ id: string; alreadyQueued: boolean }>;
 }
 
 export interface QualityRepository {
@@ -180,6 +188,7 @@ export interface Repositories {
   weather: WeatherRepository;
   demand: DemandRepository;
   ingestion: IngestionRepository;
+  propertySync?: PropertySyncRepository;
   quality: QualityRepository;
   projects: ProjectRepository;
   audit: AuditRepository;

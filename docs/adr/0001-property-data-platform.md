@@ -15,7 +15,7 @@ blocks datacenter IP ranges, so the import can't simply run in the cloud.
 ## Decisions
 
 1. **Supabase Postgres + PostGIS is the system of record** for property, ingestion, governance and weather data.
-   KV becomes an optional read cache in front of an API. R2 holds immutable raw snapshots.
+   The pricing app's KV can cache API reads. Private S3 holds immutable raw snapshots.
 2. **Property identity is `(jurisdiction, parcel_id)`**, never address text. Addresses are a child table used for
    lookup. Per-year facts are keyed `(property, source, source_year, card)`. Versions are append-only, deduplicated by
    record hash, so reruns are idempotent.
@@ -24,15 +24,16 @@ blocks datacenter IP ranges, so the import can't simply run in the cloud.
    table, not Cloudflare Queues: one fewer service, and it works from an office machine.
 4. **One ImportService, three hosts.** Hub routes, the CLI and the worker all call `packages/property-data`'s
    `ImportService`. Cook jobs run on an **office agent** (outbound-only, least-privilege DB role); the CLI covers
-   recovery; a cloud worker handles sources that allow datacenter traffic.
+   recovery; an ECS Fargate worker handles sources that allow datacenter traffic.
 5. **Stage, validate, then publish in one transaction.** A failed gate or a failed publish leaves the published
    dataset untouched. A dry run stops after validation.
 6. **Server-controlled enums everywhere.** Source, jurisdiction, area type, mode, datasets and area values come from a
    server catalog; no browser string reaches a source query.
 7. **Manual corrections are overlays** (`governance.manual_overrides`) read through a view; source values are never
    overwritten.
-8. **Roles viewer / analyst / operator / admin**, enforced in application code *and* Postgres RLS; MFA required for
-   operator and admin in production. No component uses `service_role`.
+8. **Cognito signs in viewers, analysts, operators, and admins.** Privileged users require MFA in production.
+   The application checks permissions and connects to Supabase using restricted Postgres roles with scoped grants and
+   RLS. The application runs on ECS Fargate.
 9. **Incremental extraction.** New `packages/property-data` and `apps/property-ingestion`; `packages/county` gains
    connectors while keeping the exports the pricing Worker imports; `apps/property-api` waits until there is data to
    serve. The pricing app's production lookup doesn't change until a shadow comparison passes and Jason approves.

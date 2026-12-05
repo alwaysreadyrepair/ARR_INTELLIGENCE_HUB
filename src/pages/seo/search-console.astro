@@ -77,7 +77,7 @@ const posDelta = cur && prev && prev.position ? prev.position - cur.position : n
 
   <div class="grid split">
     <Panel title="Clicks from Google by week" subtitle="Every search, brand and non-brand, as Search Console counts it. Up to 16 months, full weeks only." result={gsc} source={source} emptyText="No Search Console data yet.">
-      <p slot="empty" class="muted small">Set <span class="mono">GSC_SERVICE_ACCOUNT</span> and run <span class="mono">npm run seo:refresh -- --only=search-console</span>, then <span class="mono">npm run seo:load</span>.</p>
+      <p slot="empty" class="muted small">Set <span class="mono">GSC_SERVICE_ACCOUNT</span>, run <span class="mono">npm run seo:refresh -- --only=search-console</span>, and publish the updated SEO snapshot.</p>
       {weekly.length > 0 && (
         <Columns title="Clicks from Google search per week" height={210} unit=" clicks" labelEvery={Math.ceil(weekly.length / 8)}
           buckets={weekly.map((w) => ({ label: monthYear(w.week), tip: `Week of ${shortDate(w.week)} · ${num(w.impressions)} impressions` }))}

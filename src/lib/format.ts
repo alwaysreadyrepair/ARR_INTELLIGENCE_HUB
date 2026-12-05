@@ -40,6 +40,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   'dupage-assessor': 'DuPage County Assessor',
   manual: 'Manual entry',
   'noaa-ncei': 'NOAA NCEI',
+  'visual-crossing': 'Visual Crossing',
   nws: 'National Weather Service',
   sera: 'Sera'
 };

@@ -10,6 +10,7 @@ import { COUNTY_LABEL, date, dateTime, HEATING_LABEL, num, relative, usd } from 
 import type { PropertyFacts } from '../../domain/types.ts';
 
 const { repos, now, simulate } = Astro.locals;
+const live = repos.kind === 'supabase';
 const url = Astro.url;
 const id = Astro.params.id ?? '';
 
@@ -17,7 +18,7 @@ const result = await load(async () => {
   const p = await repos.properties.get(id);
   if (!p) return null;
   const areas = await repos.weather.areas();
-  return { p, weatherArea: areas.find((a) => a.id === p.weatherAreaId) ?? null };
+  return { p, weatherArea: areas.find((a) => a.id === p.weatherAreaId || a.zips.includes(p.zip)) ?? null };
 }, { simulate, now, isEmpty: (d) => d == null, asOf: (d) => d?.p.lastRefreshedAt ?? null, staleKind: 'property' });
 if (result.status === 'empty') Astro.response.status = 404;
 
@@ -63,7 +64,7 @@ const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
                 </>
               );
             })}
-            <dt>Last HVAC permit</dt><dd>{p.lastHvacPermitOn ? date(p.lastHvacPermitOn) : <span class="muted">None on record</span>}</dd>
+            <dt>Last HVAC permit</dt><dd>{p.lastHvacPermitOn ? date(p.lastHvacPermitOn) : <span class="muted">{live ? 'Unavailable' : 'None on record'}</span>}</dd>
             <dt>Weather area</dt><dd>{d.weatherArea ? <a href={href('/weather', url, { area: d.weatherArea.id })}>{d.weatherArea.name}</a> : p.weatherAreaId} <span class="muted small">(weather is stored per area, not per home)</span></dd>
           </dl>
           <p class="note small muted">Year built and permit dates describe the house, not the age of its equipment. A home with no permit on record may still have had equipment replaced without one.</p>
@@ -71,7 +72,7 @@ const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
 
         <Panel title="Source history" subtitle={`${p.versions.length} version${p.versions.length === 1 ? '' : 's'} from source releases`} source="Property versions">
           {p.versions.length === 0 ? (
-            <p class="muted">No version history. This record was created outside an import (e.g. a suspected duplicate).</p>
+            <p class="muted">{live ? 'Version history is unavailable for this record.' : 'No version history. This record was created outside an import (e.g. a suspected duplicate).'}</p>
           ) : (
             <ol class="timeline">
               {[...p.versions].reverse().map((v) => (
@@ -101,7 +102,7 @@ const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
       </div>
 
       <div class="grid cols-2">
-        <Panel title="Permits" subtitle={`${p.permits.length} on record`} source="Cook County building permits" emptyText="No permits on record for this parcel." result={p.permits.length ? undefined : { status: 'empty', asOf: null }}>
+        <Panel title="Permits" subtitle={live ? undefined : `${p.permits.length} on record`} source="Cook County building permits" emptyText={live ? 'Permit history is unavailable for this parcel.' : 'No permits on record for this parcel.'} result={p.permits.length ? undefined : { status: 'empty', asOf: null }}>
           <div class="table-wrap"><table>
             <thead><tr><th>Issued</th><th>Work</th><th>Type</th></tr></thead>
             <tbody>{p.permits.map((pm) => <tr><td>{date(pm.issuedOn)}</td><td>{pm.description}</td><td>{pm.kind === 'hvac' ? <Status value="active" label="HVAC" /> : <span class="muted">Other</span>}</td></tr>)}</tbody>

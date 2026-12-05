@@ -9,7 +9,7 @@ import { SETTINGS_PAGES } from '../../data/sections.ts';
 const { repos, user } = Astro.locals;
 const url = Astro.url;
 const DATA = [
-  { name: 'Property, weather and demand data', icon: 'home', kind: repos.kind, set: 'DATA_SOURCE' },
+  { name: 'Property and coverage data', icon: 'home', kind: repos.kind, set: 'DATA_SOURCE' },
   { name: 'SEO & AEO', icon: 'globe', kind: repos.seo.kind, set: 'SEO_DATA_SOURCE' },
   { name: 'Web Traffic', icon: 'pulse', kind: repos.traffic.kind, set: 'TRAFFIC_DATA_SOURCE' }
 ];
@@ -31,11 +31,11 @@ const live = DATA.filter((d) => d.kind !== 'mock').length;
   <div class="two">
     <section class="card">
       <header><div><h2>Your session</h2><p class="muted small">{user.name} · {user.role}</p></div></header>
-      <footer><span class="muted small">{user.stub ? 'Dev stub session. Real sign-in is on in every deployed build.' : 'Signed in through Supabase.'}</span><a href={href('/settings/roles', url)}>Roles</a></footer>
+      <footer><span class="muted small">{user.stub ? 'Dev stub session. Real sign-in is on in every deployed build.' : 'Signed in through Amazon Cognito.'}</span><a href={href('/settings/roles', url)}>Roles</a></footer>
     </section>
     <section class="card">
       <header><div><h2>Developer</h2><p class="muted small">API keys, usage and the audit history.</p></div></header>
-      <footer><span class="muted small">Key management turns on with Supabase Auth.</span><a href={href('/projects', url)}>Projects & API</a></footer>
+      <footer><span class="muted small">Key management is planned.</span><a href={href('/projects', url)}>Projects & API</a></footer>
     </section>
   </div>
 

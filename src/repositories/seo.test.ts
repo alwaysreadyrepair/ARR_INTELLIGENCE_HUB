@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMockSeoSnapshot } from '../data/mock/seo.ts';
 import { getRepositories, getSeoRepository } from './index.ts';
-import { SEO_SNAPSHOT_KEY, kvSeoRepository, seoRepositoryFrom } from './seo.ts';
+import { seoRepositoryFrom } from './seo.ts';
 import { RANK_DEPTH } from '../data/seo/targets.ts';
 
 const NOW = new Date('2026-11-19T15:00:00Z');
@@ -38,18 +38,23 @@ test('snapshot repository filters and sorts by date', async () => {
   assert.deepEqual((await repo.notes()).map((n) => n.date), [...(snap.notes ?? [])].map((n) => n.date).sort());
 });
 
-test('snapshot mode reads KV once per request and explains what is missing', async () => {
+test('snapshot mode reads the SEO object once per request and explains what is missing', async () => {
+  const env = { SEO_DATA_SOURCE: 'snapshot' };
   let reads = 0;
-  const kv = { get: async (key: string) => (reads++, key === SEO_SNAPSHOT_KEY ? JSON.parse(JSON.stringify(snap)) : null) };
-  const repo = kvSeoRepository(kv);
+  const repo = getSeoRepository(env, async (kind) => {
+    assert.equal(kind, 'seo');
+    reads++;
+    return snap;
+  });
   assert.equal(repo.kind, 'snapshot');
   await Promise.all([repo.rankings(), repo.local(), repo.audit()]);
   assert.equal(reads, 1);
 
-  await assert.rejects(kvSeoRepository({ get: async () => null }).rankings(), /seo:refresh/);
-  assert.equal(await kvSeoRepository({ get: async () => null }).takenAt(), null);
-  await assert.rejects(kvSeoRepository(undefined).targets(), /KV binding is missing/);
-  await assert.rejects(kvSeoRepository({ get: async () => ({ ...snap, version: 2 }) }).targets(), /version 2/);
+  const missing = getSeoRepository(env, async () => null);
+  await assert.rejects(missing.rankings(), /seo:refresh/);
+  assert.equal(await missing.takenAt(), null);
+  await assert.rejects(getSeoRepository(env).targets(), /snapshot storage is not configured/);
+  await assert.rejects(getSeoRepository(env, async () => ({ ...snap, version: 2 })).targets(), /version 2/);
 });
 
 test('SEO_DATA_SOURCE picks the source independently of DATA_SOURCE', async () => {
@@ -58,9 +63,9 @@ test('SEO_DATA_SOURCE picks the source independently of DATA_SOURCE', async () =
   await assert.rejects(getSeoRepository({ SEO_DATA_SOURCE: 'live' }).targets(), /Unknown SEO_DATA_SOURCE "live"/);
 
   // Property data failing (supabase not built) must not take the SEO pages down, and vice versa.
-  const repos = getRepositories({ DATA_SOURCE: 'supabase', SEO_DATA_SOURCE: 'mock' });
+  const repos = getRepositories({ DATA_SOURCE: 'supabase', SEO_DATA_SOURCE: 'snapshot' }, async () => snap);
   assert.equal(repos.kind, 'supabase');
-  assert.equal(repos.seo.kind, 'mock');
+  assert.equal(repos.seo.kind, 'snapshot');
   assert.ok((await repos.seo.rankings()).length > 0);
-  await assert.rejects(repos.coverage.list(), /not implemented/);
+  await assert.rejects(repos.coverage.list(), /requires SUPABASE_URL and SUPABASE_SECRET_KEY/);
 });

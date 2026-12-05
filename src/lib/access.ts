@@ -2,7 +2,7 @@
  * rule is tested without a server. Anything not listed as public needs a session. */
 import { showsNoData } from '../data/sections.ts';
 
-const PUBLIC = new Set(['/sign-in', '/auth/sign-in', '/auth/sign-out', '/api/health']);
+const PUBLIC = new Set(['/sign-in', '/auth/sign-in', '/auth/callback', '/auth/sign-out', '/api/health']);
 
 /** Same normalization everywhere: one trailing slash never changes the answer. */
 export const cleanPath = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);

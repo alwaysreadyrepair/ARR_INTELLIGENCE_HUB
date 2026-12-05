@@ -99,7 +99,7 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
         {(dataKind === 'mock' || user.stub) && (
           <div class="classif" role="note" aria-label="Environment notice">
             {dataKind === 'mock' && <span><Icon name="flask" size={13} /> <strong>Mock data</strong><span class="why"> // synthetic, for layout only. None of it is ARR's.</span></span>}
-            {user.stub && <span><Icon name="lock" size={13} /> <strong>No authentication</strong><span class="why"> // dev stub. Don't deploy before Supabase Auth.</span></span>}
+            {user.stub && <span><Icon name="lock" size={13} /> <strong>No authentication</strong><span class="why"> // Local development</span></span>}
           </div>
         )}
         {(filters.territory || filters.range || filters.source) && <div class="topbar">
