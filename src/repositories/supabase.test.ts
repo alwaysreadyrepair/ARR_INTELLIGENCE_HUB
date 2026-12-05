@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getRepositories } from './index.ts';
+import { supabaseRepositories } from './supabase.ts';
 
 const env = { DATA_SOURCE: 'supabase', SUPABASE_URL: 'https://arr.example.com', SUPABASE_SECRET_KEY: 'sb_secret_fixture' };
 
@@ -36,4 +37,28 @@ test('live property detail checks the active service ZIPs before querying proper
   });
   assert.equal(await getRepositories(env).properties.get('cook:123'), null);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('a Cook County property joins only its exact parcel to the private permit snapshot', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    assert.equal(url.hostname, 'arr.example.com');
+    if (url.pathname.endsWith('/service_area_zips')) return Response.json([{ zip: '60462', township: 'Orland' }]);
+    assert.equal(url.searchParams.get('zip'), 'in.(60462)');
+    return Response.json([{
+      property_key: 'cook:fixture', parcel_id: '03-02-123-456-0000', county: 'cook', zip: '60462',
+      collected_at: '2026-11-01T00:00:00Z', property_addresses: [], residential_characteristics: []
+    }]);
+  });
+  const dataAsOf = '2026-11-15T00:00:00Z';
+  const permit = { id: 'cook-test-1', issuedOn: '2026-05-01', description: 'Furnace replacement', kind: 'hvac' as const, source: { source: 'cook-permits' as const, label: 'Cook County Assessor', retrievedAt: dataAsOf } };
+  let lookup: string | undefined;
+  const repo = supabaseRepositories(env, async (pin: string) => {
+    lookup = pin;
+    return { permits: [permit], dataAsOf };
+  });
+  const property = await repo.properties.get('cook:fixture');
+  assert.equal(lookup, '03021234560000');
+  assert.deepEqual(property?.permits, [permit]);
+  assert.equal(property?.lastHvacPermitOn, '2026-05-01');
 });

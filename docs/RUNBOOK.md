@@ -39,6 +39,14 @@ Store the Supabase server API key as a raw Secrets Manager value and pass its AR
 
 Sign in on the new account's staging endpoint. Compare the live property count, a filtered search, one property detail, coverage totals, a market profile and the snapshot status with Cloudflare. Verify that staff outside the admin group cannot request a property snapshot refresh. Use existing request history to verify sync in the shared database without starting a test refresh.
 
+## Refresh Cook County permit history
+
+The property detail joins its Supabase PIN to a private AWS snapshot of the Cook County Assessor's public permit dataset. The export reads public fields only. A successful lookup with no matching records differs from an unavailable snapshot or a county outside the feed. Permit history on list and market filters requires a separate property snapshot update.
+
+Run `python3 scripts/build-cook-permit-snapshot.py "$ARR_HUB_PERMIT_EXPORT_DIRECTORY"` from a machine with access to the county's public API. Give it a new directory outside the checkout. Verify the reported counts and use the `release` from the resulting `current.json`. For the target environment's private snapshot bucket, upload all shards under `<environment>/permits/cook/releases/<release>/`, check the number of uploaded objects against `current.json`'s `prefixes`, and publish `current.json` under `<environment>/permits/cook/` last. Use a conditional S3 write with `If-None-Match: *` for the first publication and `If-Match` with the prior pointer's ETag for later refreshes. The pointer is versioned and older releases remain available for rollback.
+
+Verify a property with known permits, a Cook County property with no matches, and a property outside Cook County in staging before publishing the same release to production.
+
 ## Cognito users
 
 Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` groups. These roles currently see the same read-only pages. Copy approved user email addresses and role assignments from the existing ARR identity source into the new pool using the `CognitoUserPoolId` output. Existing passwords and sessions are replaced with a new Cognito invitation and sign-in. Test an authorized user and an account with no ARR group before cutover. The production template requires authenticator MFA for every staff role.

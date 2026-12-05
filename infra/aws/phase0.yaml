@@ -346,6 +346,8 @@ Resources:
                 Resource:
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/seo/snapshot.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/traffic/snapshot.json'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/current.json'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/releases/*'
   SeoRefreshRole:
     Type: AWS::IAM::Role
     Properties:

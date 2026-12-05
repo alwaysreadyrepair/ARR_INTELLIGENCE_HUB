@@ -42,9 +42,10 @@ export type Stories = '1' | '1.5' | '2' | '3+' | 'split';
 export interface Permit {
   id: string;
   issuedOn: ISODate;
+  number?: string;
   /** e.g. "Furnace replacement", "A/C install". */
   description: string;
-  kind: 'hvac' | 'other';
+  kind: 'hvac' | 'other' | 'unknown';
   source: SourceRef;
 }
 
@@ -93,6 +94,7 @@ export interface Property extends PropertyFacts {
 
 export interface PropertyDetail extends Property {
   permits: Permit[];
+  permitHistory?: { status: 'available'; dataAsOf: ISODateTime } | { status: 'outside-coverage' | 'unavailable' };
   sales: Sale[];
   overrides: ManualOverride[];
   versions: PropertyVersion[];
@@ -127,7 +129,7 @@ export interface CoverageArea {
   source: SourceId | null;
   /** Share of indexed homes missing each field, 0–1. */
   missing: { sqft: number; yearBuilt: number; stories: number; heatingType: number };
-  /** Grid position for the schematic territory map (col, row). Not geographic coordinates. */
+  /** Legacy display-grid position retained for compatibility with coverage records. */
   tile: { col: number; row: number };
 }
 

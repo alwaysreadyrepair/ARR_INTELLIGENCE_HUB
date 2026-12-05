@@ -3,6 +3,7 @@ import type { Basement, CentralAir, County, CoverageArea, HeatingType, Property,
 import type { HousingProfile, Repositories } from './types.ts';
 import { visualCrossingWeather } from './weather.ts';
 import { noaaWeather } from './noaa-weather.ts';
+import { createCookPermitReader, normalizeCookPin, type ReadCookPermits } from '../lib/cook-permits.ts';
 
 type LiveRepositories = Omit<Repositories, 'seo' | 'traffic'>;
 type Count = 'exact' | 'planned';
@@ -148,7 +149,7 @@ function toCoverage(row: CoverageRow): CoverageArea {
   };
 }
 
-export function supabaseRepositories(env: Record<string, string | undefined>): LiveRepositories {
+export function supabaseRepositories(env: Record<string, string | undefined>, readCookPermits: ReadCookPermits = createCookPermitReader(env)): LiveRepositories {
   const key = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!env.SUPABASE_URL || !key) throw new Error('Live property data requires SUPABASE_URL and SUPABASE_SECRET_KEY.');
   const url = new URL(env.SUPABASE_URL);
@@ -234,7 +235,18 @@ export function supabaseRepositories(env: Record<string, string | undefined>): L
         const facts = row.residential_characteristics.find((item) => item.is_primary_card) ?? row.residential_characteristics[0];
         const retrievedAt = facts?.collected_at ?? row.collected_at;
         const property = toProperty(row, { line: address?.address_line, city: address?.city, zip: address?.zip }, facts ?? {}, facts?.source ?? null, retrievedAt, row.updated_at ?? retrievedAt);
-        return { ...property, permits: [], sales: [], overrides: [], versions: [] };
+        const detail = { ...property, permits: [], sales: [], overrides: [], versions: [] };
+        const pin = property.county === 'cook' ? normalizeCookPin(property.pin) : null;
+        if (!pin) return { ...detail, permitHistory: { status: 'outside-coverage' } };
+        const history = await readCookPermits(pin).catch((error: unknown) => {
+          console.warn('[hub] Cook County permit snapshot read failed:', error instanceof Error ? error.message : 'unknown error');
+          return null;
+        });
+        if (!history) return { ...detail, permitHistory: { status: 'unavailable' } };
+        return {
+          ...detail, permits: history.permits, lastHvacPermitOn: history.permits.find((permit) => permit.kind === 'hvac')?.issuedOn ?? null,
+          permitHistory: { status: 'available', dataAsOf: history.dataAsOf }
+        };
       },
       async facets() {
         const data = await serviceZips();

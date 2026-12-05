@@ -3,11 +3,12 @@ import Shell from '../../components/layout/Shell.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Status from '../../components/ui/Status.astro';
 import Icon from '../../components/ui/Icon.astro';
-import { load, hasData } from '../../lib/load.ts';
+import { load, hasData, type Loaded } from '../../lib/load.ts';
 import { freshness } from '../../lib/freshness.ts';
 import { href } from '../../lib/filters.ts';
 import { COUNTY_LABEL, date, dateTime, HEATING_LABEL, num, relative, usd } from '../../lib/format.ts';
-import type { PropertyFacts } from '../../domain/types.ts';
+import type { Permit, PropertyFacts } from '../../domain/types.ts';
+import { COOK_PERMIT_CATALOG, COOK_PERMIT_SOURCE } from '../../lib/cook-permits.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const live = repos.kind === 'supabase';
@@ -24,6 +25,15 @@ if (result.status === 'empty') Astro.response.status = 404;
 
 const d = hasData(result) ? result.data : null;
 const p = d?.p;
+const permitStatus = p?.permitHistory?.status;
+const permitAsOf = p?.permitHistory?.status === 'available' ? p.permitHistory.dataAsOf : null;
+const permits = p?.permits ?? [];
+const permitResult: Loaded<Permit[]> = permitStatus === 'unavailable'
+  ? { status: 'error', message: 'The Cook County permit snapshot is temporarily unavailable.' }
+  : permits.length ? { status: 'ok', data: permits, asOf: permitAsOf } : { status: 'empty', asOf: permitAsOf };
+const permitEmpty = permitStatus === 'outside-coverage' ? 'Permit records are unavailable for this parcel.'
+  : live ? 'No dated permits match this parcel in the assessor records.' : 'No permits on record for this parcel.';
+const noHvacPermit = permitStatus === 'available' ? 'None found in assessor records' : live ? 'Unavailable' : 'None on record';
 const FACTS: { key: keyof PropertyFacts; label: string; fmt: (v: unknown) => string }[] = [
   { key: 'yearBuilt', label: 'Year built', fmt: (v) => (v == null ? '' : String(v)) },
   { key: 'sqft', label: 'Square footage', fmt: (v) => (v == null ? '' : num(v as number)) },
@@ -64,7 +74,7 @@ const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
                 </>
               );
             })}
-            <dt>Last HVAC permit</dt><dd>{p.lastHvacPermitOn ? date(p.lastHvacPermitOn) : <span class="muted">{live ? 'Unavailable' : 'None on record'}</span>}</dd>
+            <dt>Last HVAC permit</dt><dd>{p.lastHvacPermitOn ? date(p.lastHvacPermitOn) : <span class="muted">{noHvacPermit}</span>}</dd>
             <dt>Weather area</dt><dd>{d.weatherArea ? <a href={href('/weather', url, { area: d.weatherArea.id })}>{d.weatherArea.name}</a> : p.weatherAreaId} <span class="muted small">(weather is stored per area, not per home)</span></dd>
           </dl>
           <p class="note small muted">Year built and permit dates describe the house, not the age of its equipment. A home with no permit on record may still have had equipment replaced without one.</p>
@@ -102,11 +112,13 @@ const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
       </div>
 
       <div class="grid cols-2">
-        <Panel title="Permits" subtitle={live ? undefined : `${p.permits.length} on record`} source="Cook County building permits" emptyText={live ? 'Permit history is unavailable for this parcel.' : 'No permits on record for this parcel.'} result={p.permits.length ? undefined : { status: 'empty', asOf: null }}>
+        <Panel title="Permits" subtitle={permitStatus === 'available' || !live ? `${permits.length} reported` : undefined} source={permitStatus === 'outside-coverage' ? undefined : COOK_PERMIT_SOURCE} emptyText={permitEmpty} result={permitResult}>
+          {permitStatus === 'available' && <a slot="actions" class="small" href={COOK_PERMIT_CATALOG}>County dataset</a>}
           <div class="table-wrap"><table>
-            <thead><tr><th>Issued</th><th>Work</th><th>Type</th></tr></thead>
-            <tbody>{p.permits.map((pm) => <tr><td>{date(pm.issuedOn)}</td><td>{pm.description}</td><td>{pm.kind === 'hvac' ? <Status value="active" label="HVAC" /> : <span class="muted">Other</span>}</td></tr>)}</tbody>
+            <thead><tr><th>Issued</th><th>Permit number</th><th>Work</th><th>Type</th></tr></thead>
+            <tbody>{permits.map((pm) => <tr><td>{date(pm.issuedOn)}</td><td>{pm.number ?? '—'}</td><td>{pm.description}</td><td>{pm.kind === 'hvac' ? <Status value="active" label="HVAC" /> : <span class="muted">{pm.kind === 'unknown' ? '—' : 'Other'}</span>}</td></tr>)}</tbody>
           </table></div>
+          {live && <p class="muted small">The assessor’s records reflect permits reported by local jurisdictions.</p>}
         </Panel>
         <Panel title="Sales" subtitle="Internal only. Never shown to customers." source={p.primarySource.label} emptyText="No recorded sales." result={p.sales.length ? undefined : { status: 'empty', asOf: null }}>
           <div class="table-wrap"><table>

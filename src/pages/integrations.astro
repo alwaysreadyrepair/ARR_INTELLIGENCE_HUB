@@ -17,7 +17,7 @@ const weatherSources = process.env.VISUAL_CROSSING_API_KEY?.trim()
 
 const SOURCES = [
   { name: 'County assessor records', icon: 'home', feeds: 'Properties, Market Intelligence', to: '/properties', how: 'Loaded by the county connectors into Supabase.', s: base },
-  { name: 'Cook County permits', icon: 'form', feeds: 'Properties, permit history', to: '/properties', how: 'Permit dates are pending in the live property snapshot.', s: repos.kind === 'mock' ? base : unavailable },
+  { name: 'Cook County permits', icon: 'form', feeds: 'Property permit history', to: '/properties', how: 'Reported permits are matched to Cook County parcels in a private AWS snapshot.', s: repos.kind === 'mock' ? base : { value: 'active', label: 'Configured' } },
   { name: 'Weather', icon: 'weather', feeds: 'Weather Intelligence', to: '/weather', how: weatherSources, s: weather },
   { name: 'Sera', icon: 'bolt', feeds: 'Demand next to weather', to: '/weather', how: 'Job counts by day.', s: repos.kind === 'mock' ? base : unavailable },
   { name: 'DataForSEO', icon: 'globe', feeds: 'SEO & AEO', to: '/seo', how: 'A paid refresh writes one snapshot; browsing costs nothing.', s: seo },
