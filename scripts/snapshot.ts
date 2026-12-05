@@ -1,51 +1,110 @@
-/* Moves a snapshot between disk and a deployed KV namespace.
- *   npm run snapshot -- pull seo|traffic staging|production [--first-run]
- *   npm run snapshot -- push seo|traffic staging|production [--first-run | --rollback]
- * Pull records which environment and live version it came from; push refuses when either differs, so history can't be
- * overwritten by a stale or wrong-environment file. --rollback skips that check on purpose. Push copies live to a dated
- * key first. --first-run needs proof that no snapshot exists. KV has no compare-and-swap: two pushes in the same
- * second can still race. */
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+/* Move reporting snapshots between the working directory and versioned S3. */
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createSnapshotS3, decodeSnapshot, snapshotEnvironment, snapshotFile, snapshotKey } from '../src/lib/snapshots.ts';
 
-const [action, kind = '', env = '', ...flags] = process.argv.slice(2);
-const fail = (m: string): never => { console.error(m); process.exit(1); };
-if (!['pull', 'push'].includes(action ?? '') || !['seo', 'traffic'].includes(kind) || !['staging', 'production'].includes(env) || flags.some((f) => !['--first-run', '--rollback'].includes(f)))
-  fail('Usage: npm run snapshot -- pull|push seo|traffic staging|production [--first-run|--rollback]');
-const file = `.${kind}/snapshot.json`, stamp = `.${kind}/pulled.json`, key = `${kind}:snapshot`;
-const kv = (...args: string[]) => execFileSync('npx', ['wrangler', 'kv', 'key', ...args, '--binding', kind.toUpperCase(), '--env', env, '--remote'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
-const valid = (s: string) => { const j = JSON.parse(s) as { takenAt?: unknown }; if (typeof j.takenAt !== 'string') throw new Error('not a snapshot (no takenAt)'); return s; };
-const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-const attempt = <T>(what: string, fn: () => T): T => { try { return fn(); } catch (e) { return fail(`${what}: ${e instanceof Error ? e.message : e}`); } };
+const usage = [
+  'npm run snapshot -- pull seo|traffic staging|production [--first-run]',
+  'npm run snapshot -- push seo|traffic staging|production [--first-run|--rollback]',
+  'npm run snapshot -- rollback seo|traffic staging|production <version-id>'
+].join('\n');
 
-const first = flags.includes('--first-run'), rollback = flags.includes('--rollback');
-const keys = attempt('Could not list the namespace', () => JSON.parse(kv('list', '--prefix', key)) as { name: string }[]);
-const exists = keys.some((k) => k.name === key);
-if (first && exists) fail(`A live ${kind} snapshot already exists in ${env}. Run without --first-run.`);
-if (!first && !exists) fail(`No live ${kind} snapshot in ${env}. Use --first-run if this is the first one.`);
-const live = exists ? attempt(`Could not read the live ${kind} snapshot`, () => valid(kv('get', key))) : null;
-
-if (action === 'pull') {
-  mkdirSync(`.${kind}`, { recursive: true });
-  if (live) writeFileSync(file, live); else rmSync(file, { force: true });
-  writeFileSync(stamp, JSON.stringify({ env, live: live && hash(live) }));
-  console.log(live ? `Pulled ${file} from ${env}` : `No live snapshot in ${env}; starting fresh.`);
-} else {
-  if (!existsSync(file)) fail(`${file} does not exist.`);
-  const next = attempt(file, () => valid(readFileSync(file, 'utf8')));
-  if (!rollback) {
-    const from = existsSync(stamp) ? (JSON.parse(readFileSync(stamp, 'utf8')) as { env: string; live: string | null }) : fail('Pull first: there is no record of which live version this file builds on.');
-    if (from.env !== env) fail(`This file was pulled from ${from.env}, not ${env}.`);
-    if (from.live !== (live && hash(live))) fail(`The live ${env} snapshot changed since the pull. Pull and refresh again.`);
-    if (live && next.length < live.length / 2) fail('The new snapshot is less than half the size of the live one. Not pushing.');
-  }
-  if (live) {
-    const backup = `.${kind}/live-backup.json`;
-    writeFileSync(backup, live);
-    attempt('Could not back up the live snapshot', () => kv('put', `${kind}:backup:${new Date().toISOString()}`, '--path', backup, '--ttl', String(90 * 86_400)));
-  }
-  attempt('Push failed', () => kv('put', key, '--path', file));
-  writeFileSync(stamp, JSON.stringify({ env, live: hash(next) }));
-  console.log(`Pushed ${file} to ${env}`);
+interface PullStamp {
+  bucket: string;
+  key: string;
+  etag: string | null;
+  size: number;
 }
+
+async function main() {
+  const [action, kind, name, flag, ...extra] = process.argv.slice(2);
+  if ((kind !== 'seo' && kind !== 'traffic') || !name || extra.length ||
+      !(action === 'pull' && (!flag || flag === '--first-run') ||
+        action === 'push' && (!flag || flag === '--first-run' || flag === '--rollback') ||
+        action === 'rollback' && flag && !flag.startsWith('--'))) {
+    throw new Error(usage);
+  }
+
+  const environment = snapshotEnvironment(name);
+  if (process.env.SNAPSHOT_ENVIRONMENT && process.env.SNAPSHOT_ENVIRONMENT !== environment) {
+    throw new Error('The requested environment differs from SNAPSHOT_ENVIRONMENT.');
+  }
+
+  const file = snapshotFile(kind);
+  const stampFile = `.${kind}/pulled.json`;
+  const key = snapshotKey(environment, kind);
+  const storage = createSnapshotS3(process.env.SNAPSHOT_BUCKET);
+  const first = flag === '--first-run';
+
+  if (action === 'pull') {
+    const current = await storage.get(key);
+    if (current && first) throw new Error(`A live ${kind} snapshot already exists in ${environment}.`);
+    if (!current && !first) throw new Error(`No live ${kind} snapshot in ${environment}. Use --first-run to seed it.`);
+    if (current) decodeSnapshot(kind, current.raw);
+    await mkdir(`.${kind}`, { recursive: true });
+    // Invalidate the previous environment's pull record before replacing the shared working file.
+    await rm(stampFile, { force: true });
+    if (current) {
+      await writeAtomically(file, current.raw);
+    } else {
+      const backup = `.${kind}/snapshot.before-first-run.${randomUUID()}.json`;
+      await rename(file, backup).then(() => console.log(`Saved the local snapshot as ${backup}.`)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+    }
+    const stamp: PullStamp = {
+      bucket: storage.bucket, key, etag: current?.etag ?? null, size: Buffer.byteLength(current?.raw ?? '')
+    };
+    await writeAtomically(stampFile, JSON.stringify(stamp));
+    console.log(current ? `Pulled ${file} from ${environment}.` : `No live snapshot in ${environment}. Ready to seed.`);
+    return;
+  }
+
+  const rollback = action === 'rollback' || flag === '--rollback';
+  const raw = action === 'rollback' ? (await storage.get(key, flag))?.raw : await readFile(file, 'utf8');
+  if (raw === undefined) throw new Error('The requested snapshot version does not exist.');
+  decodeSnapshot(kind, raw);
+
+  let previousEtag: string | null;
+  if (rollback) {
+    previousEtag = (await storage.get(key))?.etag ?? null;
+  } else {
+    const stamp = await readStamp(stampFile);
+    if (stamp.bucket !== storage.bucket || stamp.key !== key) {
+      throw new Error('This snapshot was pulled from a different S3 bucket or environment. Pull the target first.');
+    }
+    if (first !== (stamp.etag === null)) throw new Error('Use --first-run on both pull and push when seeding a snapshot.');
+    if (!first && Buffer.byteLength(raw) < stamp.size / 2) {
+      throw new Error('The new snapshot is less than half the size of the version pulled. Publication stopped.');
+    }
+    previousEtag = stamp.etag;
+  }
+
+  const published = await storage.put(key, raw, previousEtag);
+  const version = published.versionId ? ` (version ${published.versionId})` : '';
+  console.log(`${rollback ? 'Restored' : 'Published'} the ${kind} snapshot in ${environment}${version}.`);
+}
+
+async function readStamp(file: string): Promise<PullStamp> {
+  try {
+    const stamp = JSON.parse(await readFile(file, 'utf8')) as PullStamp;
+    if (typeof stamp.bucket === 'string' && typeof stamp.key === 'string' &&
+        (stamp.etag === null || /^"[^"]+"$/.test(stamp.etag)) && Number.isSafeInteger(stamp.size) && stamp.size >= 0) {
+      return stamp;
+    }
+  } catch {
+    // An interrupted or older pull cannot authorize a publication.
+  }
+  throw new Error('Pull the target snapshot first. The local pull record is missing or invalid.');
+}
+
+async function writeAtomically(file: string, text: string) {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  await writeFile(temporary, text, { mode: 0o600 });
+  await rename(temporary, file);
+}
+
+await main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'Snapshot transfer failed.');
+  process.exitCode = 1;
+});

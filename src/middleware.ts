@@ -1,44 +1,48 @@
 import { defineMiddleware } from 'astro:middleware';
-import { env } from 'cloudflare:workers';
 import { getRepositories } from './repositories/index.ts';
 import { DEV_USER } from './lib/session.ts';
 import { createAuth, resolveSession, type Check, type Tokens } from './lib/auth.ts';
 import { clearTokens, readTokens, writeTokens } from './lib/cookies.ts';
-import { ambiguousPath, canShow, isLocalHost, isPublic, kindOf, landing, SECURITY_HEADERS } from './lib/access.ts';
+import { ambiguousPath, canShow, cleanPath, isLocalHost, isPublic, kindOf, landing, SECURITY_HEADERS } from './lib/access.ts';
+import { createSnapshotReader } from './lib/snapshots.ts';
 import type { Simulate } from './lib/load.ts';
 
 const SIMULATE = new Set(['error', 'empty', 'slow']);
 const text = (status: number, body: string) => new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
-/* Every request: verify the session (fail closed), refuse pages whose data is still mock in a built Worker, attach the
- * repositories and the request clock. The stub user needs a dev build *and* a localhost
- * request, so a wrongly built Worker on a real hostname still demands sign-in. AUTH_MODE=supabase and HIDE_MOCK=true switch the deployed behaviour on in `astro dev`. */
+/* Verify the session, hide mock pages in production, and attach the repositories and request clock.
+ * The stub user is restricted to local development. */
 export const onRequest = defineMiddleware(async (context, next) => {
   const { locals, url, cookies, request } = context;
+  const path = url.pathname;
+  const hubOrigin = process.env.HUB_ORIGIN;
+  const local = !hubOrigin && isLocalHost(url.hostname);
+  const dev = import.meta.env.DEV && local;
+  const auth = createAuth(process.env);
   const finish = (res: Response) => {
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
-      if (import.meta.env.DEV && isLocalHost(url.hostname) && (k === 'Content-Security-Policy' || k === 'Strict-Transport-Security')) continue; // Vite's dev client needs websockets and eval
-      out.headers.set(k, v);
+      if (dev && (k === 'Content-Security-Policy' || k === 'Strict-Transport-Security')) continue; // Vite's dev client needs websockets and eval
+      if (k === 'Content-Security-Policy' && auth) {
+        out.headers.set(k, v.replace("form-action 'self'", `form-action 'self' ${auth.providerOrigin}`));
+      } else {
+        out.headers.set(k, v);
+      }
     }
+    if (cleanPath(path) === '/auth/callback') out.headers.set('Referrer-Policy', 'no-referrer');
     return out;
   };
   if (ambiguousPath(request.url)) return finish(text(400, 'Bad request.'));
-  const local = isLocalHost(url.hostname);
-  if (url.protocol !== 'https:' && !local) {
-    if (request.method !== 'GET' && request.method !== 'HEAD') return finish(text(403, 'HTTPS only.'));
-    return finish(context.redirect(`https://${url.host}${url.pathname}${url.search}`, 308));
-  }
-  const path = url.pathname;
   // The matched route and the URL must both be public, so a path they read differently is private.
   const open = isPublic(path) && isPublic(context.routePattern);
+  // The ALB target group probes the task over HTTP with an internal Host.
   if (open && path === '/api/health') return finish(await next());
+  if (hubOrigin && url.origin !== hubOrigin) return finish(text(421, 'Unexpected request origin.'));
+  if (!hubOrigin && !local) return finish(text(421, 'Unexpected request origin.'));
 
-  const dev = import.meta.env.DEV && local;
-  const stub = dev && env.AUTH_MODE !== 'supabase';
+  const stub = dev && process.env.AUTH_MODE !== 'cognito';
   if (stub) locals.user = DEV_USER;
   else if (!open) {
-    const auth = createAuth(env);
     if (!auth) return finish(text(503, 'Sign-in is not configured.'));
     const t = readTokens(cookies, url);
     // A 404 can run this twice for one request; reuse the first answer so the refresh token is spent once.
@@ -54,14 +58,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
     locals.user = s.user;
   }
 
-  // Bindings and vars come from `cloudflare:workers` (Astro 6+ removed `locals.runtime.env`; reading it now throws).
-  // The Supabase repositories query as the signed-in user, so hand them the request's access token (the refreshed
-  // one if the session was just renewed, else the cookie's). The dev stub has no token and only runs in mock mode.
-  const token = stub ? undefined : (locals.session?.tokens?.access ?? readTokens(cookies, url).access);
-  locals.repos = getRepositories(env, token);
+  locals.repos = getRepositories(process.env, createSnapshotReader(process.env));
   locals.now = new Date();
   const kinds = { base: locals.repos.kind, seo: locals.repos.seo.kind, traffic: locals.repos.traffic.kind };
-  locals.hideMock = !dev || env.HIDE_MOCK === 'true';
+  locals.hideMock = !dev || process.env.HIDE_MOCK === 'true';
   if (!open && !canShow(path, kinds, locals.hideMock)) {
     const to = landing(kinds, locals.hideMock);
     if (path === '/' && to) return finish(context.redirect(to, 303));

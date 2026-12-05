@@ -6,7 +6,7 @@
  *   npm run seo:refresh                          everything
  *   npm run seo:refresh -- --sandbox            DataForSEO's free sandbox: real request shapes, fake data
  *   npm run seo:refresh -- --max-usd=5           refuse to start when the estimate is higher (an estimate, not a hard cap)
- *   npm run seo:load                             put the snapshot in the Hub's local SEO KV
+ *   SNAPSHOT_STORE=local SEO_DATA_SOURCE=snapshot npm run dev  review the snapshot locally
  *
  * Steps: audit, search-console, rankings, local, grid, ai, keywords, competitors. Credentials: DATAFORSEO_LOGIN +
  * DATAFORSEO_PASSWORD (or DATAFORSEO_API_KEY = base64 "login:password") in the environment or .env.
@@ -505,7 +505,7 @@ if (sandbox) {
   writeFileSync(join(OUT, 'snapshot.json'), JSON.stringify(snapshot));
   writeFileSync(join(OUT, 'history', `${today}.json`), JSON.stringify(snapshot));
   log(`\nWrote .seo/snapshot.json (${(JSON.stringify(snapshot).length / 1024).toFixed(0)} KB). Spent $${spend.reduce((s, x) => s + x.usd, 0).toFixed(2)}.`);
-  log('Next: npm run seo:load, then run the Hub with SEO_DATA_SOURCE=snapshot.');
+  log('For local review, run the Hub with SNAPSHOT_STORE=local and SEO_DATA_SOURCE=snapshot.');
 }
 if (failures.length) {
   log(`\n${failures.length} step(s) failed:\n  ${failures.join('\n  ')}`);

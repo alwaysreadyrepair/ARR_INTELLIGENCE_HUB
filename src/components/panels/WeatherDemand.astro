@@ -33,7 +33,7 @@ const result = await load(async () => {
   }
   const rows = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const label = territory ? territories.find((t) => t.id === territory)?.name ?? territory : 'All territories';
-  return { area, rows, label, obsAsOf: obs[0]!.source.retrievedAt, demandAsOf: newest(demand.map((d) => d.source.retrievedAt)), hasDemand: demand.length > 0 };
+  return { area, rows, label, weatherSource: obs[0]!.source.label, obsAsOf: obs[0]!.source.retrievedAt, demandAsOf: newest(demand.map((d) => d.source.retrievedAt)), hasDemand: demand.length > 0 };
 }, { simulate, isEmpty: (d) => d == null, asOf: (d) => d?.obsAsOf ?? null, staleKind: 'weatherObs', now });
 
 const data = result.status === 'ok' || result.status === 'stale' ? result.data! : null;
@@ -55,7 +55,7 @@ const takeaway = heatWord && coolWord
   : undefined;
 ---
 <Panel title="Weather vs. demand" takeaway={takeaway} subtitle={data ? `${data.label} · ${data.area.name} weather · by ${grain}` : undefined} result={result}
-  source={data ? `NOAA NCEI (station ${data.area.stationId}) · Sera service calls` : undefined}
+  source={data ? `${data.weatherSource}${data.hasDemand ? ' · Sera service calls' : ''}` : undefined}
   emptyText="No weather observations in this range.">
   {data && (
     <div class="wd">

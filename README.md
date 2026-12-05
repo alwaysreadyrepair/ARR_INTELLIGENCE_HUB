@@ -10,9 +10,9 @@ ARR Heating + Cooling's internal property, market, weather and ingestion dashboa
 - What should we download or refresh next?
 - Where does ARR show up when homeowners ask Google, Google Maps and AI assistants for HVAC help?
 
-**Status: 1.0, not deployed.** SEO & AEO and Web Traffic read real snapshots. Everything else is still typed **mock
-data**, which a build refuses to show. Builds require Supabase sign-in; only `astro dev` uses a stub user. Nothing writes
-to a database. See [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and
+**The AWS Hub runs on ECS Fargate.** Production builds use Cognito sign-in and read SEO & AEO and Web Traffic
+snapshots from private S3. Property sections use the existing Supabase Postgres project. Only local development uses
+a stub user. See [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 This is ARR's central internal tool hub, kept in its own repository. It used to live in the pricing app's monorepo
@@ -28,13 +28,12 @@ npm install
 npm run dev      # http://localhost:4322 (Astro 7 runs it in the background: `npx astro dev stop` / `status` / `logs`)
 npm run test     # lib + mock-repository tests (node --test)
 npm run check    # astro check (types)
-npm run build    # production build (Cloudflare adapter, deploys as a Worker)
-npm run preview  # serve the build in workerd
+npm run build    # standalone Astro Node build
+npm run preview  # serve the Node build
 ```
 
-`dev`, `check` and `build` first run `npm run types` (`wrangler types`), which generates the `Env` type from
-`wrangler.json` into `worker-configuration.d.ts` (git-ignored). Server code reads bindings and vars with
-`import { env } from 'cloudflare:workers'`; `Astro.locals.runtime` no longer exists.
+Copy `.env.example` to `.env` for local runtime settings. The [AWS runbook](docs/RUNBOOK.md) covers deploying the
+Node container and configuring Cognito and S3.
 
 **Reviewing data states.** In mock mode, append `?simulate=error`, `?simulate=empty` or `?simulate=slow` to any URL to
 force that state on every panel. Stale data needs no simulating: the mock Lyons and Worth townships are deliberately
@@ -95,12 +94,12 @@ src/
   domain/traffic.ts        Web Traffic models (ZoneDay, VisitDay, CrawlerDay, TrafficSnapshot, …)
   data/traffic/bots.ts     Which crawlers (User-Agent matches) and AI assistants (referrer hosts) Web Traffic picks out
   lib/traffic/             Cloudflare GraphQL client + parsers, bot/referrer classification, roll-ups
-  repositories/traffic.ts  The traffic repository over one TrafficSnapshot (mock or KV)
+  repositories/traffic.ts  The traffic repository over one TrafficSnapshot (mock or S3)
   domain/seo.ts            SEO & AEO models (RankObservation, LocalPackResult, AiAnswer, SiteAudit, SeoSnapshot, …)
   data/seo/targets.ts      What the SEO refresh tracks: cities, keywords, AI prompts, engines, non-competitor domains
   lib/seo/                 Pure SEO helpers: roll-ups (stats), AI-answer matching (match), DataForSEO client + parsers
                            (dataforseo), page/robots/sitemap checks (audit)
-  repositories/seo.ts      The SEO repository over one SeoSnapshot (mock or KV)
+  repositories/seo.ts      The SEO repository over one SeoSnapshot (mock or S3)
 scripts/seo-refresh.ts     Collects the SEO snapshot: DataForSEO calls + a free crawl of the site
 scripts/traffic-refresh.ts Collects the Web Traffic snapshot from Cloudflare's analytics API
 ```
@@ -135,17 +134,21 @@ thresholds live in one place (`STALE_AFTER_DAYS` in `src/lib/freshness.ts`).
 fixed-order categorical colours checked with the dataviz palette validator against the panel surface, and status
 colours reserved for status. Tokens are in `src/styles/global.css`.
 
-**Visual system.** A quiet dark operations-room theme on the ARR palette, polished after a study of calm, status-led
-product UIs:
-- **Depth from a flat surface ladder** (`--bg-0` sidebar → `--bg` page → `--surface-1` card → `--surface-2` raised →
-  `--surface-3` selected), never from panel shadows or gradients. A faint plotting grid sits on the page canvas only.
-- **Colour means something.** ARR light blue `#03bce6` for data, focus and the active-nav bar; ARR red, deepened to
-  `#d0222a` so white text passes 4.5:1, only for the one primary action and critical states; yellow only for warnings
-  and the classification strip. Status pills are a 15% tint of their colour with an icon and a label.
-- **The intelligence character comes from type.** Inter for text and numbers; IBM Plex Mono, uppercase, for panel
-  titles, labels, codes, IDs and timestamps. Five sizes (12/13/14/16/24, plus 28 for KPIs), three radii (6/10/pill).
+**Visual system.** A calm charcoal theme (tokens in `src/styles/global.css`), with the ARR logo kept:
+- **Depth from a flat surface ladder** (`--bg-0` frame and sidebar → `--bg` page → `--surface-1` card → `--surface-2`
+  popover → `--surface-3` selected), never from panel shadows or gradients. The content sits in an inset, rounded panel.
+- **Colour means something.** Violet `#a78bfa` for data, focus and the active-nav bar; the one primary action is an
+  inverted white button; green and amber only for status and the classification strip. Status pills are a tint of
+  their colour with an icon and a label.
+- **Type.** Inter for text and numbers; Nunito Sans for page and panel titles; IBM Plex Mono for labels, codes, IDs
+  and timestamps. Five sizes (12/13/14/16/24, plus 28 for KPIs), three radii (6/10/pill).
+- **Motion.** One easing (`--ease`); page content rises in with a short stagger, off under reduced motion.
 - **One targeting motif:** corner brackets (`Panel feature`) on a page's hero element, the territory map.
 - Page navigation is underline tabs; filters are chips. Empty states show ghost rows and one sentence.
+
+**Shell and sections.** `src/data/sections.ts` is the one list of sections: it drives the sidebar, the command palette
+(Ctrl+K) and the coming-soon route `src/pages/[...soon].astro`. A section with `soon` gets a page that says what it
+will do and what it waits on, and shows no data. The sidebar collapses with Ctrl+B and is a drawer on phones.
 
 ## SEO & AEO
 
@@ -157,7 +160,7 @@ property data is still mock:
 | `SEO_DATA_SOURCE` | Pages read | Banner |
 |---|---|---|
 | `mock` (default) | A deterministic synthetic snapshot built from the real targets, with invented `.example` competitors | Mock data |
-| `snapshot` | The `seo:snapshot` key in the `SEO` KV namespace | none; each panel shows how old the data is |
+| `snapshot` | Private S3 or the local snapshot file | none; each panel shows how old the data is |
 
 **Refreshing (weekly).** Browsing never spends money. Only the refresh script calls DataForSEO:
 
@@ -167,11 +170,10 @@ npm run seo:refresh -- --only=audit   # the free site crawl only, no key needed
 npm run seo:refresh -- --only=search-console   # Google Search Console only, free; needs GSC_SERVICE_ACCOUNT
 npm run seo:refresh -- --sandbox      # DataForSEO's free sandbox: checks credentials and request shapes
 npm run seo:refresh                   # everything: audit, search-console, rankings, local, grid, ai, keywords, competitors
-npm run seo:load                      # copy .seo/snapshot.json into the local SEO KV
-npm run seo:daily                     # rankings only, then load: daily positions for ~$1.70
+npm run seo:daily                     # rankings only: daily positions for ~$1.70
 ```
 
-Then run the Hub with `SEO_DATA_SOURCE=snapshot` (put it in `.dev.vars`). Credentials go in
+Set `SEO_DATA_SOURCE=snapshot` and `SNAPSHOT_STORE=local` in `.env` for local review. Provider credentials go in
 `.env`: `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` (the API password from the API Access
 page), or OpenSEO's `DATAFORSEO_API_KEY` (base64 of `login:password`). A step that fails is reported and skipped,
 and the previous refresh's data for it is kept. The snapshot keeps every refresh from the last 35 days, then one per
@@ -230,20 +232,20 @@ D1, Workflows, accounts, billing, MCP) is not part of the Hub.
 ## Web Traffic (Cloudflare)
 
 The `/traffic` pages show what Cloudflare sees in front of the website. Like SEO, it has **its own source switch**,
-`TRAFFIC_DATA_SOURCE` (`mock` by default, or `snapshot` to read the `traffic:snapshot` key in the `TRAFFIC` KV
-namespace). Pages never call Cloudflare; the refresh script does, and reading analytics is free.
+`TRAFFIC_DATA_SOURCE` (`mock` by default, or `snapshot` to read private S3). The refresh script calls Cloudflare
+Analytics for ARR’s public website.
 
 ```bash
 npm run traffic:refresh                    # last 30 days: zone traffic, Web Analytics, AI crawlers
 npm run traffic:refresh -- --days=90       # a longer window for the daily series
 npm run traffic:refresh -- --only=crawlers # some steps only (zone, rum, crawlers)
-npm run traffic:load                       # copy .traffic/snapshot.json into the local TRAFFIC KV
 ```
 
 Put `CLOUDFLARE_API_TOKEN` in `.env`: a custom API token with **Zone › Zone › Read**, **Zone › Analytics › Read**,
 **Zone › DNS › Read** and **Account › Account Analytics › Read**, scoped to the site's zone and account. The zone is found by name
 (`TRAFFIC_ZONE`, default the site domain); `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_WEB_ANALYTICS_SITE_TAG` skip the lookups. Then set `TRAFFIC_DATA_SOURCE=snapshot` in `.dev.vars`.
+`CLOUDFLARE_WEB_ANALYTICS_SITE_TAG` skip the lookups. Set `TRAFFIC_DATA_SOURCE=snapshot` and
+`SNAPSHOT_STORE=local` in `.env` for local review.
 
 **What each step reads.**
 - `zone`: daily totals for the zone (`httpRequests1dGroups`): requests, cached, bandwidth, page views, unique IPs,
@@ -266,30 +268,9 @@ AI-assistant visits are a floor: assistants that strip the referrer arrive as di
 
 ## Connecting Supabase
 
-The swap is one directory plus the factory. Pages and components don't change.
+The AWS Hub uses the existing ARR Supabase project with `DATA_SOURCE=supabase`. The integration reads the service-area property snapshot, active ZIPs, coverage view and market profile from their existing endpoints. Property detail uses the existing active ZIP restriction. Cognito admins can request a snapshot refresh through the existing Supabase queue. Hosting changes require no database migrations.
 
-1. **Schema.** One table per domain model, matching `src/domain/types.ts` (snake_case columns). Suggested:
-   `properties`, `property_versions`, `permits`, `sales`, `manual_overrides`, `coverage_areas`, `weather_areas`,
-   `weather_observations` (PK `area_id, date`), `weather_normals`, `weather_forecasts`, `weather_alerts`,
-   `demand_daily`, `ingestion_jobs`, `ingestion_rejections`, `quality_issues`, `projects`, `project_usage_daily`,
-   `audit_events`.
-2. **Aggregates in SQL, not JS.** `MarketRepository.profile / compareTerritories / countByAgeAndPermit` and the coverage
-   rollups become views or RPCs (`percentile_cont` for medians, `date_trunc` for decades), so nothing reduces 250k
-   rows in a Worker.
-3. **Implement `src/repositories/supabase/`.** One class per interface in `repositories/types.ts`. Use
-   `@supabase/server` / `@supabase/supabase-js` with the publishable key and row-level security. Keep the secret
-   key (`sb_secret_…`, the old `service_role`) out of the Worker.
-4. **Wire the factory.** In `repositories/index.ts`, return the Supabase repositories when `DATA_SOURCE=supabase`.
-   Until then, that setting makes every panel show an error rather than quietly falling back to mock numbers.
-5. **Auth: done.** `src/middleware.ts` verifies the Supabase token on every request (`src/lib/auth.ts`,
-   `src/lib/access.ts`). Roles come from `app_metadata.hub_role`.
-6. **Mutations come last**, each behind auth and an `audit_events` insert: start/retry/cancel import, resolve/ignore
-   quality issue, rotate project key. The buttons exist today and are disabled.
-7. Run the mock repository tests against the Supabase repositories as a contract test, then point `DATA_SOURCE` at
-   Supabase.
-
-Env (`wrangler.json` vars / `.dev.vars` locally): `DATA_SOURCE`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-`SUPABASE_JWKS_URL` (Auth JWT verification for `@supabase/server`).
+Keep `SUPABASE_SECRET_KEY` and `VISUAL_CROSSING_API_KEY` server-side. The [AWS runbook](docs/RUNBOOK.md) covers credential setup and staging verification.
 
 **External sources to wire behind the same interfaces:**
 - Weather history: NOAA NCEI (Climate Data Online / GHCN-Daily). Needs a token and has request limits.

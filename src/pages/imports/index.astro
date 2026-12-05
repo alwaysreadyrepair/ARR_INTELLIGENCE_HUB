@@ -10,21 +10,40 @@ import { dateTime, num, pct, relative, SOURCE_LABEL } from '../../lib/format.ts'
 import { ratio } from '../../lib/stats.ts';
 import type { JobStatus } from '../../domain/types.ts';
 
-const { repos, now, simulate } = Astro.locals;
+const { repos, now, simulate, user } = Astro.locals;
 const url = Astro.url;
 const STATUSES = ['running', 'queued', 'succeeded', 'partial', 'failed', 'cancelled'] as const satisfies readonly JobStatus[];
 const status = enumParam(url, 'status', STATUSES);
 const focus = url.searchParams.get('job');
 
-const [jobs, areas] = await Promise.all([
+const sync = repos.propertySync;
+const refreshStatus = url.searchParams.get('refresh');
+const [jobs, areas, snapshot, runs] = await Promise.all([
   load(() => repos.ingestion.list({ status }), { simulate, now, asOf: (j) => newest(j.map((x) => x.finishedAt ?? x.startedAt ?? x.createdAt)) }),
-  repos.coverage.list({ kind: 'township' }).catch(() => [])
+  repos.coverage.list({ kind: 'township' }).catch(() => []),
+  sync ? load(() => sync.status(), { now, asOf: (s) => s.lastRefreshedAt }) : null,
+  sync ? load(() => sync.runs(), { now, asOf: (r) => newest(r.map((x) => x.finishedAt ?? x.startedAt)) }) : null
 ]);
 const areaName = (id: string) => areas.find((a) => a.id === id)?.name.replace(' Township', '') ?? id;
 const duration = (a: string | null, b: string | null) => (a && b ? `${Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 60_000))} min` : '—');
 ---
 <Shell title="Imports" question="What's being pulled in, what landed, and what got rejected and why." filters={{}}>
   <a slot="actions" class="btn primary" href={href('/imports/new', url)}><Icon name="import" size={15} /> New import</a>
+
+  {snapshot && <Panel title="Service-area property snapshot" result={snapshot} source="Supabase property snapshot">
+    {refreshStatus === 'queued' && <p role="status">Snapshot refresh queued.</p>}
+    {refreshStatus === 'pending' && <p role="status">A snapshot refresh is already queued.</p>}
+    {refreshStatus === 'error' && <p role="alert">Could not queue the snapshot refresh.</p>}
+    {hasData(snapshot) && <p>{num(snapshot.data.snapshotRows)} homes · {snapshot.data.refreshNeeded ? 'Refresh needed' : 'Up to date'} · Last refreshed {dateTime(snapshot.data.lastRefreshedAt)}</p>}
+    {user.role === 'admin' && !user.stub && <form method="post" action="/api/admin/refresh-snapshot"><button class="btn" type="submit">Refresh property snapshot</button></form>}
+  </Panel>}
+
+  {runs && <Panel title="Recent snapshot refreshes" result={runs} source="Supabase refresh history" emptyText="No refresh runs recorded.">
+    {hasData(runs) && <div class="table-wrap"><table>
+      <thead><tr><th>Status</th><th>Started</th><th>Completed</th><th class="num">Homes</th></tr></thead>
+      <tbody>{runs.data.map((run) => <tr><td>{run.status}</td><td>{dateTime(run.startedAt)}</td><td>{dateTime(run.finishedAt)}</td><td class="num">{num(run.rowsAfter)}</td></tr>)}</tbody>
+    </table></div>}
+  </Panel>}
 
   <nav class="chips" aria-label="Filter by status">
     <a class:list={{ on: !status }} href={href('/imports', url)}>All</a>

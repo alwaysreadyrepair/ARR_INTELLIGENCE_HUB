@@ -1,3 +1,4 @@
+# Legacy Cloudflare KV refresh. Retire after the AWS production schedule is verified.
 # Off until the repository variable REFRESH_ENABLED is "true". Needs the "production" GitHub environment's secrets (docs/RUNBOOK.md).
 name: Refresh traffic
 on:
@@ -23,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 9f9a9e031bb785f2111e97c96ece95ee844e5721
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

@@ -1,0 +1,63 @@
+---
+/* Settings overview: which data sources are on, who is signed in, and the settings pages (most still to come). */
+import Shell from '../../components/layout/Shell.astro';
+import Icon from '../../components/ui/Icon.astro';
+import Status from '../../components/ui/Status.astro';
+import { href } from '../../lib/filters.ts';
+import { SETTINGS_PAGES } from '../../data/sections.ts';
+
+const { repos, user } = Astro.locals;
+const url = Astro.url;
+const DATA = [
+  { name: 'Property and coverage data', icon: 'home', kind: repos.kind, set: 'DATA_SOURCE' },
+  { name: 'SEO & AEO', icon: 'globe', kind: repos.seo.kind, set: 'SEO_DATA_SOURCE' },
+  { name: 'Web Traffic', icon: 'pulse', kind: repos.traffic.kind, set: 'TRAFFIC_DATA_SOURCE' }
+];
+const live = DATA.filter((d) => d.kind !== 'mock').length;
+---
+<Shell title="Settings" question="How this Hub is set up: data sources, your session, and the settings still to come." filters={{}}>
+  <section class="card">
+    <header><div><h2>Data sources</h2><p class="muted small">Where each part of the Hub reads from in this build.</p></div><Status value={live ? 'active' : 'partial'} label={`${live} of ${DATA.length} live`} /></header>
+    {DATA.map((d) => (
+      <div class="row">
+        <span class="ic"><Icon name={d.icon} size={16} /></span>
+        <div><strong>{d.name}</strong><br /><span class="muted small">Set by <span class="mono">{d.set}</span></span></div>
+        <Status value={d.kind === 'mock' ? 'partial' : 'active'} label={d.kind === 'mock' ? 'Mock' : `Live (${d.kind})`} />
+      </div>
+    ))}
+    <footer><a href={href('/integrations', url)}>All integrations</a></footer>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <header><div><h2>Your session</h2><p class="muted small">{user.name} · {user.role}</p></div></header>
+      <footer><span class="muted small">{user.stub ? 'Dev stub session. Real sign-in is on in every deployed build.' : 'Signed in through Amazon Cognito.'}</span><a href={href('/settings/roles', url)}>Roles</a></footer>
+    </section>
+    <section class="card">
+      <header><div><h2>Developer</h2><p class="muted small">API keys, usage and the audit history.</p></div></header>
+      <footer><span class="muted small">Key management is planned.</span><a href={href('/projects', url)}>Projects & API</a></footer>
+    </section>
+  </div>
+
+  <section class="card">
+    <header><div><h2>All settings</h2></div></header>
+    {SETTINGS_PAGES.map((s) => (
+      <a class="row link" href={href(s.path, url)}>
+        <span class="ic"><Icon name={s.icon} size={16} /></span>
+        <div><strong>{s.label}</strong>{s.soon && <><br /><span class="muted small">{s.soon.does}</span></>}</div>
+        {s.soon ? <span class="tag">Coming soon</span> : <Icon name="chevron" size={14} />}
+      </a>
+    ))}
+  </section>
+</Shell>
+
+<style>
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .card > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; }
+  .card > footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: var(--fs-sm); background: var(--surface-2); }
+  .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: var(--fs-sm); color: var(--text-1); }
+  .link:hover { background: var(--surface-2); text-decoration: none; }
+  .ic { width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--surface-3); }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 800px) { .two { grid-template-columns: minmax(0, 1fr); } }
+</style>

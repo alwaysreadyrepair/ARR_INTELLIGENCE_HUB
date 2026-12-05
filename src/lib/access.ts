@@ -1,6 +1,8 @@
 /* Which paths anyone may open, which ones depend on data that is still mock, and where a visitor lands. Pure, so every
  * rule is tested without a server. Anything not listed as public needs a session. */
-const PUBLIC = new Set(['/sign-in', '/auth/sign-in', '/auth/sign-out', '/api/health']);
+import { showsNoData } from '../data/sections.ts';
+
+const PUBLIC = new Set(['/sign-in', '/auth/sign-in', '/auth/callback', '/auth/sign-out', '/api/health']);
 
 /** Same normalization everywhere: one trailing slash never changes the answer. */
 export const cleanPath = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
@@ -30,8 +32,9 @@ export function kindOf(path: string, k: Kinds): string {
   return under(p, '/seo') ? k.seo : under(p, '/traffic') ? k.traffic : k.base;
 }
 
-/** False when the path would show mock numbers in a build that must not. */
-export const canShow = (path: string, k: Kinds, hideMock: boolean) => !hideMock || kindOf(path, k) !== 'mock';
+/** False when the path would show mock numbers in a build that must not. Coming-soon and static sections show no data
+ *  family, so they are always allowed. */
+export const canShow = (path: string, k: Kinds, hideMock: boolean) => !hideMock || showsNoData(cleanPath(path)) || kindOf(path, k) !== 'mock';
 
 /** First section with real data, for `/` when the overview is hidden. */
 export function landing(k: Kinds, hideMock: boolean): string | null {

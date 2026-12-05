@@ -18,7 +18,7 @@ export type ISODateTime = string;
 export type County = 'cook' | 'will' | 'dupage';
 
 /** Where a fact came from. Every number on screen should be traceable to one of these. */
-export type SourceId = 'cook-assessor' | 'cook-permits' | 'will-assessor' | 'dupage-assessor' | 'manual' | 'noaa-ncei' | 'nws' | 'sera';
+export type SourceId = 'cook-assessor' | 'cook-permits' | 'will-assessor' | 'dupage-assessor' | 'manual' | 'noaa-ncei' | 'nws' | 'sera' | 'visual-crossing';
 
 export interface SourceRef {
   source: SourceId;

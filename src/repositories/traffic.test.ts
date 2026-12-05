@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildMockTrafficSnapshot } from '../data/mock/traffic.ts';
 import { BOTS } from '../data/traffic/bots.ts';
 import { getRepositories, getTrafficRepository } from './index.ts';
-import { TRAFFIC_SNAPSHOT_KEY, kvTrafficRepository, trafficRepositoryFrom } from './traffic.ts';
+import { trafficRepositoryFrom } from './traffic.ts';
 
 const NOW = new Date('2026-11-20T15:00:00Z');
 const snap = buildMockTrafficSnapshot(NOW);
@@ -24,15 +24,19 @@ test('repository limits daily series to the window asked for', async () => {
   assert.equal(await trafficRepositoryFrom('mock', async () => ({ ...snap, visits: null })).visits('2026-11-01', '2026-11-10'), null);
 });
 
-test('snapshot mode reads KV once per request and explains what is missing', async () => {
+test('snapshot mode reads the traffic object once per request and explains what is missing', async () => {
+  const env = { TRAFFIC_DATA_SOURCE: 'snapshot' };
   let reads = 0;
-  const kv = { get: async (key: string) => (reads++, key === TRAFFIC_SNAPSHOT_KEY ? JSON.parse(JSON.stringify(snap)) : null) };
-  const repo = kvTrafficRepository(kv);
+  const repo = getTrafficRepository(env, async (kind) => {
+    assert.equal(kind, 'traffic');
+    reads++;
+    return snap;
+  });
   await Promise.all([repo.days('2026-11-01', '2026-11-19'), repo.pages(), repo.crawlers('2026-11-01', '2026-11-19')]);
   assert.equal(reads, 1);
-  await assert.rejects(kvTrafficRepository({ get: async () => null }).pages(), /traffic:refresh/);
-  await assert.rejects(kvTrafficRepository(undefined).zone(), /TRAFFIC KV binding is missing/);
-  await assert.rejects(kvTrafficRepository({ get: async () => ({ ...snap, version: 2 }) }).zone(), /version 2/);
+  await assert.rejects(getTrafficRepository(env, async () => null).pages(), /traffic:refresh/);
+  await assert.rejects(getTrafficRepository(env).zone(), /snapshot storage is not configured/);
+  await assert.rejects(getTrafficRepository(env, async () => ({ ...snap, version: 2 })).zone(), /version 2/);
 });
 
 test('TRAFFIC_DATA_SOURCE is its own switch', async () => {

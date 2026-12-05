@@ -1,13 +1,8 @@
-/* The SEO repository over one `SeoSnapshot`. Both sources produce a snapshot: mock mode builds a synthetic one
- * (repositories/mock/seo.ts), snapshot mode reads the one `npm run seo:refresh` wrote and `seo:load` put in
- * the SEO KV namespace. Pages never see the difference except for `kind`. */
+/* The SEO repository reads one SeoSnapshot per request from the selected data source. */
 
 import type { SeoSnapshot } from '../domain/seo.ts';
 import { NOTES } from '../data/seo/notes.ts';
 import type { SeoRepository } from './types.ts';
-
-/** KV key the loader writes and this repository reads. */
-export const SEO_SNAPSHOT_KEY = 'seo:snapshot';
 
 const byDate = <T extends { date: string }>(rows: T[]) => [...rows].sort((a, b) => a.date.localeCompare(b.date));
 
@@ -17,7 +12,7 @@ export function seoRepositoryFrom(kind: SeoRepository['kind'], get: () => Promis
   const snap = () => (pending ??= get());
   const need = async () => {
     const s = await snap();
-    if (!s) throw new Error('No SEO snapshot loaded yet. Run `npm run seo:refresh`, then `npm run seo:load`.');
+    if (!s) throw new Error('No SEO snapshot loaded yet. Run `npm run seo:refresh` and publish the snapshot.');
     return s;
   };
   return {
@@ -63,19 +58,4 @@ export function seoRepositoryFrom(kind: SeoRepository['kind'], get: () => Promis
       return byDate((await need()).spend);
     }
   };
-}
-
-/** The one KV method this needs, so the Hub doesn't take a dependency on @cloudflare/workers-types. */
-export interface SeoKv {
-  get(key: string, type: 'json'): Promise<unknown>;
-}
-
-/** Snapshot mode: read the JSON the loader put in KV. A missing binding or key is an error the panels show. */
-export function kvSeoRepository(kv: SeoKv | undefined): SeoRepository {
-  return seoRepositoryFrom('snapshot', async () => {
-    if (!kv) throw new Error('SEO_DATA_SOURCE=snapshot, but the SEO KV binding is missing (see wrangler.json).');
-    const snapshot = (await kv.get(SEO_SNAPSHOT_KEY, 'json')) as SeoSnapshot | null;
-    if (snapshot && snapshot.version !== 1) throw new Error(`SEO snapshot version ${String(snapshot.version)} isn't supported by this build.`);
-    return snapshot;
-  });
 }

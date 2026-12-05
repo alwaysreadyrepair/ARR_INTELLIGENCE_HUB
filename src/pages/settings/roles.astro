@@ -1,0 +1,40 @@
+---
+import Shell from '../../components/layout/Shell.astro';
+import { ROLES } from '../../lib/session.ts';
+import { href } from '../../lib/filters.ts';
+
+const READ = ['Intelligence (Overview, Properties, Markets, Weather)', 'Data operations (Coverage, Imports, Quality)', 'Growth (SEO & AEO, Web Traffic)', 'Projects & API, audit history', 'Settings and Integrations'];
+const WRITE = ['Start an import', 'Resolve a data quality issue', 'Rotate an API key or edit access'];
+const { user, repos } = Astro.locals;
+const you = user.role;
+---
+<Shell title="Roles" question="What each role can do in the Hub today." filters={{}}>
+  <a class="small" href={href('/settings', Astro.url)}>← Settings</a>
+  <section class="card">
+    <div class="table-wrap"><table>
+      <thead><tr><th>Area</th>{ROLES.map((r) => <th class:list={{ me: r === you }}>{r}{r === you && ' (you)'}</th>)}</tr></thead>
+      <tbody>
+        <tr class="sub"><td colspan={ROLES.length + 1}>Read</td></tr>
+        {READ.map((a) => <tr><td>{a}</td>{ROLES.map(() => <td><span class="pill yes">View</span></td>)}</tr>)}
+        <tr class="sub"><td colspan={ROLES.length + 1}>Change</td></tr>
+        <tr><td>Refresh the property snapshot</td>{ROLES.map((role) => <td>
+          <span class:list={['pill', { yes: role === 'admin' && !user.stub && !!repos.propertySync }]}>{role === 'admin' ? (user.stub || !repos.propertySync ? 'Unavailable' : 'Allowed') : 'Admin only'}</span>
+        </td>)}</tr>
+        {WRITE.map((a) => <tr><td>{a}</td>{ROLES.map(() => <td><span class="pill">Not built yet</span></td>)}</tr>)}
+      </tbody>
+    </table></div>
+    <footer class="muted small">An administrator assigns Hub roles through Amazon Cognito groups. A Hub role is required to open the app.</footer>
+  </section>
+</Shell>
+
+<style>
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .table-wrap { margin: 0; }
+  th, td { padding: 10px 16px; vertical-align: middle; }
+  th:not(:first-child) { text-transform: capitalize; }
+  th.me { color: var(--accent); }
+  .sub td { font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); background: var(--surface-2); padding: 6px 16px; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: var(--radius-pill); font-size: var(--fs-xs); background: var(--surface-3); color: var(--text-3); white-space: nowrap; }
+  .pill.yes { background: var(--good-wash); color: var(--good); }
+  footer { padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface-2); }
+</style>

@@ -1,0 +1,590 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: ARR Intelligence Hub web service, Cognito, and reporting on AWS. Supabase Postgres is managed outside this stack.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  EnvironmentName:
+    Type: String
+    AllowedValues: [staging, production]
+    Default: staging
+  HubHostname:
+    Type: String
+    AllowedPattern: '^[a-z0-9]+([.-][a-z0-9]+)+$'
+    Description: HTTPS hostname used to build the image and register the Cognito callback.
+  CertificateArn:
+    Type: String
+    Description: ARN of an issued ACM certificate covering HubHostname in this AWS Region.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  PublicSubnets:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: IPv4 public subnets in at least two Availability Zones with internet gateway routes.
+  ImageUri:
+    Type: String
+    AllowedPattern: '^.+@sha256:[a-f0-9]{64}$'
+    Description: Immutable ECR image digest built for linux/amd64 and this HubHostname.
+  SupabaseUrl:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^https://[a-z0-9]+\.supabase\.co$'
+    Description: HTTPS origin of the existing ARR Supabase project.
+  SupabaseSecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager ARN containing the existing Supabase project server API key.
+  WeatherProviderSecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager ARN containing the existing Visual Crossing API key.
+  SeoProviderSecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager JSON secret ARN with SEO providers. Leave blank until ready.
+  TrafficProviderSecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager secret ARN containing the read-only public site analytics token.
+  EnableRefreshSchedules:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+  SeoMaxUsd:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: Optional DataForSEO budget per run. Direct AI calls are billed separately.
+Rules:
+  SupabaseConfiguration:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref SupabaseUrl, ''], !Equals [!Ref SupabaseSecretArn, '']]
+          - !And [!Not [!Equals [!Ref SupabaseUrl, '']], !Not [!Equals [!Ref SupabaseSecretArn, '']]]
+        AssertDescription: Supply both Supabase settings or leave both blank for report-only staging.
+      - Assert: !Or [!Not [!Equals [!Ref EnvironmentName, production]], !Not [!Equals [!Ref SupabaseSecretArn, '']]]
+        AssertDescription: Production requires a connection to the existing Supabase project.
+  ScheduledRefreshConfiguration:
+    RuleCondition: !Equals [!Ref EnableRefreshSchedules, 'true']
+    Assertions:
+      - Assert: !And
+          - !Not [!Equals [!Ref SeoProviderSecretArn, '']]
+          - !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
+        AssertDescription: Both provider secret ARNs are required to enable the schedules.
+      - Assert: !Not [!Equals [!Ref SeoMaxUsd, '0']]
+        AssertDescription: Set a positive SEO budget before enabling scheduled full refreshes.
+Conditions:
+  IsProduction: !Equals [!Ref EnvironmentName, production]
+  HasSeoSecret: !Not [!Equals [!Ref SeoProviderSecretArn, '']]
+  HasTrafficSecret: !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
+  HasSupabaseSecret: !Not [!Equals [!Ref SupabaseSecretArn, '']]
+  HasWeatherSecret: !Not [!Equals [!Ref WeatherProviderSecretArn, '']]
+  HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret]
+  SchedulingEnabled: !Equals [!Ref EnableRefreshSchedules, 'true']
+Resources:
+  SnapshotBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Stores existing report history and previous published versions independently of ECS and Supabase.
+        must: Keep versioning enabled and public access blocked.
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+  SnapshotBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SnapshotBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt SnapshotBucket.Arn, !Sub '${SnapshotBucket.Arn}/*']
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Central identity for ARR staff.
+        must: Invite-only sign-in and production MFA.
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-users'
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      MfaConfiguration: !If [IsProduction, 'ON', OPTIONAL]
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      DeletionProtection: !If [IsProduction, ACTIVE, INACTIVE]
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: !Sub '${AWS::StackName}-web'
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub 'https://${HubHostname}/auth/callback']
+      LogoutURLs: [!Sub 'https://${HubHostname}/sign-in']
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 7
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      RefreshTokenRotation:
+        Feature: ENABLED
+        RetryGracePeriodSeconds: 15
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Sub 'arr-hub-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}'
+      ManagedLoginVersion: 2
+  UserPoolBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientId: !Ref UserPoolClient
+      UseCognitoProvidedValues: true
+  ViewerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: viewer }
+  AnalystGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: analyst }
+  OperatorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: operator }
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: admin }
+  Cluster:
+    Type: AWS::ECS::Cluster
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/ecs/${AWS::StackName}'
+      RetentionInDays: 30
+  LoadBalancerGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public Hub HTTPS and HTTP redirect.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          DestinationSecurityGroupId: !Ref TaskGroup
+  TaskGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Hub tasks accept requests from the load balancer. Jobs use outbound HTTPS.
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+  TaskIngressFromBalancer:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TaskGroup
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      SourceSecurityGroupId: !Ref LoadBalancerGroup
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Scheme: internet-facing
+      SecurityGroups: [!Ref LoadBalancerGroup]
+      Subnets: !Ref PublicSubnets
+      LoadBalancerAttributes:
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: 'true'
+        - Key: routing.http.desync_mitigation_mode
+          Value: strictest
+  WebTargets:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      TargetType: ip
+      Protocol: HTTP
+      Port: 8080
+      HealthCheckPath: /api/health
+      Matcher: { HttpCode: '200' }
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Host: !Ref HubHostname
+            Protocol: HTTPS
+            Port: '443'
+            StatusCode: HTTP_301
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates: [{ CertificateArn: !Ref CertificateArn }]
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig: { StatusCode: '404' }
+  HubHostRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 1
+      Conditions:
+        - Field: host-header
+          HostHeaderConfig: { Values: [!Ref HubHostname] }
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargets
+  WebExecutionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: ECS injects the Supabase and Visual Crossing credentials into the web container at launch.
+        must: Limit access to the specified web secrets and keep credentials out of the image and stack parameters.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies: !If
+        - HasWebSecrets
+        - - PolicyName: ReadWebProviderSecrets
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource:
+                    - !If [HasSupabaseSecret, !Ref SupabaseSecretArn, !Ref 'AWS::NoValue']
+                    - !If [HasWeatherSecret, !Ref WeatherProviderSecretArn, !Ref 'AWS::NoValue']
+        - !Ref 'AWS::NoValue'
+  RefreshExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - !If
+          - HasSeoSecret
+          - PolicyName: ReadSeoProviderSecret
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement: [{ Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref SeoProviderSecretArn }]
+          - !Ref AWS::NoValue
+        - !If
+          - HasTrafficSecret
+          - PolicyName: ReadTrafficProviderSecret
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement: [{ Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref TrafficProviderSecretArn }]
+          - !Ref AWS::NoValue
+  WebRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      Policies:
+        - PolicyName: ReadReports
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - { Effect: Allow, Action: 's3:ListBucket', Resource: !GetAtt SnapshotBucket.Arn }
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/seo/snapshot.json'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/traffic/snapshot.json'
+  SeoRefreshRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      Policies:
+        - PolicyName: PublishSeo
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetBucketVersioning, s3:ListBucket]
+                Resource: !GetAtt SnapshotBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/seo/snapshot.json'
+  TrafficRefreshRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      Policies:
+        - PolicyName: PublishTraffic
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetBucketVersioning, s3:ListBucket]
+                Resource: !GetAtt SnapshotBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/traffic/snapshot.json'
+  WebTask:
+    Type: AWS::ECS::TaskDefinition
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Connects the authenticated AWS Hub to the existing property data and weather provider.
+        must: Use the existing Supabase origin and inject provider credentials from Secrets Manager.
+    Properties:
+      Family: !Sub '${AWS::StackName}-web'
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      Cpu: '256'
+      Memory: '512'
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !GetAtt WebExecutionRole.Arn
+      TaskRoleArn: !GetAtt WebRole.Arn
+      ContainerDefinitions:
+        - Name: web
+          Image: !Ref ImageUri
+          Essential: true
+          ReadonlyRootFilesystem: true
+          PortMappings: [{ ContainerPort: 8080 }]
+          Environment:
+            - { Name: HUB_ORIGIN, Value: !Sub 'https://${HubHostname}' }
+            - { Name: COGNITO_ISSUER, Value: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPool}' }
+            - { Name: COGNITO_DOMAIN, Value: !Sub 'https://${UserPoolDomain}.auth.${AWS::Region}.amazoncognito.com' }
+            - { Name: COGNITO_CLIENT_ID, Value: !Ref UserPoolClient }
+            - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
+            - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
+            - { Name: SEO_DATA_SOURCE, Value: snapshot }
+            - { Name: TRAFFIC_DATA_SOURCE, Value: snapshot }
+            - { Name: DATA_SOURCE, Value: !If [HasSupabaseSecret, supabase, mock] }
+            - !If [HasSupabaseSecret, { Name: SUPABASE_URL, Value: !Ref SupabaseUrl }, !Ref 'AWS::NoValue']
+          Secrets: !If
+            - HasWebSecrets
+            - - !If [HasSupabaseSecret, { Name: SUPABASE_SECRET_KEY, ValueFrom: !Ref SupabaseSecretArn }, !Ref 'AWS::NoValue']
+              - !If [HasWeatherSecret, { Name: VISUAL_CROSSING_API_KEY, ValueFrom: !Ref WeatherProviderSecretArn }, !Ref 'AWS::NoValue']
+            - !Ref 'AWS::NoValue'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: web }
+  WebService:
+    Type: AWS::ECS::Service
+    DependsOn: [HubHostRule, TaskIngressFromBalancer]
+    Properties:
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref WebTask
+      DesiredCount: !If [IsProduction, 2, 1]
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      HealthCheckGracePeriodSeconds: 45
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Ref PublicSubnets
+          SecurityGroups: [!Ref TaskGroup]
+      LoadBalancers:
+        - ContainerName: web
+          ContainerPort: 8080
+          TargetGroupArn: !Ref WebTargets
+  SeoRefreshTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub '${AWS::StackName}-seo-refresh'
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      Cpu: '512'
+      Memory: '1024'
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !GetAtt RefreshExecutionRole.Arn
+      TaskRoleArn: !GetAtt SeoRefreshRole.Arn
+      ContainerDefinitions:
+        - Name: refresh
+          Image: !Ref ImageUri
+          Essential: true
+          Command: [node, --experimental-strip-types, scripts/refresh-report.ts, seo]
+          Environment:
+            - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
+            - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
+            - { Name: SEO_MAX_USD, Value: !Sub '${SeoMaxUsd}' }
+          Secrets: !If
+            - HasSeoSecret
+            - - { Name: DATAFORSEO_LOGIN, ValueFrom: !Sub '${SeoProviderSecretArn}:DATAFORSEO_LOGIN::' }
+              - { Name: DATAFORSEO_PASSWORD, ValueFrom: !Sub '${SeoProviderSecretArn}:DATAFORSEO_PASSWORD::' }
+              - { Name: GSC_SERVICE_ACCOUNT, ValueFrom: !Sub '${SeoProviderSecretArn}:GSC_SERVICE_ACCOUNT::' }
+              - { Name: OPENAI_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:OPENAI_API_KEY::' }
+              - { Name: ANTHROPIC_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:ANTHROPIC_API_KEY::' }
+            - !Ref AWS::NoValue
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: seo }
+  TrafficRefreshTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub '${AWS::StackName}-traffic-refresh'
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      Cpu: '256'
+      Memory: '512'
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !GetAtt RefreshExecutionRole.Arn
+      TaskRoleArn: !GetAtt TrafficRefreshRole.Arn
+      ContainerDefinitions:
+        - Name: refresh
+          Image: !Ref ImageUri
+          Essential: true
+          Command: [node, --experimental-strip-types, scripts/refresh-report.ts, traffic]
+          Environment:
+            - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
+            - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
+          Secrets: !If
+            - HasTrafficSecret
+            - - { Name: CLOUDFLARE_API_TOKEN, ValueFrom: !Ref TrafficProviderSecretArn }
+            - !Ref AWS::NoValue
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: traffic }
+  ScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub '${AWS::StackName}-reports'
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnEquals: { 'aws:SourceArn': !GetAtt ScheduleGroup.Arn }
+      Policies:
+        - PolicyName: RunRefreshTasks
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: [!Ref SeoRefreshTask, !Ref TrafficRefreshTask]
+                Condition:
+                  ArnEquals: { 'ecs:cluster': !GetAtt Cluster.Arn }
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt RefreshExecutionRole.Arn, !GetAtt SeoRefreshRole.Arn, !GetAtt TrafficRefreshRole.Arn]
+                Condition:
+                  StringEquals: { 'iam:PassedToService': ecs-tasks.amazonaws.com }
+  SeoRefreshSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      Name: !If [IsProduction, !Sub '${AWS::StackName}-refresh-seo', refresh-seo]
+      State: !If [SchedulingEnabled, ENABLED, DISABLED]
+      ScheduleExpression: 'cron(0 11 ? * MON *)'
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 }
+        EcsParameters:
+          TaskDefinitionArn: !Ref SeoRefreshTask
+          LaunchType: FARGATE
+          PlatformVersion: LATEST
+          NetworkConfiguration:
+            AwsvpcConfiguration: { AssignPublicIp: ENABLED, Subnets: !Ref PublicSubnets, SecurityGroups: [!Ref TaskGroup] }
+  TrafficRefreshSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      Name: !If [IsProduction, !Sub '${AWS::StackName}-refresh-traffic', refresh-traffic]
+      State: !If [SchedulingEnabled, ENABLED, DISABLED]
+      ScheduleExpression: 'cron(0 10 * * ? *)'
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 }
+        EcsParameters:
+          TaskDefinitionArn: !Ref TrafficRefreshTask
+          LaunchType: FARGATE
+          PlatformVersion: LATEST
+          NetworkConfiguration:
+            AwsvpcConfiguration: { AssignPublicIp: ENABLED, Subnets: !Ref PublicSubnets, SecurityGroups: [!Ref TaskGroup] }
+Outputs:
+  HubUrl:
+    Value: !Sub 'https://${HubHostname}'
+  LoadBalancerDnsName:
+    Value: !GetAtt LoadBalancer.DNSName
+  SnapshotBucketName:
+    Value: !Ref SnapshotBucket
+  CognitoUserPoolId:
+    Value: !Ref UserPool
+  EcsClusterArn:
+    Value: !GetAtt Cluster.Arn
+  WebServiceArn:
+    Value: !Ref WebService
+  SeoRefreshTaskArn:
+    Value: !Ref SeoRefreshTask
+  TrafficRefreshTaskArn:
+    Value: !Ref TrafficRefreshTask
+  TaskSecurityGroupId:
+    Value: !Ref TaskGroup
+  RefreshLogGroup:
+    Value: !Ref LogGroup

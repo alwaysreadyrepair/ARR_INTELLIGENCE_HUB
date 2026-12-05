@@ -31,8 +31,9 @@ const [coverage, profile, stress, jobs, issues, activity] = await Promise.all([
     if (!area) return null;
     const { from, to } = rangeDates('30d', now);
     const obs = (await repos.weather.observations(area.id, from, to)).slice(-7);
-    const s = weatherStress(obs, await repos.weather.normals(area.id));
-    return s && { ...s, area, retrievedAt: obs.at(-1)?.source.retrievedAt ?? null };
+    const normals = await repos.weather.normals(area.id);
+    const s = weatherStress(obs, normals);
+    return s && { ...s, area, hasNormals: normals.length > 0, retrievedAt: obs.at(-1)?.source.retrievedAt ?? null };
   }, { ...opts, isEmpty: (s) => s == null, asOf: (s) => s?.retrievedAt ?? null, staleKind: 'weatherObs' }),
   load(() => repos.ingestion.list(), { ...opts, asOf: (j) => newest(j.map((x) => x.finishedAt ?? x.startedAt ?? x.createdAt)) }),
   load(() => repos.quality.list({ status: 'open' }), { ...opts, asOf: (i) => newest(i.map((x) => x.detectedAt)) }),
@@ -61,12 +62,18 @@ const profileTakeaway = pre1980 != null ? `${pct(pre1980)} of homes were built b
 const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention` : '';
 ---
 <Shell title="Overview" question="What we know about the homes in ARR's territory, how complete and current it is, and what the weather is doing to demand.">
+  {!covErr && indexed > 0 && (
+    <section class="hello">
+      <p class="muted">Hi, {Astro.locals.user.name.split(/[\s@]/)[0]}</p>
+      <p class="big">The Hub has <strong>{num(indexed)}</strong> homes on file across {num(zips.filter((a) => a.homesIndexed > 0).length)} ZIPs.</p>
+    </section>
+  )}
   <div class="grid cols-4">
     <Kpi label="Homes indexed" value={num(indexed)} detail={`${num(zips.filter((a) => a.homesIndexed > 0).length)} of ${zips.length} ZIPs · ${townships.filter((t) => t.homesIndexed > 0).length} of ${townships.length} townships`} href={href('/properties', url)} error={covErr} />
     <Kpi label="Coverage completeness" value={pct(ratio(indexed, expected))} detail={`${num(indexed)} of ~${num(expected)} residential parcels`} href={href('/coverage', url)} error={covErr} />
     <Kpi label="Refreshed in 30 days" value={num(refreshed30)} detail={`${pct(ratio(refreshed30, indexed))} of indexed homes`} href={href('/coverage', url)} error={covErr} />
-    <Kpi label="Weather stress, last 7 days" value={s ? s.label : '—'} delta={stressDelta}
-      detail={s ? `${heating ? `${s.hdd} heating degree days vs ${s.hddNormal}` : `${s.cdd} cooling degree days vs ${s.cddNormal}`} normal · ${s.area.name}` : undefined}
+    <Kpi label="Weather stress, last 7 days" value={s ? s.hasNormals ? s.label : `${heating ? s.hdd : s.cdd} ${heating ? 'HDD' : 'CDD'}` : '—'} delta={stressDelta}
+      detail={s ? `${s.area.name}${s.hasNormals ? ` · ${heating ? s.hddNormal : s.cddNormal} normal degree days` : ''}` : undefined}
       href={href('/weather', url)} error={stress.status === 'error' ? stress.message : undefined} />
   </div>
 
@@ -160,6 +167,9 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
 </Shell>
 
 <style>
+  .hello { text-align: center; padding: 18px 12px 6px; }
+  .big { font: 700 clamp(22px, 3vw, 32px)/1.25 var(--font-display); max-width: 24ch; margin: 4px auto 0; text-wrap: balance; }
+
   .profile { display: grid; gap: 18px; }
   .profile > * { min-width: 0; }
   .h { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; margin-bottom: 8px; }

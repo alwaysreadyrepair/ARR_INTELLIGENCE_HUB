@@ -1,0 +1,60 @@
+---
+/* What the Hub reads from, and whether each source is live in this build. States come from the three data-source
+ * switches, never from a guess: a source in mock mode says so. */
+import Shell from '../components/layout/Shell.astro';
+import Icon from '../components/ui/Icon.astro';
+import Status from '../components/ui/Status.astro';
+import { href } from '../lib/filters.ts';
+
+const { repos } = Astro.locals;
+const state = (kind: string) => (kind === 'mock' ? { value: 'partial', label: 'Mock data' } : { value: 'active', label: `Live (${kind})` });
+const base = state(repos.kind), seo = state(repos.seo.kind), traffic = state(repos.traffic.kind);
+const unavailable = { value: 'queued', label: 'Unavailable' };
+const weather = repos.kind === 'mock' ? base
+  : process.env.VISUAL_CROSSING_API_KEY?.trim() ? { value: 'active', label: 'Configured' } : unavailable;
+
+const SOURCES = [
+  { name: 'County assessor records', icon: 'home', feeds: 'Properties, Market Intelligence', to: '/properties', how: 'Loaded by the county connectors into Supabase.', s: base },
+  { name: 'Cook County permits', icon: 'form', feeds: 'Properties, permit history', to: '/properties', how: 'Permit dates are pending in the live property snapshot.', s: repos.kind === 'mock' ? base : unavailable },
+  { name: 'Weather observations and normals', icon: 'weather', feeds: 'Weather Intelligence', to: '/weather', how: 'Loaded from Visual Crossing by weather area.', s: weather },
+  { name: 'Sera', icon: 'bolt', feeds: 'Demand next to weather', to: '/weather', how: 'Job counts by day.', s: repos.kind === 'mock' ? base : unavailable },
+  { name: 'DataForSEO', icon: 'globe', feeds: 'SEO & AEO', to: '/seo', how: 'A paid refresh writes one snapshot; browsing costs nothing.', s: seo },
+  { name: 'Google Search Console', icon: 'search', feeds: 'SEO & AEO, Search Console', to: '/seo/search-console', how: 'Read during the SEO refresh.', s: seo },
+  { name: 'Cloudflare analytics', icon: 'pulse', feeds: 'Web Traffic, AI crawlers', to: '/traffic', how: 'A free, read-only refresh writes one snapshot.', s: traffic },
+  { name: 'Supabase', icon: 'box', feeds: 'Properties, Coverage and Market Intelligence', to: '/settings', how: 'The Hub reads the existing property snapshot in Supabase.', s: repos.kind === 'mock' ? { value: 'queued', label: 'Data not connected' } : base }
+];
+const live = SOURCES.filter((x) => x.s.value === 'active').length;
+---
+<Shell title="Integrations" question="Where the Hub's data comes from, and which sources are live in this build." filters={{}}>
+  <p class="lead">{live} of {SOURCES.length} sources are configured for live data.</p>
+  <div class="cards">
+    {SOURCES.map((x) => (
+      <article class="card">
+        <header>
+          <span class="ic"><Icon name={x.icon} size={18} /></span>
+          <Status value={x.s.value} label={x.s.label} />
+        </header>
+        <h3>{x.name}</h3>
+        <p class="muted small">{x.how}</p>
+        <footer><span class="muted small">Feeds {x.feeds}</span><a class="small" href={href(x.to, Astro.url)}>Open</a></footer>
+      </article>
+    ))}
+    <article class="card add">
+      <span class="ic"><Icon name="plug" size={18} /></span>
+      <h3>Connect a source</h3>
+      <p class="muted small">New sources are added in code today. A connect flow is coming soon.</p>
+      <button class="btn" disabled>Connect</button>
+    </article>
+  </div>
+</Shell>
+
+<style>
+  .lead { color: var(--text-2); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+  .card { display: grid; gap: 8px; align-content: start; padding: 14px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); transition: border-color 0.2s var(--ease); }
+  .card:hover { border-color: var(--border-strong); }
+  .card header, .card footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card footer { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+  .ic { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text-1); }
+  .add { border-style: dashed; justify-items: start; }
+</style>

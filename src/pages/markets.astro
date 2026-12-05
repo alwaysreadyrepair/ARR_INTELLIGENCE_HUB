@@ -16,6 +16,7 @@ const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const g = readGlobalFilters(url);
 const opts = { simulate, now };
+const ageOnly = repos.markets.countByAge;
 
 const BUILT = [1950, 1960, 1970, 1980, 1990, 2000] as const;
 const PERMIT = [10, 15, 20] as const;
@@ -26,7 +27,7 @@ const noPermitSince = `${now.getUTCFullYear() - noPermitYears}-01-01`;
 const [profile, compare, aged, snapshots] = await Promise.all([
   load(() => repos.markets.profile({ territory: g.territory, source: g.source }), { ...opts, isEmpty: (p) => p.homes === 0, asOf: (p) => p.asOf, staleKind: 'property' }),
   load(() => repos.markets.compareTerritories({ source: g.source }), opts),
-  load(() => repos.markets.countByAgeAndPermit({ territory: g.territory, source: g.source, builtBefore, noPermitSince }), { ...opts, isEmpty: (c) => c.of === 0 }),
+  load(() => ageOnly ? ageOnly({ territory: g.territory, source: g.source, builtBefore }) : repos.markets.countByAgeAndPermit({ territory: g.territory, source: g.source, builtBefore, noPermitSince }), { ...opts, isEmpty: (c) => c.of === 0 }),
   load(() => repos.markets.snapshotCount(), { ...opts, isEmpty: (n) => n < 2 })
 ]);
 const p = hasData(profile) ? profile.data : null;
@@ -47,18 +48,18 @@ const sizeTakeaway = p && topHeat ? `${pct(ratio(topHeat.homes, p.homes))} heat 
     <Kpi label={`Built before ${builtBefore}`} value={p ? pct(ratio(preYear(p, builtBefore), p.homes - p.yearBuiltUnknown)) : '—'} detail={p ? `${num(preYear(p, builtBefore))} homes with a known year` : undefined} error={profile.status === 'error' ? profile.message : undefined} />
   </div>
 
-  <Panel title="Older homes without a recent HVAC permit" subtitle="A transparent count, not a score. Change the inputs to see how it moves." result={aged} source={`${sourceLabel} · Cook County permits`}>
+  <Panel title={ageOnly ? 'Older homes' : 'Older homes without a recent HVAC permit'} subtitle={ageOnly ? 'Estimated count for the selected build year.' : 'A transparent count, not a score. Change the inputs to see how it moves.'} result={aged} source={ageOnly ? sourceLabel : `${sourceLabel} · Cook County permits`}>
     <form class="inputs" method="get">
       {['territory', 'range', 'source', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
       <label>Built before<select name="builtBefore" onchange="this.form.requestSubmit()">{BUILT.map((y) => <option selected={y === builtBefore}>{y}</option>)}</select></label>
-      <label>No HVAC permit in<select name="noPermitYears" onchange="this.form.requestSubmit()">{PERMIT.map((y) => <option value={y} selected={y === noPermitYears}>{y}+ years (since {now.getUTCFullYear() - y})</option>)}</select></label>
+      {!ageOnly && <label>No HVAC permit in<select name="noPermitYears" onchange="this.form.requestSubmit()">{PERMIT.map((y) => <option value={y} selected={y === noPermitYears}>{y}+ years (since {now.getUTCFullYear() - y})</option>)}</select></label>}
       <noscript><button class="btn" type="submit">Update</button></noscript>
     </form>
     {hasData(aged) && (
       <div class="aged">
         <p class="big"><strong>{num(aged.data.matching)}</strong> of {num(aged.data.of)} homes <span class="muted">({pct(ratio(aged.data.matching, aged.data.of))})</span></p>
-        <p class="muted small">Built before {builtBefore} and no HVAC permit on record since {now.getUTCFullYear() - noPermitYears}. This is <strong>not</strong> a confirmed equipment age: work done without a permit, or outside Cook County's permit data, won't show. Homes with no known year built are excluded.</p>
-        <a href={href('/properties', url, { yearMax: builtBefore - 1, noPermitYears })}>See these homes →</a>
+        {ageOnly ? <p class="muted small">Homes built before {builtBefore}. The property snapshot contains build years. Permit dates are unavailable.</p> : <p class="muted small">Built before {builtBefore} and no HVAC permit on record since {now.getUTCFullYear() - noPermitYears}. This is <strong>not</strong> a confirmed equipment age: work done without a permit, or outside Cook County's permit data, won't show. Homes with no known year built are excluded.</p>}
+        <a href={href('/properties', url, { yearMax: builtBefore - 1, noPermitYears: ageOnly ? undefined : noPermitYears })}>See these homes →</a>
       </div>
     )}
   </Panel>
