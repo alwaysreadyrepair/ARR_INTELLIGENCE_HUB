@@ -50,7 +50,8 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Nunito+Sans:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/arr-webclip.png" />
     <!-- Before first paint, so a collapsed sidebar doesn't flash open. -->
     <script is:inline>try { if (localStorage.getItem('hub-side') === 'collapsed') document.documentElement.dataset.side = 'collapsed'; } catch {}</script>
@@ -59,9 +60,8 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
     <a class="skip" href="#main">Skip to content</a>
     <div class="app">
       <aside class="side" aria-label="Primary">
-        <a class="brand" href={href('/', url)}>
-          <!-- Official lockup from alwaysreadyrepair.com; white type, so it only works on a dark ground. -->
-          <img class="mark" src="/arr-logo.svg" alt="Always Ready Repair" width="161" height="60" />
+        <a class="brand" href={href('/', url)} aria-label="ARR Intelligence Hub home">
+          <img class="mark" src="/arr-hub-mark.svg" alt="" width="30" height="30" />
           <span>Intelligence Hub</span>
         </a>
         <nav aria-label="Sections">
@@ -248,9 +248,9 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
 
   /* Sidebar: the darkest surface, flat, no border: the inset content panel draws the edge. */
   .side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 14px 8px; background: var(--bg-0); overflow: hidden auto; }
-  .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 4px 8px 8px; color: var(--text-1); font: 700 var(--fs-md)/1.2 var(--font-display); }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 8px; color: var(--text-1); font: 700 var(--fs-md)/1.2 var(--font-display); }
   .brand:hover { text-decoration: none; }
-  .mark { display: block; height: 52px; width: auto; }
+  .mark { display: block; flex: none; }
   nav { display: grid; gap: 14px; }
   .grp { display: grid; gap: 1px; }
   .grp-label { font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); padding: 0 10px 4px; }
@@ -275,10 +275,14 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
   .avatar { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-dim); color: var(--accent); font-weight: 600; font-size: var(--fs-sm); }
 
   /* Collapsed: icons only. Folded groups and labels go; the command palette still reaches everything. */
-  :global(html[data-side='collapsed']) :is(.brand, .grp-label, .nl, .soon-tag, .who > span:last-child, .side-foot form) { display: none; }
+  :global(html[data-side='collapsed']) :is(.grp-label, .nl, .soon-tag, .who > span:last-child, .side-foot form) { display: none; }
   :global(html[data-side='collapsed']) .nav { justify-content: center; padding: 0; }
   :global(html[data-side='collapsed']) .side-foot { padding: 12px 0 0; justify-items: center; }
   :global(html[data-side='collapsed']) nav { gap: 6px; }
+  @media (width > 900px) {
+    :global(html[data-side='collapsed']) .brand { justify-content: center; padding-inline: 0; }
+    :global(html[data-side='collapsed']) .brand span { display: none; }
+  }
 
   /* The content sits in an inset, rounded panel one step lighter than the frame. */
   .main-col { display: flex; flex-direction: column; min-width: 0; margin: 8px 8px 8px 0; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
@@ -345,7 +349,7 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
     .side { position: fixed; z-index: 40; left: 0; width: 260px; transform: translateX(-100%); transition: transform 0.35s var(--ease); border-right: 1px solid var(--border); }
     :global(html[data-drawer='open']) .side { transform: none; }
     :global(html[data-drawer='open']) .scrim { display: block; position: fixed; inset: 0; z-index: 39; border: 0; background: rgba(0, 0, 0, 0.55); }
-    :global(html[data-side='collapsed']) :is(.brand, .grp-label, .nl, .soon-tag) { display: revert; }
+    :global(html[data-side='collapsed']) :is(.grp-label, .nl, .soon-tag) { display: revert; }
     :global(html[data-side='collapsed']) .nav { justify-content: flex-start; padding: 0 10px; }
     .main-col { margin: 0; border: 0; border-radius: 0; }
     .bar { border-radius: 0; padding-right: 12px; }
