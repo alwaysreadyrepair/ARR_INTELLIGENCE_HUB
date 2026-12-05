@@ -2,6 +2,7 @@ import { COUNTY_LABEL } from '../lib/format.ts';
 import type { Basement, CentralAir, County, CoverageArea, HeatingType, Property, SourceId, Stories } from '../domain/types.ts';
 import type { HousingProfile, Repositories } from './types.ts';
 import { visualCrossingWeather } from './weather.ts';
+import { noaaWeather } from './noaa-weather.ts';
 
 type LiveRepositories = Omit<Repositories, 'seo' | 'traffic'>;
 type Count = 'exact' | 'planned';
@@ -264,7 +265,7 @@ export function supabaseRepositories(env: Record<string, string | undefined>): L
       },
       async snapshotCount() { return 1; }
     },
-    weather: visualCrossingWeather(env.VISUAL_CROSSING_API_KEY),
+    weather: env.VISUAL_CROSSING_API_KEY?.trim() ? visualCrossingWeather(env.VISUAL_CROSSING_API_KEY.trim()) : noaaWeather(),
     demand: { async daily() { return []; } },
     ingestion: { async list() { return []; }, async get() { return null; } },
     propertySync: {

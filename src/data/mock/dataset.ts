@@ -232,7 +232,7 @@ export function buildMockDataset(now: Date): MockDataset {
       normals.push({ areaId: area.id, month: m, hdd: Math.round(h), cdd: Math.round(c), precipIn: Math.round((2 + Math.sin((m - 3) / 2) * 1.5) * 100) / 100 + 1 });
     }
   }
-  const forecasts: WeatherForecast[] = weatherAreas.map((area) => {
+  const forecasts = weatherAreas.map((area) => {
     const fr = rng(area.id.length * 97);
     return {
       areaId: area.id, issuedAt: iso(now.getTime() - 2 * 3600_000),
@@ -243,7 +243,7 @@ export function buildMockDataset(now: Date): MockDataset {
         const precipChance = Math.round(fr.next() * 7) * 10;
         return { date: isoDay(t), highF: Math.round(avg + 10), lowF: Math.round(avg - 9), precipChance, summary: precipChance >= 50 ? 'Showers likely' : precipChance >= 30 ? 'Chance of showers' : fr.next() < 0.5 ? 'Mostly sunny' : 'Partly cloudy' };
       })
-    };
+    } satisfies WeatherForecast;
   });
   // Alerts follow the forecast: only raised when a mock period crosses NWS-style thresholds, so an empty list is the honest normal state.
   const alerts: WeatherAlert[] = [];

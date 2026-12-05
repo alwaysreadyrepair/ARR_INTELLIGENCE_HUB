@@ -10,13 +10,15 @@ const { repos } = Astro.locals;
 const state = (kind: string) => (kind === 'mock' ? { value: 'partial', label: 'Mock data' } : { value: 'active', label: `Live (${kind})` });
 const base = state(repos.kind), seo = state(repos.seo.kind), traffic = state(repos.traffic.kind);
 const unavailable = { value: 'queued', label: 'Unavailable' };
-const weather = repos.kind === 'mock' ? base
-  : process.env.VISUAL_CROSSING_API_KEY?.trim() ? { value: 'active', label: 'Configured' } : unavailable;
+const weather = repos.kind === 'mock' ? base : { value: 'active', label: 'Configured' };
+const weatherSources = process.env.VISUAL_CROSSING_API_KEY?.trim()
+  ? 'Weather observations, forecasts and alerts come from Visual Crossing.'
+  : 'NOAA NCEI supplies historical observations and normals. The National Weather Service supplies forecasts and alerts.';
 
 const SOURCES = [
   { name: 'County assessor records', icon: 'home', feeds: 'Properties, Market Intelligence', to: '/properties', how: 'Loaded by the county connectors into Supabase.', s: base },
   { name: 'Cook County permits', icon: 'form', feeds: 'Properties, permit history', to: '/properties', how: 'Permit dates are pending in the live property snapshot.', s: repos.kind === 'mock' ? base : unavailable },
-  { name: 'Weather observations and normals', icon: 'weather', feeds: 'Weather Intelligence', to: '/weather', how: 'Loaded from Visual Crossing by weather area.', s: weather },
+  { name: 'Weather', icon: 'weather', feeds: 'Weather Intelligence', to: '/weather', how: weatherSources, s: weather },
   { name: 'Sera', icon: 'bolt', feeds: 'Demand next to weather', to: '/weather', how: 'Job counts by day.', s: repos.kind === 'mock' ? base : unavailable },
   { name: 'DataForSEO', icon: 'globe', feeds: 'SEO & AEO', to: '/seo', how: 'A paid refresh writes one snapshot; browsing costs nothing.', s: seo },
   { name: 'Google Search Console', icon: 'search', feeds: 'SEO & AEO, Search Console', to: '/seo/search-console', how: 'Read during the SEO refresh.', s: seo },

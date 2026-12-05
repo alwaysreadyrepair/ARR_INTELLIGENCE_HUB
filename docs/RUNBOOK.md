@@ -35,7 +35,7 @@ The Astro Node service runs on ECS Fargate, uses Cognito for staff sign-in, and 
 
 ## Existing property and weather data
 
-Store the Supabase server API key as a raw Secrets Manager value and pass its ARN as `SupabaseSecretArn`. Pass the same project's HTTPS origin as `SupabaseUrl`. Set `WeatherProviderSecretArn` to the Secrets Manager ARN of the existing Visual Crossing API key. Use the default Secrets Manager key. The ECS web execution role reads only the specified secrets. The reporting tasks do not receive those credentials.
+Store the Supabase server API key as a raw Secrets Manager value and pass its ARN as `SupabaseSecretArn`. Pass the same project's HTTPS origin as `SupabaseUrl`. Weather uses public National Weather Service forecasts and alerts with NOAA NCEI station history and 1991–2020 climate normals. To select Visual Crossing instead, set `WeatherProviderSecretArn` to the Secrets Manager ARN of its API key. Use the default Secrets Manager key. The ECS web execution role reads only the specified secrets. The reporting tasks do not receive those credentials.
 
 Sign in on the new account's staging endpoint. Compare the live property count, a filtered search, one property detail, coverage totals, a market profile and the snapshot status with Cloudflare. Verify that staff outside the admin group cannot request a property snapshot refresh. Use existing request history to verify sync in the shared database without starting a test refresh.
 

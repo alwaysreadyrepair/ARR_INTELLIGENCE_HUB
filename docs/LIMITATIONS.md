@@ -1,6 +1,6 @@
 # Known limitations (1.0)
 
-- Live property, market, coverage and snapshot history use the existing Supabase project. Property-level permit dates and permit-based filters are unavailable in the existing snapshot. Real weather requires the existing Visual Crossing credential. Demand, quality and project data remain unavailable.
+- Live property, market, coverage and snapshot history use the existing Supabase project. Property-level permit dates and permit-based filters are unavailable in the existing snapshot. NOAA station history can lag the current forecast by several days. Demand, quality and project data remain unavailable.
 - SEO positions are samples; competitor traffic is a DataForSEO estimate; AI answers vary between runs.
 - If the site is DNS-only in Cloudflare, crawler and edge totals show n/a. Privacy tools make AI-referral visits a floor.
 - Cognito manages invited staff accounts, password recovery and production MFA.

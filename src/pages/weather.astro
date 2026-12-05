@@ -30,7 +30,7 @@ const area = areas.find((a) => a.id === url.searchParams.get('area')) ?? weather
 
 const [obsR, normalsR, forecastR, alertsR] = area
   ? await Promise.all([
-      load(() => repos.weather.observations(area.id, from, to), { ...opts, asOf: (o) => o.at(-1)?.source.retrievedAt ?? null, staleKind: 'weatherObs' }),
+      load(() => repos.weather.observations(area.id, from, to), { ...opts, asOf: (o) => o.at(-1)?.date ?? null, staleKind: 'weatherObs' }),
       load(() => repos.weather.normals(area.id), opts),
       load(() => repos.weather.forecast(area.id), { ...opts, isEmpty: (f) => !f || f.periods.length === 0, asOf: (f) => f?.issuedAt ?? null, staleKind: 'forecast' }),
       load(() => repos.weather.alerts(area.id), opts)
@@ -38,7 +38,7 @@ const [obsR, normalsR, forecastR, alertsR] = area
   : ([NONE, NONE, NONE, NONE] as const);
 
 const obs = hasData(obsR) ? obsR.data : [];
-const normals = hasData(normalsR) ? normalsR.data : [];
+const normals = hasData(normalsR) && new Set(normalsR.data.map((n) => n.month)).size === 12 ? normalsR.data : [];
 const sum = (f: (o: (typeof obs)[number]) => number) => obs.reduce((s, o) => s + f(o), 0);
 const hddN = obs.reduce((s, o) => s + dailyNormal(o.date, normals).hdd, 0);
 const cddN = obs.reduce((s, o) => s + dailyNormal(o.date, normals).cdd, 0);
@@ -58,15 +58,16 @@ const warmest = obs.reduce<(typeof obs)[number] | null>((m, o) => (!m || o.tMaxF
 const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const tempTakeaway = coldest && warmest ? `Coldest night ${coldest.tMinF}°F on ${dayLabel(coldest.date)}; warmest day ${warmest.tMaxF}°F on ${dayLabel(warmest.date)}.` : undefined;
 const obsErr = obsR.status === 'error' ? obsR.message : undefined;
+const observedTotal = (field: 'precipIn' | 'snowIn') => obs.some((o) => o[field] != null) ? `${sum((o) => o[field] ?? 0).toFixed(1)}″` : '—';
 
 const grain = g.range === '12m' ? 'month' : 'week';
 const withNormal = obs.map((o) => ({ ...o, hddN: dailyNormal(o.date, normals).hdd, cddN: dailyNormal(o.date, normals).cdd }));
-const b = bucket(withNormal, grain, ['hdd', 'cdd', 'hddN', 'cddN', 'precipIn', 'snowIn']);
+const b = bucket(withNormal, grain, ['hdd', 'cdd', 'hddN', 'cddN']);
 const xs = b.map((x) => ({ label: x.label, tip: grain === 'week' ? `Week of ${x.label}` : `${x.label} ${x.key.slice(0, 4)}` }));
 const v = (k: string) => b.map((x) => Math.round(x.values[k] ?? 0));
 const daily = obs.map((o) => ({ label: new Date(`${o.date}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) }));
 const obsSource = obs[0]?.source.label;
-const alertSource = repos.kind === 'supabase' ? 'Visual Crossing' : 'National Weather Service';
+const alertSource = repos.kind === 'supabase' && process.env.VISUAL_CROSSING_API_KEY?.trim() ? 'Visual Crossing' : 'National Weather Service';
 ---
 <Shell title="Weather Intelligence" question="How heat, cold and severe weather are loading the territory, and how that lines up with calls." filters={{ territory: true, range: true }}>
   <form slot="actions" method="get" class="area-pick">
@@ -82,8 +83,8 @@ const alertSource = repos.kind === 'supabase' ? 'Visual Crossing' : 'National We
   <div class="grid cols-4">
     <Kpi label={`Heating degree days, ${rangeLabel}`} value={num(obs.length ? hddSum : null)} delta={normalDelta(hddSum, hddN)} detail={normalOf(hddN)} error={obsErr} />
     <Kpi label={`Cooling degree days, ${rangeLabel}`} value={num(obs.length ? cddSum : null)} delta={normalDelta(cddSum, cddN)} detail={normalOf(cddN)} error={obsErr} />
-    <Kpi label="Extreme days" value={`${obs.filter((o) => o.tMaxF >= 90).length} hot · ${obs.filter((o) => o.tMinF <= 0).length} cold`} detail="Highs ≥ 90°F · lows ≤ 0°F" error={obsErr} />
-    <Kpi label="Freeze · precip · snow" value={`${freezeEvents} · ${sum((o) => o.precipIn).toFixed(1)}″ · ${sum((o) => o.snowIn).toFixed(1)}″`} detail="Freeze events (first day ≤ 32°F), total precipitation, total snowfall" error={obsErr} />
+    <Kpi label="Extreme days" value={obs.length ? `${obs.filter((o) => o.tMaxF >= 90).length} hot · ${obs.filter((o) => o.tMinF <= 0).length} cold` : '—'} detail="Highs ≥ 90°F · lows ≤ 0°F" error={obsErr} />
+    <Kpi label="Freeze · precip · snow" value={obs.length ? `${freezeEvents} · ${observedTotal('precipIn')} · ${observedTotal('snowIn')}` : '—'} detail="Freeze events (first day ≤ 32°F), reported precipitation and snowfall" error={obsErr} />
   </div>
 
   <div class="grid split">
@@ -111,9 +112,9 @@ const alertSource = repos.kind === 'supabase' ? 'Visual Crossing' : 'National We
           {hasData(forecastR) && forecastR.data!.periods.map((p) => (
             <li>
               <span class="d">{new Date(`${p.date}T12:00:00Z`).toLocaleString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span>
-              <span class="hi">{p.highF}°</span>
-              <span class="lo">{p.lowF}°</span>
-              <span class="pc" title="Chance of precipitation">{p.precipChance}%</span>
+              <span class="hi" title="Daytime high">{p.highF == null ? '—' : `${p.highF}°`}</span>
+              <span class="lo" title="Overnight low">{p.lowF == null ? '—' : `${p.lowF}°`}</span>
+              <span class="pc" title="Chance of precipitation">{p.precipChance == null ? '—' : `${p.precipChance}%`}</span>
               <span class="sm">{p.summary}</span>
             </li>
           ))}
@@ -123,7 +124,7 @@ const alertSource = repos.kind === 'supabase' ? 'Visual Crossing' : 'National We
     </div>
   </div>
 
-  <Panel title="Daily temperature" takeaway={tempTakeaway} subtitle={`${area?.name ?? ''} · ${date(from)} – ${date(to)}`} result={obsR} source={obsSource}>
+  <Panel title="Daily temperature" takeaway={tempTakeaway} subtitle={obs.length ? `${area?.name} · ${obs.length} days reported, ${date(obs[0]?.date)} – ${date(obs.at(-1)?.date)}` : undefined} result={obsR} source={obsSource}>
     <Lines title="Daily high and low temperature" buckets={daily} unit="°F" height={190} labelEvery={Math.max(1, Math.round(daily.length / 12))}
       series={[{ name: 'High', color: 'var(--series-2)', values: obs.map((o) => o.tMaxF) }, { name: 'Low', color: 'var(--series-1)', values: obs.map((o) => o.tMinF) }]} />
   </Panel>

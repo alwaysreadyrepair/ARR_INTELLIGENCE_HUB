@@ -272,10 +272,9 @@ The AWS Hub uses the existing ARR Supabase project with `DATA_SOURCE=supabase`. 
 
 Keep `SUPABASE_SECRET_KEY` and `VISUAL_CROSSING_API_KEY` server-side. The [AWS runbook](docs/RUNBOOK.md) covers credential setup and staging verification.
 
+Weather uses NOAA NCEI station observations and 1991–2020 climate normals for Chicago Midway 3 SW and Romeoville WFO. Forecasts and active alerts come from the National Weather Service. A configured Visual Crossing key selects that provider for observations, forecasts and alerts.
+
 **External sources to wire behind the same interfaces:**
-- Weather history: NOAA NCEI (Climate Data Online / GHCN-Daily). Needs a token and has request limits.
-- Forecasts and alerts: the National Weather Service API (`api.weather.gov`, grid forecasts). The pricing app already
-  proxies it server-side in `/api/weather`.
 - Demand: Sera (AppointmentsReport / OpportunitiesReport exports until there's an API).
 - Property: the Cook County Assessor bulk extract (`npm run county:extract`, from a laptop, since Cook blocks
   datacenter IPs). DuPage and Will need sources. The Will lookup is still a stub in the pricing app.

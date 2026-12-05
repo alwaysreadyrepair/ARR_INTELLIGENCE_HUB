@@ -154,8 +154,8 @@ export interface WeatherObservation {
   hdd: number;
   /** Cooling degree days, base 65°F. */
   cdd: number;
-  precipIn: number;
-  snowIn: number;
+  precipIn: number | null;
+  snowIn: number | null;
   source: SourceRef;
 }
 
@@ -170,10 +170,10 @@ export interface WeatherNormal {
 
 export interface WeatherForecastPeriod {
   date: ISODate;
-  highF: number;
-  lowF: number;
+  highF: number | null;
+  lowF: number | null;
   summary: string;
-  precipChance: number; // 0–100
+  precipChance: number | null; // 0–100 when a probability is published
 }
 
 export interface WeatherForecast {
