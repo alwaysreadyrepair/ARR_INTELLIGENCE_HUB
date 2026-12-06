@@ -62,3 +62,36 @@ test('a Cook County property joins only its exact parcel to the private permit s
   assert.deepEqual(property?.permits, [permit]);
   assert.equal(property?.lastHvacPermitOn, '2026-05-01');
 });
+
+test('a DuPage property uses Naperville only for an exact parcel in the municipality', async (t) => {
+  let municipality = 'Naperville';
+  let county = 'DuPage';
+  const dataAsOf = '2026-12-06T17:00:00Z';
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/service_area_zips')) return Response.json([{ zip: '60540', name: 'Naperville' }]);
+    return Response.json([{
+      property_key: 'il-dupage:0742100005', parcel_id: '07-42-100-005', county, municipality, zip: '60540',
+      collected_at: dataAsOf, property_addresses: [], residential_characteristics: []
+    }]);
+  });
+  let reads = 0;
+  let covered = true;
+  const repo = supabaseRepositories(env, async () => assert.fail('Cook reader must not handle this parcel'), async (pin: string) => {
+    assert.equal(pin, '0742100005');
+    reads += 1;
+    return { permits: [], dataAsOf, covered, issuedSince: '2021-10-21' };
+  });
+  const id = 'il-dupage:0742100005';
+  assert.deepEqual((await repo.properties.get(id))?.permitHistory, {
+    status: 'available', source: 'naperville-permits', dataAsOf, issuedSince: '2021-10-21'
+  });
+  covered = false;
+  assert.deepEqual((await repo.properties.get(id))?.permitHistory, { status: 'outside-coverage' });
+  municipality = 'Uninc';
+  assert.deepEqual((await repo.properties.get(id))?.permitHistory, { status: 'outside-coverage' });
+  municipality = 'Naperville';
+  county = 'Will';
+  assert.deepEqual((await repo.properties.get(id))?.permitHistory, { status: 'outside-coverage' });
+  assert.equal(reads, 2);
+});

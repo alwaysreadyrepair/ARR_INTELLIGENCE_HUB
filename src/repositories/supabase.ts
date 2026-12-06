@@ -3,7 +3,9 @@ import type { Basement, CentralAir, County, CoverageArea, HeatingType, Property,
 import type { HousingProfile, Repositories } from './types.ts';
 import { visualCrossingWeather } from './weather.ts';
 import { noaaWeather } from './noaa-weather.ts';
-import { createCookPermitReader, normalizeCookPin, type ReadCookPermits } from '../lib/cook-permits.ts';
+import { createCookPermitReader, normalizeCookPin } from '../lib/cook-permits.ts';
+import { createNapervillePermitReader, normalizeDuPagePin } from '../lib/naperville-permits.ts';
+import type { ReadPermits } from '../lib/permit-snapshot.ts';
 
 type LiveRepositories = Omit<Repositories, 'seo' | 'traffic'>;
 type Count = 'exact' | 'planned';
@@ -149,7 +151,11 @@ function toCoverage(row: CoverageRow): CoverageArea {
   };
 }
 
-export function supabaseRepositories(env: Record<string, string | undefined>, readCookPermits: ReadCookPermits = createCookPermitReader(env)): LiveRepositories {
+export function supabaseRepositories(
+  env: Record<string, string | undefined>,
+  readCookPermits: ReadPermits = createCookPermitReader(env),
+  readNapervillePermits: ReadPermits = createNapervillePermitReader(env)
+): LiveRepositories {
   const key = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!env.SUPABASE_URL || !key) throw new Error('Live property data requires SUPABASE_URL and SUPABASE_SECRET_KEY.');
   const url = new URL(env.SUPABASE_URL);
@@ -236,16 +242,22 @@ export function supabaseRepositories(env: Record<string, string | undefined>, re
         const retrievedAt = facts?.collected_at ?? row.collected_at;
         const property = toProperty(row, { line: address?.address_line, city: address?.city, zip: address?.zip }, facts ?? {}, facts?.source ?? null, retrievedAt, row.updated_at ?? retrievedAt);
         const detail = { ...property, permits: [], sales: [], overrides: [], versions: [] };
-        const pin = property.county === 'cook' ? normalizeCookPin(property.pin) : null;
-        if (!pin) return { ...detail, permitHistory: { status: 'outside-coverage' } };
-        const history = await readCookPermits(pin).catch((error: unknown) => {
-          console.warn('[hub] Cook County permit snapshot read failed:', error instanceof Error ? error.message : 'unknown error');
+        const permitLookup = property.county === 'cook'
+          ? { source: 'cook-permits' as const, pin: normalizeCookPin(property.pin), read: readCookPermits }
+          : property.county === 'dupage' && row.municipality?.trim().toLowerCase() === 'naperville'
+            ? { source: 'naperville-permits' as const, pin: normalizeDuPagePin(property.pin), read: readNapervillePermits }
+            : null;
+        if (!permitLookup?.pin) return { ...detail, permitHistory: { status: 'outside-coverage' } };
+        const { source } = permitLookup;
+        const history = await permitLookup.read(permitLookup.pin).catch((error: unknown) => {
+          console.warn(`[hub] ${source} snapshot read failed:`, error instanceof Error ? error.message : 'unknown error');
           return null;
         });
-        if (!history) return { ...detail, permitHistory: { status: 'unavailable' } };
+        if (!history) return { ...detail, permitHistory: { status: 'unavailable', source } };
+        if (history.covered === false) return { ...detail, permitHistory: { status: 'outside-coverage' } };
         return {
           ...detail, permits: history.permits, lastHvacPermitOn: history.permits.find((permit) => permit.kind === 'hvac')?.issuedOn ?? null,
-          permitHistory: { status: 'available', dataAsOf: history.dataAsOf }
+          permitHistory: { status: 'available', source, dataAsOf: history.dataAsOf, issuedSince: history.issuedSince }
         };
       },
       async facets() {

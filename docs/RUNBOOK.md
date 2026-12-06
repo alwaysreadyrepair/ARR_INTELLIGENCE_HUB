@@ -47,6 +47,12 @@ Run `python3 scripts/build-cook-permit-snapshot.py "$ARR_HUB_PERMIT_EXPORT_DIREC
 
 Verify a property with known permits, a Cook County property with no matches, and a property outside Cook County in staging before publishing the same release to production.
 
+## Refresh the Naperville permit pilot
+
+The City of Naperville permit feed covers issued permits for verified residential parcels in the DuPage County parts of 60540, 60563, 60564 and 60565. The permit panel reports the earliest date in the release. The public feed and this parcel pilot provide partial history. Year built, equipment details and permit completion require their own source records.
+
+Run `python3 scripts/build-naperville-permit-snapshot.py "$ARR_HUB_NAPERVILLE_EXPORT_DIRECTORY"` with a new directory outside the checkout. The script downloads public source fields, matches exact DuPage PINs and townships, and produces `parcels.json` and the permit shards. Keep `parcels.json` local for the existing Supabase parcel and primary-address import. Publish the shards and manifest using the same procedure as Cook County under `<environment>/permits/naperville/`. Add or activate only the matching DuPage pilot ZIP rows in `service_area_zips`, then run the existing Hub snapshot refresh. Verify the same Supabase project, counts by ZIP, a matched permit record and a parcel with no matching permits.
+
 ## Cognito users
 
 Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` groups. These roles currently see the same read-only pages. Copy approved user email addresses and role assignments from the existing ARR identity source into the new pool using the `CognitoUserPoolId` output. Existing passwords and sessions are replaced with a new Cognito invitation and sign-in. Test an authorized user and an account with no ARR group before cutover. The production template requires authenticator MFA for every staff role.
