@@ -14,15 +14,6 @@ export function sum(values: number[]): number {
 /** Share as 0–1. Returns 0 (not NaN) when the denominator is 0. */
 export const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 
-export function countBy<T, K extends string | number>(items: T[], key: (t: T) => K): Map<K, number> {
-  const m = new Map<K, number>();
-  for (const it of items) {
-    const k = key(it);
-    m.set(k, (m.get(k) ?? 0) + 1);
-  }
-  return m;
-}
-
 export const decadeOf = (year: number) => Math.floor(year / 10) * 10;
 
 export const SQFT_BANDS = [

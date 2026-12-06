@@ -49,14 +49,6 @@ export async function loadTracking(seo: SeoRepository, url: URL, opts: { simulat
   };
 }
 
-/** Pin each note to the first refresh on or after its date, for a chart over `dates`. */
-export function noteMarks(dates: string[], notes: SeoNote[]): { index: number; text: string }[] {
-  return notes.flatMap((n) => {
-    const i = dates.findIndex((d) => d >= n.date);
-    return i < 0 ? [] : [{ index: i, text: `${shortDate(n.date)}: ${n.text}` }];
-  });
-}
-
 /** "Nov 9 → Nov 16", for subtitles. */
 export const periodText = (p: { from: string; to: string } | null) => (!p ? '' : p.from === p.to ? shortDate(p.to) : `${shortDate(p.from)} → ${shortDate(p.to)}`);
 

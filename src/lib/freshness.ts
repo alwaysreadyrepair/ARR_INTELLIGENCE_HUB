@@ -28,10 +28,6 @@ export function freshness(at: ISODateTime | null | undefined, kind: FreshnessKin
   return now.getTime() - t > STALE_AFTER_DAYS[kind] * DAY ? 'stale' : 'current';
 }
 
-export function ageInDays(at: ISODateTime, now: Date): number {
-  return Math.floor((now.getTime() - Date.parse(at)) / DAY);
-}
-
 /** Newest timestamp in a list (ISO strings in one format sort lexically). */
 export function newest(times: (ISODateTime | null | undefined)[]): ISODateTime | null {
   let best: string | null = null;
