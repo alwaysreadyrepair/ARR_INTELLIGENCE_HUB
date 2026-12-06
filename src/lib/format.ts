@@ -37,6 +37,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   'cook-assessor': 'Cook County Assessor',
   'cook-permits': 'Cook County permits',
   'naperville-permits': 'City of Naperville permits',
+  'lombard-permits': 'Village of Lombard permit archive',
   'will-assessor': 'Will County Assessor',
   'dupage-assessor': 'DuPage County Assessor',
   manual: 'Manual entry',

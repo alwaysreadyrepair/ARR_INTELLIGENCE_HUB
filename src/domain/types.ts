@@ -18,7 +18,7 @@ export type ISODateTime = string;
 export type County = 'cook' | 'will' | 'dupage';
 
 /** Where a fact came from. Every number on screen should be traceable to one of these. */
-export type PermitSource = 'cook-permits' | 'naperville-permits';
+export type PermitSource = 'cook-permits' | 'naperville-permits' | 'lombard-permits';
 export type SourceId = 'cook-assessor' | PermitSource | 'will-assessor' | 'dupage-assessor' | 'manual' | 'noaa-ncei' | 'nws' | 'sera' | 'visual-crossing';
 
 export interface SourceRef {
@@ -96,7 +96,7 @@ export interface Property extends PropertyFacts {
 export interface PropertyDetail extends Property {
   permits: Permit[];
   permitHistory?:
-    | { status: 'available'; source: PermitSource; dataAsOf: ISODateTime; issuedSince?: ISODate }
+    | { status: 'available'; source: PermitSource; dataAsOf: ISODateTime; issuedSince?: ISODate; issuedThrough?: ISODate }
     | { status: 'unavailable'; source: PermitSource }
     | { status: 'outside-coverage' };
   sales: Sale[];

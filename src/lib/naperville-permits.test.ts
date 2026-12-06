@@ -34,3 +34,15 @@ test('uses only the published Naperville parcel keys and keeps empty histories d
   const unavailable = createNapervillePermitReader(env, async () => null);
   assert.equal(await unavailable('0742100005'), null);
 });
+
+test('reads a bounded municipal archive using exact published PINs', async () => {
+  const { createPermitSnapshotReader } = await import('./permit-snapshot.ts');
+  const reader = createPermitSnapshotReader(env, {
+    path: 'lombard', source: 'lombard-permits', label: 'Village of Lombard permit archive',
+    pin: /^\d{10}$/, requirePublishedParcel: true
+  }, async (key) => key.endsWith('current.json')
+    ? JSON.stringify({ version: 1, release, dataAsOf, prefixes: ['074'], issuedSince: '2017-01-02', issuedThrough: '2021-05-28' })
+    : '{"0742100005":[]}');
+  assert.equal((await reader('0742100005'))?.issuedThrough, '2021-05-28');
+  assert.equal((await reader('0742100006'))?.covered, false);
+});

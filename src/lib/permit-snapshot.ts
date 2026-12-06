@@ -6,6 +6,7 @@ export interface PublishedPermits {
   dataAsOf: string;
   covered?: boolean;
   issuedSince?: string;
+  issuedThrough?: string;
 }
 
 export type ReadPermits = (pin: string) => Promise<PublishedPermits | null>;
@@ -16,6 +17,7 @@ interface Manifest {
   dataAsOf: string;
   prefixes: string[];
   issuedSince?: string;
+  issuedThrough?: string;
 }
 
 interface PermitRow {
@@ -34,6 +36,7 @@ interface SnapshotFormat {
   requirePublishedParcel?: boolean;
 }
 
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const HVAC = /\b(?:hvac|furnaces?|boilers?|heat[ -]pumps?|air[ -]condition(?:ing|ers?)|central air|a\s*\/\s*c)\b/i;
 
 export function createPermitSnapshotReader(
@@ -49,10 +52,12 @@ export function createPermitSnapshotReader(
     const manifest = JSON.parse(raw) as Manifest | null;
     if (manifest?.version !== 1 || !/^\d{8}T\d{12}Z$/.test(manifest.release) ||
         !Number.isFinite(Date.parse(manifest.dataAsOf)) || !Array.isArray(manifest.prefixes) ||
-        (format.requirePublishedParcel && !/^\d{4}-\d{2}-\d{2}$/.test(manifest.issuedSince ?? ''))) {
+        (format.requirePublishedParcel && !CALENDAR_DATE.test(manifest.issuedSince ?? '')) ||
+        (manifest.issuedThrough != null && (!manifest.issuedSince || !CALENDAR_DATE.test(manifest.issuedThrough) ||
+          manifest.issuedThrough < manifest.issuedSince))) {
       throw new Error(`The ${format.label} snapshot manifest is invalid.`);
     }
-    const { dataAsOf, issuedSince } = manifest;
+    const { dataAsOf, issuedSince, issuedThrough } = manifest;
     const prefix = pin.slice(0, 3);
     const empty = { permits: [], dataAsOf };
     const uncovered = format.requirePublishedParcel ? { ...empty, covered: false } : empty;
@@ -70,6 +75,8 @@ export function createPermitSnapshotReader(
       description: permit.description || 'Work description unavailable',
       kind: permit.kind ?? (permit.description ? (HVAC.test(permit.description) ? 'hvac' : 'other') : 'unknown'), source
     }));
-    return format.requirePublishedParcel ? { permits, dataAsOf, issuedSince, covered: true } : { permits, dataAsOf };
+    return format.requirePublishedParcel
+      ? { permits, dataAsOf, issuedSince, ...(issuedThrough ? { issuedThrough } : {}), covered: true }
+      : { permits, dataAsOf };
   };
 }

@@ -53,6 +53,12 @@ The City of Naperville permit feed covers issued permits for verified residentia
 
 Run `python3 scripts/build-naperville-permit-snapshot.py "$ARR_HUB_NAPERVILLE_EXPORT_DIRECTORY"` with a new directory outside the checkout. The script downloads public source fields, matches exact DuPage PINs and townships, and produces `parcels.json` and the permit shards. Keep `parcels.json` local for the existing Supabase parcel and primary-address import. Publish the shards and manifest using the same procedure as Cook County under `<environment>/permits/naperville/`. Add or activate only the matching DuPage pilot ZIP rows in `service_area_zips`, then run the existing Hub snapshot refresh. Verify the same Supabase project, counts by ZIP, a matched permit record and a parcel with no matching permits.
 
+## Publish the Lombard permit archive
+
+Download the Village of Lombard’s public [2017–2021 permit archive](https://www.arcgis.com/home/item.html?id=38f74646cf0f48dea1220c9fc769f798). Extract the service definition with a 7-Zip-capable archive tool. With Pyogrio installed in an isolated Python environment, run `python3 scripts/build-lombard-permit-snapshot.py /path/to/permits_17-20.gdb "$ARR_HUB_LOMBARD_EXPORT_DIRECTORY"`. The builder reads original issuer dates and work categories. It looks up each original site address in the public county parcel file and excludes ambiguous address matches. The snapshot contains no applicant contact fields.
+
+Upload only the manifest and permit shards to the private `<environment>/permits/lombard/` path. Import the verified parcel and primary-address rows into the existing Supabase project and refresh the existing coverage index for ZIP 60148. Check a matched HVAC permit, an empty property history and the archive’s end date before rolling out.
+
 ## Cognito users
 
 Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` groups. These roles currently see the same read-only pages. Copy approved user email addresses and role assignments from the existing ARR identity source into the new pool using the `CognitoUserPoolId` output. Existing passwords and sessions are replaced with a new Cognito invitation and sign-in. Test an authorized user and an account with no ARR group before cutover. The production template requires authenticator MFA for every staff role.

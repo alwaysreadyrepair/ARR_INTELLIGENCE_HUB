@@ -10,6 +10,7 @@ import { COUNTY_LABEL, date, dateTime, HEATING_LABEL, num, relative, usd } from 
 import type { Permit, PropertyFacts } from '../../domain/types.ts';
 import { COOK_PERMIT_CATALOG, COOK_PERMIT_SOURCE } from '../../lib/cook-permits.ts';
 import { NAPERVILLE_PERMIT_CATALOG, NAPERVILLE_PERMIT_SOURCE } from '../../lib/naperville-permits.ts';
+import { LOMBARD_PERMIT_CATALOG, LOMBARD_PERMIT_SOURCE } from '../../lib/lombard-permits.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const live = repos.kind === 'supabase';
@@ -29,19 +30,24 @@ const p = d?.p;
 const permitHistory = p?.permitHistory;
 const permitStatus = permitHistory?.status;
 const permitAsOf = permitHistory?.status === 'available' ? permitHistory.dataAsOf : null;
-const napervillePermits = permitHistory && permitHistory.status !== 'outside-coverage' && permitHistory.source === 'naperville-permits';
-const permitSource = napervillePermits ? NAPERVILLE_PERMIT_SOURCE : COOK_PERMIT_SOURCE;
-const permitCatalog = napervillePermits ? NAPERVILLE_PERMIT_CATALOG : COOK_PERMIT_CATALOG;
-const permitStart = permitHistory?.status === 'available' && permitHistory.issuedSince ? date(permitHistory.issuedSince) : null;
+const sourceId = permitHistory && permitHistory.status !== 'outside-coverage' ? permitHistory.source : null;
+const permitSource = sourceId && {
+  'cook-permits': { label: COOK_PERMIT_SOURCE, catalog: COOK_PERMIT_CATALOG, link: 'County dataset', records: 'assessor records' },
+  'naperville-permits': { label: NAPERVILLE_PERMIT_SOURCE, catalog: NAPERVILLE_PERMIT_CATALOG, link: 'City dataset', records: 'city feed' },
+  'lombard-permits': { label: LOMBARD_PERMIT_SOURCE, catalog: LOMBARD_PERMIT_CATALOG, link: 'Village archive', records: 'village archive' }
+}[sourceId];
+const available = permitHistory?.status === 'available' ? permitHistory : null;
+const permitStart = available?.issuedSince ? date(available.issuedSince) : null;
+const permitEnd = available?.issuedThrough ? date(available.issuedThrough) : null;
+const permitRange = permitStart && permitEnd ? ` from ${permitStart} through ${permitEnd}` : permitStart ? ` since ${permitStart}` : '';
 const permits = p?.permits ?? [];
 const permitResult: Loaded<Permit[]> = permitStatus === 'unavailable'
   ? { status: 'error', message: 'The permit snapshot is temporarily unavailable.' }
   : permits.length ? { status: 'ok', data: permits, asOf: permitAsOf } : { status: 'empty', asOf: permitAsOf };
 const permitEmpty = permitStatus === 'outside-coverage' ? 'Permit records are unavailable for this parcel.'
-  : napervillePermits ? `No issued permits match this parcel in the city feed${permitStart ? ` since ${permitStart}` : ''}.`
-  : live ? 'No dated permits match this parcel in the assessor records.' : 'No permits on record for this parcel.';
-const noHvacPermit = permitStatus === 'available'
-  ? (napervillePermits ? 'None found in the city feed' : 'None found in assessor records')
+  : permitSource ? `No ${sourceId === 'cook-permits' ? 'dated' : 'issued'} permits match this parcel in the ${permitSource.records}${permitRange}.`
+  : 'No permits on record for this parcel.';
+const noHvacPermit = available && permitSource ? `None found in ${sourceId === 'cook-permits' ? '' : 'the '}${permitSource.records}`
   : live ? 'Unavailable' : 'None on record';
 const FACTS: { key: keyof PropertyFacts; label: string; fmt: (v: unknown) => string }[] = [
   { key: 'yearBuilt', label: 'Year built', fmt: (v) => (v == null ? '' : String(v)) },
@@ -121,16 +127,16 @@ const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
       </div>
 
       <div class="grid cols-2">
-        <Panel title="Permits" subtitle={permitStatus === 'available' || !live ? `${permits.length} reported` : undefined} source={permitStatus && permitStatus !== 'outside-coverage' ? permitSource : undefined} emptyText={permitEmpty} result={permitResult}>
-          {permitStatus === 'available' && <a slot="actions" class="small" href={permitCatalog}>{napervillePermits ? 'City dataset' : 'County dataset'}</a>}
+        <Panel title="Permits" subtitle={permitStatus === 'available' || !live ? `${permits.length} reported` : undefined} source={permitSource?.label} emptyText={permitEmpty} result={permitResult}>
+          {available && permitSource && <a slot="actions" class="small" href={permitSource.catalog}>{permitSource.link}</a>}
           <div class="table-wrap"><table>
             <thead><tr><th>Issued</th><th>Permit number</th><th>Work</th><th>Type</th></tr></thead>
             <tbody>{permits.map((pm) => <tr><td>{date(pm.issuedOn)}</td><td>{pm.number ?? '—'}</td><td>{pm.description}</td><td>{pm.kind === 'hvac' ? <Status value="active" label="HVAC" /> : <span class="muted">{pm.kind === 'unknown' ? '—' : 'Other'}</span>}</td></tr>)}</tbody>
           </table></div>
           {permitStatus === 'available' && (
-            <p class="muted small">{napervillePermits
-              ? `City-issued records for the Naperville pilot in DuPage County${permitStart ? `, starting ${permitStart}` : ''}.`
-              : 'The assessor’s records reflect permits reported by local jurisdictions.'}</p>
+            <p class="muted small">{sourceId === 'cook-permits'
+              ? 'The assessor’s records reflect permits reported by local jurisdictions.'
+              : `Issued permits in the ${permitSource?.records}${permitRange}.`}</p>
           )}
         </Panel>
         <Panel title="Sales" subtitle="Internal only. Never shown to customers." source={p.primarySource.label} emptyText="No recorded sales." result={p.sales.length ? undefined : { status: 'empty', asOf: null }}>

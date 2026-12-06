@@ -5,6 +5,7 @@ import { visualCrossingWeather } from './weather.ts';
 import { noaaWeather } from './noaa-weather.ts';
 import { createCookPermitReader, normalizeCookPin } from '../lib/cook-permits.ts';
 import { createNapervillePermitReader, normalizeDuPagePin } from '../lib/naperville-permits.ts';
+import { createLombardPermitReader } from '../lib/lombard-permits.ts';
 import type { ReadPermits } from '../lib/permit-snapshot.ts';
 
 type LiveRepositories = Omit<Repositories, 'seo' | 'traffic'>;
@@ -154,7 +155,8 @@ function toCoverage(row: CoverageRow): CoverageArea {
 export function supabaseRepositories(
   env: Record<string, string | undefined>,
   readCookPermits: ReadPermits = createCookPermitReader(env),
-  readNapervillePermits: ReadPermits = createNapervillePermitReader(env)
+  readNapervillePermits: ReadPermits = createNapervillePermitReader(env),
+  readLombardPermits: ReadPermits = createLombardPermitReader(env)
 ): LiveRepositories {
   const key = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!env.SUPABASE_URL || !key) throw new Error('Live property data requires SUPABASE_URL and SUPABASE_SECRET_KEY.');
@@ -242,10 +244,16 @@ export function supabaseRepositories(
         const retrievedAt = facts?.collected_at ?? row.collected_at;
         const property = toProperty(row, { line: address?.address_line, city: address?.city, zip: address?.zip }, facts ?? {}, facts?.source ?? null, retrievedAt, row.updated_at ?? retrievedAt);
         const detail = { ...property, permits: [], sales: [], overrides: [], versions: [] };
+        const municipality = row.municipality?.trim().toLowerCase();
+        const duPageSources = {
+          naperville: { source: 'naperville-permits' as const, read: readNapervillePermits },
+          lombard: { source: 'lombard-permits' as const, read: readLombardPermits }
+        };
+        const duPageLookup = municipality === 'naperville' || municipality === 'lombard' ? duPageSources[municipality] : null;
         const permitLookup = property.county === 'cook'
           ? { source: 'cook-permits' as const, pin: normalizeCookPin(property.pin), read: readCookPermits }
-          : property.county === 'dupage' && row.municipality?.trim().toLowerCase() === 'naperville'
-            ? { source: 'naperville-permits' as const, pin: normalizeDuPagePin(property.pin), read: readNapervillePermits }
+          : property.county === 'dupage' && duPageLookup
+            ? { ...duPageLookup, pin: normalizeDuPagePin(property.pin) }
             : null;
         if (!permitLookup?.pin) return { ...detail, permitHistory: { status: 'outside-coverage' } };
         const { source } = permitLookup;
@@ -257,7 +265,10 @@ export function supabaseRepositories(
         if (history.covered === false) return { ...detail, permitHistory: { status: 'outside-coverage' } };
         return {
           ...detail, permits: history.permits, lastHvacPermitOn: history.permits.find((permit) => permit.kind === 'hvac')?.issuedOn ?? null,
-          permitHistory: { status: 'available', source, dataAsOf: history.dataAsOf, issuedSince: history.issuedSince }
+          permitHistory: {
+            status: 'available', source, dataAsOf: history.dataAsOf, issuedSince: history.issuedSince,
+            ...(history.issuedThrough ? { issuedThrough: history.issuedThrough } : {})
+          }
         };
       },
       async facets() {

@@ -95,3 +95,29 @@ test('a DuPage property uses Naperville only for an exact parcel in the municipa
   assert.deepEqual((await repo.properties.get(id))?.permitHistory, { status: 'outside-coverage' });
   assert.equal(reads, 2);
 });
+
+test('DuPage dispatches the Lombard archive only for incorporated Lombard parcels', async (t) => {
+  let municipality = 'Lombard';
+  const dataAsOf = '2026-12-06T18:00:00Z';
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/service_area_zips')) return Response.json([{ zip: '60148', name: 'Lombard' }]);
+    return Response.json([{
+      property_key: 'il-dupage:0610400032', parcel_id: '06-10-400-032', county: 'DuPage', municipality, zip: '60148',
+      collected_at: dataAsOf, property_addresses: [], residential_characteristics: []
+    }]);
+  });
+  const notLombard = async () => assert.fail('Another permit publisher handled the Lombard parcel');
+  let reads = 0;
+  const repo = supabaseRepositories(env, notLombard, notLombard, async (pin: string) => {
+    assert.equal(pin, '0610400032');
+    reads += 1;
+    return { permits: [], dataAsOf, covered: true, issuedSince: '2017-01-02', issuedThrough: '2021-05-28' };
+  });
+  assert.deepEqual((await repo.properties.get('il-dupage:0610400032'))?.permitHistory, {
+    status: 'available', source: 'lombard-permits', dataAsOf, issuedSince: '2017-01-02', issuedThrough: '2021-05-28'
+  });
+  municipality = 'Uninc';
+  assert.deepEqual((await repo.properties.get('il-dupage:0610400032'))?.permitHistory, { status: 'outside-coverage' });
+  assert.equal(reads, 1);
+});
