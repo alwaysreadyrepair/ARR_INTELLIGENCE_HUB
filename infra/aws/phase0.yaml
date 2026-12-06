@@ -24,6 +24,11 @@ Parameters:
     Type: String
     AllowedPattern: '^.+@sha256:[a-f0-9]{64}$'
     Description: Immutable ECR image digest built for linux/amd64 and this HubHostname.
+  WebImageUri:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^.+@sha256:[a-f0-9]{64}$'
+    Description: Optional web-only image digest. Clear it to deploy the common ImageUri to the web service again.
   SupabaseUrl:
     Type: String
     Default: ''
@@ -73,6 +78,7 @@ Rules:
       - Assert: !Not [!Equals [!Ref SeoMaxUsd, '0']]
         AssertDescription: Set a positive SEO budget before enabling scheduled full refreshes.
 Conditions:
+  HasWebImage: !Not [!Equals [!Ref WebImageUri, '']]
   IsProduction: !Equals [!Ref EnvironmentName, production]
   HasSeoSecret: !Not [!Equals [!Ref SeoProviderSecretArn, '']]
   HasTrafficSecret: !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
@@ -403,7 +409,7 @@ Resources:
       TaskRoleArn: !GetAtt WebRole.Arn
       ContainerDefinitions:
         - Name: web
-          Image: !Ref ImageUri
+          Image: !If [HasWebImage, !Ref WebImageUri, !Ref ImageUri]
           Essential: true
           ReadonlyRootFilesystem: true
           PortMappings: [{ ContainerPort: 8080 }]
