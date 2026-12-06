@@ -15,16 +15,29 @@ export const DEVICE_LABEL: Record<SeoDevice, string> = { desktop: 'Desktop', mob
 
 // ─── Click-through curve ───
 
-/** Share of clicks by organic position, #1 = 100%. Approximate: read off Semrush's per-keyword visibility for
- *  ARR's own project (each #1 is 1/116 of total visibility; #2 about 34% of that, #3 26%…). Labelled an estimate. */
-const TOP10 = [1, 0.34, 0.26, 0.22, 0.15, 0.11, 0.1, 0.1, 0.07, 0.06];
+/** Share of a search's visibility by position, #1 = 100%: Semrush Position Tracking's own curve, read off ARR's
+ *  project rows on 2026-12-03 (a keyword's visibility ÷ what #1 earns). Positions between the observed ones are
+ *  interpolated. shortcut: past 70 the last observed slope is extended to 100; re-read if ARR ranks there. */
+const CURVE: [number, number][] = [
+  [1, 1], [2, 0.3434], [3, 0.261], [4, 0.217], [5, 0.1676], [6, 0.1126], [7, 0.1044], [8, 0.0962], [9, 0.0824], [10, 0.0604],
+  [11, 0.0549], [12, 0.0412], [13, 0.0385], [14, 0.0357], [15, 0.0343], [16, 0.033], [17, 0.0319], [18, 0.031], [19, 0.0302], [20, 0.0288],
+  [21, 0.0275], [22, 0.0269], [23, 0.0264], [24, 0.0258], [25, 0.0253], [26, 0.0247], [27, 0.0242], [28, 0.0236], [29, 0.0231],
+  [31, 0.022], [32, 0.0214], [33, 0.0209], [36, 0.0192], [39, 0.0176], [41, 0.0165], [47, 0.0148], [49, 0.0143], [50, 0.014],
+  [51, 0.0137], [52, 0.0135], [58, 0.0118], [70, 0.0085], [100, 0.0085 - 30 * ((0.0118 - 0.0085) / 12)]
+];
 export function ctr(position: number | null | undefined): number {
-  if (position == null || position < 1) return 0;
-  if (position <= 10) return TOP10[Math.floor(position) - 1]!;
-  if (position <= 20) return 0.055 - ((position - 11) * 0.025) / 9;
-  if (position <= 100) return 0.03 - ((position - 20) * 0.022) / 80;
-  return 0;
+  if (position == null || position < 1 || position > 100) return 0;
+  const i = CURVE.findIndex(([p]) => p >= position);
+  const [p1, v1] = CURVE[i]!;
+  if (p1 === position || i === 0) return v1;
+  const [p0, v0] = CURVE[i - 1]!;
+  return v0 + ((v1 - v0) * (position - p0)) / (p1 - p0);
 }
+
+/** Share of searchers who click the #1 result, as Semrush's estimated traffic implies (its daily traffic is
+ *  volume ÷ 30 × 0.364 × the curve above). Estimated visits = monthly volume × this × ctr(position). */
+export const CLICKS_AT_1 = 0.364;
+export const visits = (position: number | null | undefined, volume: number) => volume * CLICKS_AT_1 * ctr(position);
 
 /** Average position counts a search ARR doesn't rank in as position 100, the way Semrush does, so dropping out
  *  of the results pulls the average down instead of vanishing from it. */
@@ -66,7 +79,7 @@ export function metrics(rows: RankObservation[], vol: Map<string, number>): Trac
   for (const r of rows) {
     const c = ctr(r.position);
     vis += c;
-    traffic += c * (vol.get(r.keyword) ?? 0);
+    traffic += visits(r.position, vol.get(r.keyword) ?? 0);
     posSum += r.position ?? NOT_RANKED_AS;
   }
   const within = (max: number) => rows.filter((r) => r.position != null && r.position <= max).length;
@@ -173,8 +186,8 @@ export function compare(rows: RankObservation[], p: { from: string; to: string }
       key, keyword: any.keyword, marketId: any.marketId, device: deviceOf(any), before, after, from, to,
       delta: from != null && to != null ? from - to : null, status,
       visDelta: (ctr(to) - ctr(from)) / n,
-      traffic: ctr(to) * v, trafficDelta: (ctr(to) - ctr(from)) * v,
-      potential: (1 - ctr(to)) * v, volume: v
+      traffic: visits(to, v), trafficDelta: visits(to, v) - visits(from, v),
+      potential: visits(1, v) - visits(to, v), volume: v
     };
   });
 }
@@ -236,7 +249,7 @@ export function domainStats(rows: RankObservation[], p: { from: string; to: stri
         if (x.position > depth) continue;
         const s = out.get(x.domain) ?? { vis: 0, traffic: 0, positions: [] };
         s.vis += ctr(x.position);
-        s.traffic += ctr(x.position) * (vol.get(r.keyword) ?? 0);
+        s.traffic += visits(x.position, vol.get(r.keyword) ?? 0);
         s.positions.push(x.position);
         out.set(x.domain, s);
       }
@@ -293,18 +306,29 @@ export interface PageStat {
   tracking: boolean;
 }
 
+/** Every ARR page ranking for one search with its position, as Semrush's Pages report counts them: the page that
+ *  ranks best carries the search's position (map pack and AI Overview included), the others their organic one. */
+function pagesOf(r: RankObservation): { url: string; position: number }[] {
+  if (r.position == null) return [];
+  const out = ourUrls(r).map((u) => (u.url === r.url ? { url: u.url, position: r.position! } : u));
+  if (r.url && !out.some((u) => u.url === r.url)) out.unshift({ url: r.url, position: r.position });
+  return out;
+}
+
 /** One row per ranking ARR URL (as Google shows it): how many tracked searches it ranks for, and their traffic. */
 export function pageStats(rows: RankObservation[], p: { from: string; to: string }, vol: Map<string, number>): PageStat[] {
   const tally = (d: string) => {
     const out = new Map<string, { searches: number; traffic: number; pos: number; volume: number }>();
     for (const r of rows) {
-      if (r.date !== d || !r.url || r.position == null) continue;
-      const s = out.get(r.url) ?? { searches: 0, traffic: 0, pos: 0, volume: 0 };
-      s.searches++;
-      s.traffic += ctr(r.position) * (vol.get(r.keyword) ?? 0);
-      s.pos += r.position;
-      s.volume += vol.get(r.keyword) ?? 0;
-      out.set(r.url, s);
+      if (r.date !== d) continue;
+      for (const u of pagesOf(r)) {
+        const s = out.get(u.url) ?? { searches: 0, traffic: 0, pos: 0, volume: 0 };
+        s.searches++;
+        s.traffic += visits(u.position, vol.get(r.keyword) ?? 0);
+        s.pos += u.position;
+        s.volume += vol.get(r.keyword) ?? 0;
+        out.set(u.url, s);
+      }
     }
     return out;
   };
@@ -343,7 +367,7 @@ export function cannibalization(rows: RankObservation[], vol: Map<string, number
       const s = pages.get(u.url) ?? { url: u.url, affected: 0, pos: 0, traffic: 0, volume: 0 };
       s.affected++;
       s.pos += u.position;
-      s.traffic += ctr(u.position) * (vol.get(r.keyword) ?? 0);
+      s.traffic += visits(u.position, vol.get(r.keyword) ?? 0);
       s.volume += vol.get(r.keyword) ?? 0;
       pages.set(u.url, s);
     }

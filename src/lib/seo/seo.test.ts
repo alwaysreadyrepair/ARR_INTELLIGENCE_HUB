@@ -133,7 +133,8 @@ test('parseOrganic finds our position, who is above, features, pack and AI Overv
     ]
   }];
   const p = parseOrganic(result, 'alwaysreadyrepair.com');
-  assert.equal(p.row.position, 3);
+  // Semrush's rule: the AI Overview cites ARR first, so that beats #2 in the pack and #3 organic.
+  assert.deepEqual([p.row.position, p.row.via, p.row.organic], [1, 'ai_overview', 3]);
   assert.equal(p.row.url, 'https://www.alwaysreadyrepair.com/furnace');
   assert.deepEqual(p.row.topCompetitor, { domain: 'yelp.com', position: 1 });
   assert.deepEqual(p.row.features, ['local_pack', 'ai_overview', 'people_also_ask']);
@@ -146,6 +147,15 @@ test('parseOrganic finds our position, who is above, features, pack and AI Overv
   const absent = parseOrganic([{ items: [{ type: 'organic', rank_group: 1, domain: 'a.example' }] }], 'alwaysreadyrepair.com');
   assert.equal(absent.row.position, null);
   assert.equal(absent.aiOverview, null);
+
+  // A pack listing with no website is matched by business name; it beats a page-two organic result.
+  const packOnly = parseOrganic([{ items: [
+    { type: 'local_pack', title: 'Other Co', rank_group: 1 },
+    { type: 'local_pack', title: 'Always Ready Repair', rank_group: 2 },
+    { type: 'organic', rank_group: 14, domain: 'alwaysreadyrepair.com', url: 'https://alwaysreadyrepair.com/' }
+  ] }], 'alwaysreadyrepair.com', ['Always Ready Repair']);
+  assert.deepEqual([packOnly.row.position, packOnly.row.via, packOnly.row.organic, packOnly.row.inLocalPack], [2, 'local_pack', 14, true]);
+  assert.equal(packOnly.row.url, 'https://alwaysreadyrepair.com/');
   assert.deepEqual(parseOrganic([], 'alwaysreadyrepair.com').row.position, null);
 });
 
