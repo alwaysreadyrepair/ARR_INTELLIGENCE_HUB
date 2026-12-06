@@ -1,0 +1,23 @@
+---
+import { hasCookCountyCatalog } from '../../lib/cook-county-search.ts';
+
+interface Props { active: 'service' | 'cook' | 'dupage' | 'will' }
+const { active } = Astro.props;
+const tabs = [
+  ['service', 'ARR service area', '/properties'],
+  ['cook', 'Cook County', '/properties/cook-county'],
+  ['dupage', 'DuPage County', '/properties?county=dupage'],
+  ['will', 'Will County', '/properties?county=will'],
+] as const;
+const showCook = active === 'cook' || hasCookCountyCatalog();
+---
+<nav class="tabs" aria-label="Property catalog">
+  {tabs.filter(([key]) => key !== 'cook' || showCook).map(([key, label, url]) => (
+    <a class:list={['btn', { active: key === active }]} aria-current={key === active ? 'page' : undefined} href={url}>{label}</a>
+  ))}
+</nav>
+
+<style>
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .active { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
+</style>

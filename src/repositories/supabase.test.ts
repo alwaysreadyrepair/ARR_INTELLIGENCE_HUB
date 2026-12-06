@@ -121,3 +121,21 @@ test('DuPage dispatches the Lombard archive only for incorporated Lombard parcel
   assert.deepEqual((await repo.properties.get('il-dupage:0610400032'))?.permitHistory, { status: 'outside-coverage' });
   assert.equal(reads, 1);
 });
+
+
+test('county tabs filter the indexed properties without depending on county letter case', async (t) => {
+  const calls = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/rest/v1/hub_service_property_snapshot');
+    return Response.json([]);
+  });
+  const repo = supabaseRepositories(env);
+  await repo.properties.search({ county: 'dupage', zip: '60540' });
+  await repo.properties.search({ county: 'will' });
+  assert.equal(calls.mock.callCount(), 2);
+  const first = new URL(String(calls.mock.calls[0]?.arguments[0]));
+  const second = new URL(String(calls.mock.calls[1]?.arguments[0]));
+  assert.equal(first.searchParams.get('county'), 'ilike.dupage');
+  assert.equal(first.searchParams.get('zip'), 'eq.60540');
+  assert.equal(second.searchParams.get('county'), 'ilike.will');
+});

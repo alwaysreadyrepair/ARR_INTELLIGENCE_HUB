@@ -217,7 +217,8 @@ export function supabaseRepositories(
         });
         const search = query.q?.replace(/[(),*%_"\\]/g, ' ').trim().slice(0, 160);
         if (search) params.set('or', `(parcel_id.ilike.*${search}*,address_line.ilike.*${search}*)`);
-        for (const [name, value] of [['zip', query.zip], ['city', query.city], ['township', query.township], ['county', query.county], ['county', assessorCounty(query.source)]] as const) {
+        if (query.county) params.set('county', `ilike.${query.county}`);
+        for (const [name, value] of [['zip', query.zip], ['city', query.city], ['township', query.township], ['county', assessorCounty(query.source)]] as const) {
           if (value) params.append(name, `eq.${value}`);
         }
         for (const [name, op, value] of [

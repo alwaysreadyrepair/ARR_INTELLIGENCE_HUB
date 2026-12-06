@@ -7,9 +7,9 @@ import TerritoryMap from '../../components/map/TerritoryMap.astro';
 import { load, hasData } from '../../lib/load.ts';
 import { freshness, newest } from '../../lib/freshness.ts';
 import { enumParam, href, intParam, readGlobalFilters } from '../../lib/filters.ts';
-import { date, HEATING_LABEL, num, relative } from '../../lib/format.ts';
-import { hasCookCountyCatalog } from '../../lib/cook-county-search.ts';
-import { ZIP_BOUNDARY_SOURCE } from '../../lib/zip-map.ts';
+import { COUNTY_LABEL, date, HEATING_LABEL, num, relative } from '../../lib/format.ts';
+import PropertyCatalogTabs from '../../components/properties/PropertyCatalogTabs.astro';
+import { ZIP_BOUNDARY_SOURCE, zipFromCoverage } from '../../lib/zip-map.ts';
 import type { PropertyQuery } from '../../repositories/types.ts';
 import type { Basement, CentralAir, HeatingType, Stories } from '../../domain/types.ts';
 
@@ -30,17 +30,23 @@ const COLS = [['pin', 'PIN'], ['built', 'Built'], ['sqft', 'Sq ft'], ['stories',
 const sp = Astro.url.searchParams;
 const mapView = sp.get('view') === 'map';
 const requestedZip = sp.get('zip') ?? '';
+const county = enumParam(url, 'county', ['dupage', 'will'] as const);
+const countyLabel = county && `${COUNTY_LABEL[county]} County`;
 const picked = sp.has('colset') ? new Set(sp.getAll('col')) : sp.has('cols') ? new Set(sp.get('cols')!.split(',')) : null;
 const on = (k: (typeof COLS)[number][0]) => !picked || picked.has(k);
 const colState = picked ? { col: undefined, colset: undefined, cols: COLS.map(([k]) => k).filter(on).join(',') || 'none' } : {};
 const COL_KEYS = ['col', 'colset', 'cols'];
 
-const facets = await load(() => repos.properties.facets(), { simulate: null });
+const [facets, countyZips] = await Promise.all([
+  load(() => repos.properties.facets(), { simulate: null }),
+  county ? load(() => repos.coverage.list({ kind: 'zip', county }), { simulate, now }) : null
+]);
 const f = hasData(facets) ? facets.data : { zips: [], cities: [], townships: [] };
 const territoryName = g.territory ? (await repos.coverage.get(g.territory).catch(() => null))?.name.replace(/ Township$/, '') : undefined;
 
 const permitYears = intParam(url, 'noPermitYears', 1, 50);
 const q: PropertyQuery = {
+  county,
   q: url.searchParams.get('q')?.trim() || undefined,
   zip: /^\d{5}$/.test(requestedZip) ? requestedZip : undefined,
   township: enumParam(url, 'township', f.townships) ?? territoryName,
@@ -61,7 +67,10 @@ const q: PropertyQuery = {
 };
 const [result, coverage] = await Promise.all([
   load(() => repos.properties.search(q), { simulate, now, asOf: (p) => newest(p.items.map((i) => i.lastRefreshedAt)) }),
-  mapView ? load(async () => (await repos.coverage.list({ kind: 'zip' })).filter((area) => !g.territory || area.townshipId === g.territory), {
+  mapView ? load(async () => {
+    const areas = countyZips && hasData(countyZips) ? countyZips.data : await repos.coverage.list({ kind: 'zip', county });
+    return areas.filter((area) => !g.territory || area.townshipId === g.territory);
+  }, {
     simulate, now, asOf: (areas) => newest(areas.map((area) => area.lastRefreshedAt))
   }) : null
 ]);
@@ -69,20 +78,20 @@ const page = hasData(result) ? result.data : null;
 const pages = page ? Math.max(1, Math.ceil(page.total / page.pageSize)) : 1;
 const sortHref = (key: (typeof SORTS)[number]) => href(url.pathname, url, { ...Object.fromEntries(url.searchParams), ...colState, sort: key, dir: q.sort === key && q.dir === 'asc' ? 'desc' : 'asc', page: undefined });
 const pageHref = (n: number) => href(url.pathname, url, { ...Object.fromEntries(url.searchParams), ...colState, page: n > 1 ? n : undefined });
-const active = [...url.searchParams.keys()].filter((k) => !['territory', 'range', 'source', 'simulate', 'sort', 'dir', 'page', 'view', ...COL_KEYS].includes(k) && url.searchParams.get(k)).length;
-const zipOptions = [...new Set([...f.zips, ...(q.zip ? [q.zip] : [])])].sort();
+const active = [...url.searchParams.keys()].filter((k) => !['territory', 'range', 'source', 'simulate', 'sort', 'dir', 'page', 'view', 'county', ...COL_KEYS].includes(k) && url.searchParams.get(k)).length;
+const scopedZipOptions = countyZips && hasData(countyZips) ? countyZips.data.flatMap((area) => zipFromCoverage(area) ?? []) : f.zips;
+const zipOptions = [...new Set([...scopedZipOptions, ...(q.zip ? [q.zip] : [])])].sort();
 const viewHref = (map: boolean) => href('/properties', url, { ...Object.fromEntries(sp), ...colState, view: map ? 'map' : undefined });
 const sel = (k: string, v: string) => url.searchParams.get(k) === v;
 const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' ↓') : '');
 ---
-<Shell title="Properties" question={live ? 'Find homes by address or PIN. Narrow your search by area, age or size.' : 'Find homes by address or PIN, or narrow by age, size, equipment and permit history.'} filters={{ territory: true, source: true }}>
-  {hasCookCountyCatalog() && <nav class="property-views" aria-label="Property catalog">
-    <a class="btn is-current" href="/properties" aria-current="page">ARR service area</a>
-    <a class="btn" href="/properties/cook-county">Cook County</a>
-  </nav>}
+<Shell title={countyLabel ? `${countyLabel} properties` : 'Properties'} question={live ? 'Find homes by address or PIN. Narrow your search by area, age or size.' : 'Find homes by address or PIN, or narrow by age, size, equipment and permit history.'} filters={{ territory: true, source: true }}>
+  <PropertyCatalogTabs active={county ?? 'service'} />
+  {countyLabel && <p class="muted small">Properties indexed in ARR’s {countyLabel} service area.</p>}
   <form class="panel-lite filters" method="get" action="/properties">
     {['territory', 'range', 'source', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
     {mapView && <input type="hidden" name="view" value="map" />}
+    {county && <input type="hidden" name="county" value={county} />}
     {colState.cols && <input type="hidden" name="cols" value={colState.cols} />}
     <label class="wide">Address or PIN<input type="search" name="q" value={q.q ?? ''} placeholder="e.g. 14320 Ravinia or 27-09-301-012" /></label>
     <label>ZIP
@@ -108,7 +117,7 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
     <label>Last HVAC permit<select name="noPermitYears"><option value="">Any</option>{PERMIT_YEARS.map((y) => <option value={y} selected={permitYears === y}>None in {y}+ years</option>)}</select></label></>}
     <div class="actions">
       <button class="btn primary" type="submit">Search</button>
-      {active > 0 && <a class="btn ghost" href={href('/properties', url, { view: mapView ? 'map' : undefined })}>Clear ({active})</a>}
+      {active > 0 && <a class="btn ghost" href={href('/properties', url, { county, view: mapView ? 'map' : undefined })}>Clear ({active})</a>}
     </div>
   </form>
 
@@ -122,7 +131,7 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
   </Panel>}
 
   <div id="property-results">
-  <Panel title="Results" subtitle={page ? `${num(page.total)} homes${q.zip ? ` in ZIP ${q.zip}` : ''}${territoryName ? ` · ${territoryName} Township` : ''}` : undefined} result={result} source="County assessor records · Cook County permits" emptyText="No homes match these filters. Loosen a filter or clear them." flush>
+  <Panel title="Results" subtitle={page ? `${num(page.total)} homes${q.zip ? ` in ZIP ${q.zip}` : ''}${territoryName ? ` · ${territoryName} Township` : countyLabel ? ` · ${countyLabel}` : ''}` : undefined} result={result} source="County assessor records · Cook County permits" emptyText="No homes match these filters. Loosen a filter or clear them." flush>
     <details class="pop" slot="actions">
       <summary class="btn"><Icon name="sliders" size={14} /> Display</summary>
       <form class="pop-body" method="get" action="/properties">

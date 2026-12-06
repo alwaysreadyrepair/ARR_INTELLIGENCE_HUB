@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const catalogPath = resolve('src/data/geography/cook-county.sqlite');
+const catalogPath = process.env.COOK_COUNTY_CATALOG_PATH ?? resolve('src/data/geography/cook-county.sqlite');
 const pageSize = 25;
 let catalog: DatabaseSync | undefined;
 
@@ -17,6 +17,19 @@ interface Home {
 }
 
 export const hasCookCountyCatalog = () => existsSync(catalogPath);
+
+export function checkCookCountyCatalog(path: string): boolean {
+  try {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      return Number(db.prepare('SELECT homes FROM catalog_metadata').get()?.homes ?? 0) > 0;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}
 
 export function searchCookCounty(db: DatabaseSync, query: SearchQuery) {
   const text = query.q?.trim().slice(0, 100) ?? '';
