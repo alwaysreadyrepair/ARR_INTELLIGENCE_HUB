@@ -1,0 +1,29 @@
+[
+  {
+    "pin": "0527403013",
+    "street": "23W113 SUMMERHILL PL",
+    "city": "Glen Ellyn",
+    "zip": "60137",
+    "number": "RES-RRR-26-004729",
+    "issuedOn": "2026-12-04",
+    "sourceUrl": "https://aca-prod.accela.com/DUPAGE/Cap/CapDetail.aspx?Module=Building&TabName=Building&capID1=REC26&capID2=00000&capID3=00KGH&agencyCode=DUPAGE&IsToShowInspection="
+  },
+  {
+    "pin": "0122103035",
+    "street": "4N611 EATON WAY",
+    "city": "West Chicago",
+    "zip": "60185",
+    "number": "RES-RRR-26-001887",
+    "issuedOn": "2026-06-10",
+    "sourceUrl": "https://aca-prod.accela.com/DUPAGE/Cap/CapDetail.aspx?Module=Building&TabName=Building&capID1=REC26&capID2=00000&capID3=00BIB&agencyCode=DUPAGE&IsToShowInspection="
+  },
+  {
+    "pin": "1003203018",
+    "street": "10S221 HAMPSHIRE LN E",
+    "city": "Willowbrook",
+    "zip": "60527",
+    "number": "RES-RRR-25-002584",
+    "issuedOn": "2025-08-15",
+    "sourceUrl": "https://aca-prod.accela.com/DUPAGE/Cap/CapDetail.aspx?Module=Building&TabName=Building&capID1=REC25&capID2=00000&capID3=006CH&agencyCode=DUPAGE&IsToShowInspection="
+  }
+]

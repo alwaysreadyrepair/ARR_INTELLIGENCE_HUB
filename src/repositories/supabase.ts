@@ -7,6 +7,7 @@ import { createCookPermitReader, normalizeCookPin } from '../lib/cook-permits.ts
 import { createNapervillePermitReader, normalizeDuPagePin } from '../lib/naperville-permits.ts';
 import { createLombardPermitReader } from '../lib/lombard-permits.ts';
 import type { ReadPermits } from '../lib/permit-snapshot.ts';
+import { ACCELA_VERIFIED_AT, accelaPermit, accelaPilot } from '../lib/dupage-accela-permits.ts';
 
 type LiveRepositories = Omit<Repositories, 'seo' | 'traffic'>;
 type Count = 'exact' | 'planned';
@@ -235,9 +236,18 @@ export function supabaseRepositories(
         return { items, total: result.total ?? items.length, page, pageSize };
       },
       async get(id) {
-        const zips = (await serviceZips()).map((row) => row.zip).filter((zip) => /^\d{5}$/.test(zip));
-        if (!zips.length) return null;
-        const { data } = await rows<DetailRow>('properties', new URLSearchParams({ select: DETAIL_SELECT, property_key: `eq.${id}`, zip: `in.(${zips.join(',')})`, limit: '1' }));
+        const pilot = accelaPilot.find((record) => record.propertyId === id);
+        const params = new URLSearchParams({ select: DETAIL_SELECT, property_key: `eq.${id}`, limit: '1' });
+        if (pilot) {
+          params.set('zip', `eq.${pilot.zip}`);
+          params.set('county', 'eq.DuPage');
+          params.set('parcel_id', `eq.${pilot.pin}`);
+        } else {
+          const zips = (await serviceZips()).map((row) => row.zip).filter((zip) => /^\d{5}$/.test(zip));
+          if (!zips.length) return null;
+          params.set('zip', `in.(${zips.join(',')})`);
+        }
+        const { data } = await rows<DetailRow>('properties', params);
         const row = data[0];
         if (!row) return null;
         const address = row.property_addresses.find((item) => item.is_primary) ?? row.property_addresses[0];
@@ -245,6 +255,13 @@ export function supabaseRepositories(
         const retrievedAt = facts?.collected_at ?? row.collected_at;
         const property = toProperty(row, { line: address?.address_line, city: address?.city, zip: address?.zip }, facts ?? {}, facts?.source ?? null, retrievedAt, row.updated_at ?? retrievedAt);
         const detail = { ...property, permits: [], sales: [], overrides: [], versions: [] };
+        if (pilot) {
+          return {
+            ...detail,
+            permits: [accelaPermit(pilot)],
+            permitHistory: { status: 'available', source: 'dupage-accela-permits', dataAsOf: ACCELA_VERIFIED_AT }
+          };
+        }
         const municipality = row.municipality?.trim().toLowerCase();
         const duPageSources = {
           naperville: { source: 'naperville-permits' as const, read: readNapervillePermits },

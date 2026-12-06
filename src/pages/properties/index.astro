@@ -9,6 +9,7 @@ import { freshness, newest } from '../../lib/freshness.ts';
 import { enumParam, href, intParam, readGlobalFilters } from '../../lib/filters.ts';
 import { COUNTY_LABEL, date, HEATING_LABEL, num, relative } from '../../lib/format.ts';
 import PropertyCatalogTabs from '../../components/properties/PropertyCatalogTabs.astro';
+import { accelaPilot } from '../../lib/dupage-accela-permits.ts';
 import { ZIP_BOUNDARY_SOURCE, zipFromCoverage } from '../../lib/zip-map.ts';
 import type { PropertyQuery } from '../../repositories/types.ts';
 import type { Basement, CentralAir, HeatingType, Stories } from '../../domain/types.ts';
@@ -88,6 +89,15 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
 <Shell title={countyLabel ? `${countyLabel} properties` : 'Properties'} question={live ? 'Find homes by address or PIN. Narrow your search by area, age or size.' : 'Find homes by address or PIN, or narrow by age, size, equipment and permit history.'} filters={{ territory: true, source: true }}>
   <PropertyCatalogTabs active={county ?? 'service'} />
   {countyLabel && <p class="muted small">Properties indexed in ARR’s {countyLabel} service area.</p>}
+  {live && county === 'dupage' && (
+    <Panel title="DuPage County Accela pilot" subtitle="Three properties with individually verified permits">
+      <ul class="plain">
+        {accelaPilot.map((record) => (
+          <li><a href={href(`/properties/${encodeURIComponent(record.propertyId)}`, url)}>{record.street}, {record.city}</a></li>
+        ))}
+      </ul>
+    </Panel>
+  )}
   <form class="panel-lite filters" method="get" action="/properties">
     {['territory', 'range', 'source', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
     {mapView && <input type="hidden" name="view" value="map" />}
