@@ -8,6 +8,7 @@ import { load, hasData } from '../../lib/load.ts';
 import { freshness, newest } from '../../lib/freshness.ts';
 import { enumParam, href, intParam, readGlobalFilters } from '../../lib/filters.ts';
 import { date, HEATING_LABEL, num, relative } from '../../lib/format.ts';
+import { hasCookCountyCatalog } from '../../lib/cook-county-search.ts';
 import { ZIP_BOUNDARY_SOURCE } from '../../lib/zip-map.ts';
 import type { PropertyQuery } from '../../repositories/types.ts';
 import type { Basement, CentralAir, HeatingType, Stories } from '../../domain/types.ts';
@@ -75,6 +76,10 @@ const sel = (k: string, v: string) => url.searchParams.get(k) === v;
 const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' ↓') : '');
 ---
 <Shell title="Properties" question={live ? 'Find homes by address or PIN. Narrow your search by area, age or size.' : 'Find homes by address or PIN, or narrow by age, size, equipment and permit history.'} filters={{ territory: true, source: true }}>
+  {hasCookCountyCatalog() && <nav class="property-views" aria-label="Property catalog">
+    <a class="btn is-current" href="/properties" aria-current="page">ARR service area</a>
+    <a class="btn" href="/properties/cook-county">Cook County</a>
+  </nav>}
   <form class="panel-lite filters" method="get" action="/properties">
     {['territory', 'range', 'source', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
     {mapView && <input type="hidden" name="view" value="map" />}

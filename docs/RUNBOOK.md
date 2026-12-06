@@ -96,3 +96,9 @@ SNAPSHOT_ENVIRONMENT=staging npm run refresh:publish -- traffic
 - Provision a separate production stack with `EnvironmentName=production`. Seed and compare the reports and run the same verification on its AWS endpoint before cutover. Keep the prior endpoint and original snapshots available until AWS checks pass.
 - For a bad release on AWS, redeploy the preceding image digest. For an initial cutover rollback, restore the prior DNS target and pause the AWS schedules. A bad snapshot can be rolled back independently by version.
 - Check ECS service events and CloudWatch logs if the health task fails. Check the exact build and ECS `HUB_ORIGIN` values and Cognito callback if a same-origin login fails. Check snapshot paths, environment and role permissions when report panels cannot load a snapshot.
+
+## Cook County property catalog
+
+The Cook County search within Properties uses a read-only catalog bundled in the app image. It joins the county’s public parcel universe, situs addresses, and residential improvement data by PIN. The existing ARR service-area search uses its Supabase index.
+
+Run `collect-cook-county-data.py` in a new staging directory. Then run `python3 scripts/build-cook-county-catalog.py <staging-directory> src/data/geography/cook-county.sqlite` from the checkout. The default release minimum is 500,000 distinct parcels with a property address and ZIP. Review the resulting counts for eligible parcels, searchable parcels, exclusions and ZIPs. Keep the generated database out of Git. Build the image from a context containing the validated file and verify count, PIN, address and ZIP searches after rollout.

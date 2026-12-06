@@ -11,10 +11,11 @@ interface Props {
   title: string;
   /** One line under the title: what question this page answers. */
   question?: string;
+  sourceLabel?: string;
   /** Hide filters that don't apply to this page. */
   filters?: { territory?: boolean; range?: boolean; source?: boolean };
 }
-const { title, question, filters = { territory: true, range: true, source: true } } = Astro.props;
+const { title, question, sourceLabel, filters = { territory: true, range: true, source: true } } = Astro.props;
 const { url, locals } = Astro;
 const { user, repos } = locals;
 const kinds = { base: repos.kind, seo: repos.seo.kind, traffic: repos.traffic.kind };
@@ -142,7 +143,7 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
         </main>
         <footer class="foot muted small">
           <span>ARR Heating + Cooling · Intelligence Hub v1.0</span>
-          <span class="mono">SRC/{dataKind.toUpperCase()}</span>
+          <span class="mono">SRC/{sourceLabel ?? dataKind.toUpperCase()}</span>
         </footer>
       </div>
     </div>

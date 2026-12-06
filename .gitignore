@@ -9,3 +9,6 @@ dist/
 .traffic/
 .DS_Store
 worker-configuration.d.ts
+
+# Matched public Cook County assessor release artifact
+/src/data/geography/cook-county.sqlite
