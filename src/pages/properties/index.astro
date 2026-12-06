@@ -93,7 +93,7 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' â†‘' : ' â
     <Panel title="DuPage County Accela pilot" subtitle="Three properties with individually verified permits">
       <ul class="plain">
         {accelaPilot.map((record) => (
-          <li><a href={href(`/properties/${encodeURIComponent(record.propertyId)}`, url)}>{record.street}, {record.city}</a></li>
+          <li><a href={href(`/properties/${record.propertyId}`, url)}>{record.street}, {record.city}</a></li>
         ))}
       </ul>
     </Panel>
