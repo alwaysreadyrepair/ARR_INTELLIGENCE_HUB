@@ -33,6 +33,8 @@ const shapes = buildZipMap([...byZip.keys()]);
 const tracked = shapes.filter(({ zip }) => byZip.has(zip));
 const selectedShape = tracked.find(({ zip }) => zip === selected?.zip);
 const frame = tracked.length ? zipFrame(tracked) : undefined;
+const googleKey = frame && process.env.GOOGLE_MAPS_API_KEY?.trim();
+if (googleKey) Astro.locals.googleMapsEnabled = true;
 const labelLayers = frame ? [
   { className: 'labels-wide', size: Math.round(frame[2] / 54) },
   { className: 'labels-compact', size: Math.round(frame[2] / 34) }
@@ -53,16 +55,17 @@ const legend = [
         {frame ? (
           <>
             <div class="map-stage">
+              {googleKey && <div class="map-google" data-google-map={googleKey} aria-label="Interactive Chicago-area ZIP map" role="group" inert></div>}
               <svg viewBox={frame.join(' ')} class="geo" role="group" aria-label="Chicago-area ZIP boundaries">
                 <g aria-hidden="true" class="context">
-                  {shapes.filter(({ zip }) => !byZip.has(zip)).map(({ path }) => <path d={path} />)}
+                  {shapes.filter(({ zip }) => !byZip.has(zip)).map(({ zip, path }) => <path d={path} data-zip={googleKey ? zip : undefined} />)}
                 </g>
                 {tracked.map(({ zip, path }) => {
                   const row = byZip.get(zip)!;
                   const name = row.area.name.startsWith(zip) ? row.area.name : `${zip} · ${row.area.name}`;
                   const tip = `${name}\n${num(row.area.homesIndexed)} indexed homes${row.completeness == null ? '' : ` · ${pct(row.completeness)} coverage`}`;
                   return (
-                    <a href={row.link} class:list={['boundary', row.band, { stale: row.area.homesIndexed > 0 && row.age === 'stale' }]}
+                    <a href={row.link} data-zip={googleKey ? zip : undefined} data-band={googleKey ? row.band : undefined} class:list={['boundary', row.band, { stale: row.area.homesIndexed > 0 && row.age === 'stale' }]}
                       aria-current={row === selected ? 'true' : undefined} aria-label={`${name}, ${num(row.area.homesIndexed)} indexed homes`}>
                       <path d={path}><title>{tip}</title></path>
                     </a>
@@ -76,7 +79,7 @@ const legend = [
                 ))}
               </svg>
               <span class="north mono" aria-label="North is up">↑ N</span>
-              {selectedShape && <button type="button" class="btn map-zoom" data-zoom={zipFrame([selectedShape]).join(' ')} hidden>Zoom to ZIP</button>}
+              {(selectedShape || googleKey) && <button type="button" class="btn map-zoom" data-zoom={selectedShape ? zipFrame([selectedShape]).join(' ') : ''} hidden>{selectedShape ? 'Zoom to ZIP' : 'Reset view'}</button>}
             </div>
             <div class="legend">
               <span class="label">Coverage</span>
@@ -137,13 +140,14 @@ const legend = [
 <script>
   for (const map of document.querySelectorAll<HTMLElement>('[data-zip-map]')) {
     const button = map.querySelector<HTMLButtonElement>('[data-zoom]');
-    const svg = map.querySelector('svg.geo');
+    const svg = map.querySelector<SVGSVGElement>('svg.geo');
     if (!button || !svg) continue;
     const full = svg.getAttribute('viewBox');
     const zoom = button.dataset.zoom;
-    if (!full || !zoom || full === zoom) continue;
-    button.hidden = false;
-    button.addEventListener('click', () => {
+    const canZoomSvg = !!full && !!zoom && full !== zoom;
+    button.hidden = !canZoomSvg;
+    const zoomSvg = () => {
+      if (!full || !zoom) return;
       const focused = svg.getAttribute('viewBox') === zoom;
       svg.setAttribute('viewBox', focused ? full : zoom);
       const scale = focused ? 1 : Number(zoom.split(' ')[2]) / Number(full.split(' ')[2]);
@@ -151,7 +155,30 @@ const legend = [
         labels.setAttribute('font-size', String(Number(labels.dataset.labelSize) * scale));
       }
       button.textContent = focused ? 'Zoom to ZIP' : 'Show full map';
-    });
+    };
+    let zoomMap = zoomSvg;
+    button.addEventListener('click', () => zoomMap());
+
+    const googleMap = map.querySelector<HTMLElement>('[data-google-map]');
+    if (!googleMap) continue;
+    void import('./google-territory-map.ts').then(({ mountGoogleTerritoryMap }) =>
+      mountGoogleTerritoryMap(googleMap, svg, (fitBounds) => {
+        let focused = false;
+        button.hidden = !fitBounds && !canZoomSvg;
+        button.textContent = zoom ? 'Zoom to ZIP' : 'Reset view';
+        zoomMap = fitBounds ? () => {
+          focused = !!zoom && !focused;
+          fitBounds(focused);
+          button.textContent = zoom ? (focused ? 'Show full map' : 'Zoom to ZIP') : 'Reset view';
+        } : zoomSvg;
+        if (fitBounds && full) {
+          svg.setAttribute('viewBox', full);
+          for (const labels of svg.querySelectorAll<SVGGElement>('[data-label-size]')) {
+            labels.setAttribute('font-size', labels.dataset.labelSize!);
+          }
+        }
+      })
+    ).catch(() => { googleMap.hidden = true; });
   }
 </script>
 
@@ -164,6 +191,15 @@ const legend = [
     border: 1px solid var(--border); border-radius: var(--radius-sm);
   }
   .geo { width: 100%; display: block; height: clamp(255px, 64cqw, 500px); }
+  .map-google { position: absolute; inset: 0; visibility: hidden; color-scheme: light; }
+  .map-stage[data-google-active] .map-google { visibility: visible; }
+  .map-stage[data-google-active] :is(.geo, .north) { visibility: hidden; }
+  .map-google :global(.map-zip-label) {
+    position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+    color: #fff; background: #171f2d; border: 1px solid #4f5b70;
+    border-radius: 3px; padding: 1px 3px; font: 600 11px/1.1 var(--mono); white-space: nowrap;
+  }
+  .map-google :global(.map-zip-label.is-selected) { color: #171f2d; background: #e7dcff; border-color: #e7dcff; }
   .geo path {
     fill: var(--zip-fill, #2d3544); fill-rule: evenodd; stroke: var(--zip-stroke, #4f5b70);
     stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke;
@@ -180,13 +216,14 @@ const legend = [
   .zip-labels { font-family: var(--mono); font-weight: 600; fill: #fff; stroke: #111a27; stroke-width: 0.28em; stroke-linejoin: round; paint-order: stroke; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
   .labels-wide { display: none; }
   .north { position: absolute; top: 10px; left: 10px; padding: 3px 7px; border-radius: var(--radius-sm); background: #171f2d; color: var(--text-1); font-size: var(--fs-xs); pointer-events: none; }
-  .map-zoom { position: absolute; top: 10px; right: 10px; font-size: var(--fs-xs); }
+  .map-zoom { position: absolute; z-index: 1; top: 10px; right: 10px; font-size: var(--fs-xs); }
   .map-zoom[hidden] { display: none; }
   .legend { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
   .legend ul { display: flex; flex-wrap: wrap; gap: 5px 13px; margin: 0; padding: 0; list-style: none; }
   .legend li { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-size: var(--fs-xs); }
   .legend i { display: inline-block; width: 11px; height: 11px; border: 1px solid var(--zip-stroke, #68768a); border-radius: 2px; background: var(--zip-fill, #2d3544); }
   .legend .stale { border: 1px dashed var(--warn); background: transparent; }
+  .map-stage[data-google-active] + .legend .stale { border-style: solid; border-width: 2px; }
   .map-details { display: grid; align-content: start; gap: 16px; min-width: 0; }
   .zip-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
   .zip-picker select { width: 100%; }
@@ -198,6 +235,9 @@ const legend = [
   .selection dd { margin: 2px 0 0; font-size: var(--fs-md); font-weight: 650; font-variant-numeric: tabular-nums; }
   .zip-action { display: inline-flex; align-items: center; gap: 6px; justify-self: start; margin-top: 3px; }
   .no-shapes { padding: 12px 0; }
+  @container (max-width: 315px) {
+    .map-stage[data-google-active] .map-zoom { top: 56px; }
+  }
   @container (min-width: 440px) {
     .labels-wide { display: inline; }
     .labels-compact { display: none; }

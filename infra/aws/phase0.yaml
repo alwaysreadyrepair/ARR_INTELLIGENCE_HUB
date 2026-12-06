@@ -42,6 +42,10 @@ Parameters:
     Type: String
     Default: ''
     Description: Secrets Manager ARN containing the existing Visual Crossing API key.
+  GoogleMapsSecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager ARN for the Google Maps JavaScript API browser key.
   SeoProviderSecretArn:
     Type: String
     Default: ''
@@ -84,7 +88,8 @@ Conditions:
   HasTrafficSecret: !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
   HasSupabaseSecret: !Not [!Equals [!Ref SupabaseSecretArn, '']]
   HasWeatherSecret: !Not [!Equals [!Ref WeatherProviderSecretArn, '']]
-  HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret]
+  HasGoogleMapsSecret: !Not [!Equals [!Ref GoogleMapsSecretArn, '']]
+  HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret, !Condition HasGoogleMapsSecret]
   SchedulingEnabled: !Equals [!Ref EnableRefreshSchedules, 'true']
 Resources:
   SnapshotBucket:
@@ -311,6 +316,7 @@ Resources:
                   Resource:
                     - !If [HasSupabaseSecret, !Ref SupabaseSecretArn, !Ref 'AWS::NoValue']
                     - !If [HasWeatherSecret, !Ref WeatherProviderSecretArn, !Ref 'AWS::NoValue']
+                    - !If [HasGoogleMapsSecret, !Ref GoogleMapsSecretArn, !Ref 'AWS::NoValue']
         - !Ref 'AWS::NoValue'
   RefreshExecutionRole:
     Type: AWS::IAM::Role
@@ -428,6 +434,7 @@ Resources:
             - HasWebSecrets
             - - !If [HasSupabaseSecret, { Name: SUPABASE_SECRET_KEY, ValueFrom: !Ref SupabaseSecretArn }, !Ref 'AWS::NoValue']
               - !If [HasWeatherSecret, { Name: VISUAL_CROSSING_API_KEY, ValueFrom: !Ref WeatherProviderSecretArn }, !Ref 'AWS::NoValue']
+              - !If [HasGoogleMapsSecret, { Name: GOOGLE_MAPS_API_KEY, ValueFrom: !Ref GoogleMapsSecretArn }, !Ref 'AWS::NoValue']
             - !Ref 'AWS::NoValue'
           LogConfiguration:
             LogDriver: awslogs

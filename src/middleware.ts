@@ -4,6 +4,7 @@ import { DEV_USER } from './lib/session.ts';
 import { createAuth, resolveSession, type Check, type Tokens } from './lib/auth.ts';
 import { clearTokens, readTokens, writeTokens } from './lib/cookies.ts';
 import { ambiguousPath, canShow, cleanPath, isLocalHost, isPublic, kindOf, landing, SECURITY_HEADERS } from './lib/access.ts';
+import { googleMapsContentSecurityPolicy } from './lib/google-maps-policy.ts';
 import { createSnapshotReader } from './lib/snapshots.ts';
 import type { Simulate } from './lib/load.ts';
 
@@ -23,12 +24,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
       if (dev && (k === 'Content-Security-Policy' || k === 'Strict-Transport-Security')) continue; // Vite's dev client needs websockets and eval
-      if (k === 'Content-Security-Policy' && auth) {
-        out.headers.set(k, v.replace("form-action 'self'", `form-action 'self' ${auth.providerOrigin}`));
+      if (k === 'Content-Security-Policy') {
+        const policy = auth ? v.replace("form-action 'self'", `form-action 'self' ${auth.providerOrigin}`) : v;
+        out.headers.set(k, locals.googleMapsEnabled ? googleMapsContentSecurityPolicy(policy) : policy);
       } else {
         out.headers.set(k, v);
       }
     }
+    if (locals.googleMapsEnabled) out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     if (cleanPath(path) === '/auth/callback') out.headers.set('Referrer-Policy', 'no-referrer');
     return out;
   };
