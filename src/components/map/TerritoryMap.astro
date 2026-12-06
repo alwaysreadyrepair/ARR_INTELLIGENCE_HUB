@@ -1,143 +1,209 @@
 ---
-/* Schematic territory map, a placeholder for a real basemap. Each ZIP is a tile placed roughly where it sits (west
- * to the left, north at the top). It is a layout grid, not a projection.
- *   fill      → coverage completeness (one hue, dark → bright)
- *   dashed    → stale (yellow outline + clock)
- *   hatched   → never ingested (missing)
- * Tiles are links to the ZIP's properties. With JS, a click selects the tile and fills the detail card instead.
- * Swap for MapLibre + ZIP polygons when real geometry lands; the props stay the same. */
 import type { CoverageArea } from '../../domain/types.ts';
 import { freshness } from '../../lib/freshness.ts';
 import { href } from '../../lib/filters.ts';
 import { COUNTY_LABEL, num, pct, relative, SOURCE_LABEL } from '../../lib/format.ts';
+import { buildZipMap, placeZipLabels, zipFrame, zipFromCoverage } from '../../lib/zip-map.ts';
+import Icon from '../ui/Icon.astro';
 
-interface Props { areas: CoverageArea[] }
-const { areas } = Astro.props;
+interface Props {
+  areas: CoverageArea[];
+  selectionParam?: 'zip' | 'area';
+  propertyBrowser?: boolean;
+}
+const { areas, selectionParam = 'zip', propertyBrowser = false } = Astro.props;
 const { now } = Astro.locals;
 const url = Astro.url;
+const carry = [...url.searchParams].filter(([key]) => key !== selectionParam && key !== 'page');
 
-const zips = areas.filter((a) => a.kind === 'zip');
-const cols = Math.max(...zips.map((a) => a.tile.col)) + 1;
-const seq = (r: number) => (r >= 0.97 ? 'var(--seq-5)' : r >= 0.93 ? 'var(--seq-4)' : r >= 0.8 ? 'var(--seq-3)' : r >= 0.4 ? 'var(--seq-2)' : 'var(--seq-1)');
-
-const tiles = zips.map((a) => {
-  const completeness = a.parcelsExpected ? a.homesIndexed / a.parcelsExpected : 0;
-  const f = a.homesIndexed === 0 ? 'missing' : freshness(a.lastRefreshedAt, 'coverage', now);
-  const [zip, ...city] = a.name.split(' · ');
-  return {
-    a, zip: zip!, city: city.join(' · '), completeness, f,
-    link: href('/properties', url, { zip }),
-    detail: JSON.stringify({
-      name: a.name, county: COUNTY_LABEL[a.county], homes: num(a.homesIndexed), expected: num(a.parcelsExpected), completeness: pct(completeness),
-      refreshed: relative(a.lastRefreshedAt, now), freshness: f, source: a.source ? `${SOURCE_LABEL[a.source]}${a.sourceYear ? ` ${a.sourceYear}` : ''}` : 'None',
-      properties: href('/properties', url, { zip }), coverage: href('/coverage', url, { area: a.id }), imp: href('/imports/new', url, { county: a.county, area: a.id })
-    })
-  };
-});
-const first = tiles.find((t) => t.f === 'stale') ?? tiles[0];
+const rows = areas.flatMap((area) => {
+  const zip = area.kind === 'zip' ? zipFromCoverage(area) : undefined;
+  if (!zip) return [];
+  const value = selectionParam === 'area' ? area.id : zip;
+  const completeness = area.parcelsExpected ? area.homesIndexed / area.parcelsExpected : null;
+  const age = freshness(area.lastRefreshedAt, 'coverage', now);
+  const band = !area.homesIndexed ? 'empty' : completeness == null ? 'unknown' : completeness >= 0.95 ? 'high' : completeness >= 0.80 ? 'mid' : 'low';
+  const params = new URLSearchParams(carry);
+  params.set(selectionParam, value);
+  return [{ area, zip, value, completeness, age, band, link: `${url.pathname}?${params}#zip-map` }];
+}).sort((a, b) => a.zip.localeCompare(b.zip));
+const selected = rows.find(({ value }) => value === url.searchParams.get(selectionParam));
+const byZip = new Map(rows.map((row) => [row.zip, row]));
+const shapes = buildZipMap([...byZip.keys()]);
+const tracked = shapes.filter(({ zip }) => byZip.has(zip));
+const selectedShape = tracked.find(({ zip }) => zip === selected?.zip);
+const frame = tracked.length ? zipFrame(tracked) : undefined;
+const labelLayers = frame ? [
+  { className: 'labels-wide', size: Math.round(frame[2] / 54) },
+  { className: 'labels-compact', size: Math.round(frame[2] / 34) }
+] : [];
+const missing = rows.length - tracked.length;
+const homes = rows.reduce((total, { area }) => total + area.homesIndexed, 0);
+const selectedArea = selected?.area;
+const selectedName = selectedArea?.name.replace(/^\d{5}\s*[·:\-–]?\s*/, '');
+const legend = [
+  ['high', '95% or more'], ['mid', '80% to <95%'], ['low', 'Under 80%'],
+  ['unknown', 'Estimate unavailable'], ['empty', 'No indexed homes'], ['context', 'Outside scope'],
+];
 ---
-<div class="tmap" data-map>
-  <!-- HTML tiles on a CSS grid rather than a scaled SVG, so the labels keep their real size at any panel width. -->
-  <div class="tiles" role="group" aria-label="Territory coverage map by ZIP code" style={`grid-template-columns:repeat(${cols}, minmax(0, 1fr))`}>
-    {tiles.map((t) => (
-      <a href={t.link} data-tile={t.detail} class:list={['tile', t.f, { bright: t.f !== 'missing' && t.completeness >= 0.93, sel: t === first }]} aria-label={`${t.a.name}: ${t.f === 'missing' ? 'not ingested' : `${pct(t.completeness)} complete, ${t.f}`}`}
-        style={`grid-column:${t.a.tile.col + 1};grid-row:${t.a.tile.row + 1};${t.f === 'missing' ? '' : `background:${seq(t.completeness)}`}`}
-        data-tip={`${t.a.name}\n${t.f === 'missing' ? 'Not ingested' : `${num(t.a.homesIndexed)} homes · ${pct(t.completeness)} complete`}\nRefreshed ${relative(t.a.lastRefreshedAt, now)}`}>
-        <span class="z">{t.zip}</span>
-        <span class="c">{t.city}</span>
-        <span class="p">{t.f === 'missing' ? 'No data' : pct(t.completeness)}</span>
-        {t.f === 'stale' && <svg class="clock" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.5" /><path d="M7 3.5V7l2.3 1.5" /></svg>}
-      </a>
-    ))}
-  </div>
-
-  <aside class="card" aria-live="polite">
-    <div data-card>
-      {first && (() => {
-        const d = JSON.parse(first.detail);
-        return (
+<div id="zip-map" class="zip-map" data-zip-map>
+  {rows.length === 0 ? <p class="muted">No ZIP codes are in scope for this territory.</p> : (
+    <div class="map-layout">
+      <div class="visual">
+        {frame ? (
           <>
-            <h3>{d.name}</h3>
-            <dl>
-              <div><dt>County</dt><dd>{d.county}</dd></div>
-              <div><dt>Homes indexed</dt><dd>{d.homes} of ~{d.expected}</dd></div>
-              <div><dt>Completeness</dt><dd>{d.completeness}</dd></div>
-              <div><dt>Refreshed</dt><dd>{d.refreshed}</dd></div>
-              <div class="wide"><dt>Source</dt><dd>{d.source}</dd></div>
-            </dl>
-            <div class="links"><a href={d.properties}>Properties →</a><a href={d.coverage}>Coverage →</a></div>
+            <div class="map-stage">
+              <svg viewBox={frame.join(' ')} class="geo" role="group" aria-label="Chicago-area ZIP boundaries">
+                <g aria-hidden="true" class="context">
+                  {shapes.filter(({ zip }) => !byZip.has(zip)).map(({ path }) => <path d={path} />)}
+                </g>
+                {tracked.map(({ zip, path }) => {
+                  const row = byZip.get(zip)!;
+                  const name = row.area.name.startsWith(zip) ? row.area.name : `${zip} · ${row.area.name}`;
+                  const tip = `${name}\n${num(row.area.homesIndexed)} indexed homes${row.completeness == null ? '' : ` · ${pct(row.completeness)} coverage`}`;
+                  return (
+                    <a href={row.link} class:list={['boundary', row.band, { stale: row.area.homesIndexed > 0 && row.age === 'stale' }]}
+                      aria-current={row === selected ? 'true' : undefined} aria-label={`${name}, ${num(row.area.homesIndexed)} indexed homes`}>
+                      <path d={path}><title>{tip}</title></path>
+                    </a>
+                  );
+                })}
+                {selectedShape && <path class="selected-outline" d={selectedShape.path} aria-hidden="true" />}
+                {labelLayers.map(({ className, size }) => (
+                  <g class:list={['zip-labels', className]} font-size={size} data-label-size={size} aria-hidden="true">
+                    {placeZipLabels(tracked, size, selected?.zip).map(({ zip, center: [x, y] }) => <text x={x} y={y}>{zip}</text>)}
+                  </g>
+                ))}
+              </svg>
+              <span class="north mono" aria-label="North is up">↑ N</span>
+              {selectedShape && <button type="button" class="btn map-zoom" data-zoom={zipFrame([selectedShape]).join(' ')} hidden>Zoom to ZIP</button>}
+            </div>
+            <div class="legend">
+              <span class="label">Coverage</span>
+              <ul aria-label="Map legend">
+                {legend.map(([band, label]) => <li><i class={band} aria-hidden="true"></i>{label}</li>)}
+                <li><i class="stale" aria-hidden="true"></i>Stale</li>
+              </ul>
+            </div>
           </>
-        );
-      })()}
+        ) : <p class="muted no-shapes">Census boundaries are unavailable for the ZIPs in this territory.</p>}
+        {missing > 0 && frame && <p class="muted small">{num(missing)} {missing === 1 ? 'ZIP has' : 'ZIPs have'} no Census boundary in this map. Select {missing === 1 ? 'it' : 'them'} from the ZIP list.</p>}
+      </div>
+
+      <aside class="map-details" aria-label="ZIP details">
+        <form method="get" action={`${url.pathname}#zip-map`} class="zip-picker">
+          {carry.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+          <label>ZIP code
+            <select name={selectionParam}>
+              <option value="">All ZIPs in scope</option>
+              {rows.map(({ area, zip, value }) => <option value={value} selected={value === selected?.value}>{area.name.startsWith(zip) ? area.name : `${zip} · ${area.name}`}</option>)}
+            </select>
+          </label>
+          <button type="submit" class="btn">Show</button>
+        </form>
+
+        {selected && selectedArea ? (
+          <div class="selection">
+            <h3><span class="mono">{selected.zip}</span>{selectedName && <span class="city">{selectedName}</span>}</h3>
+            <p class="muted small">{COUNTY_LABEL[selectedArea.county]} County</p>
+            <dl>
+              <div><dt>Homes indexed</dt><dd>{num(selectedArea.homesIndexed)}</dd></div>
+              <div><dt>Coverage</dt><dd>{selected.completeness == null ? '—' : pct(selected.completeness)}</dd></div>
+              <div><dt>Expected parcels</dt><dd>{selectedArea.parcelsExpected ? `~${num(selectedArea.parcelsExpected)}` : '—'}</dd></div>
+              <div><dt>Last refresh</dt><dd>{relative(selectedArea.lastRefreshedAt, now)}</dd></div>
+            </dl>
+            {selectedArea.source && <p class="muted small">{SOURCE_LABEL[selectedArea.source]}{selectedArea.sourceYear ? ` · ${selectedArea.sourceYear}` : ''}</p>}
+            {propertyBrowser ? (
+              <a class="zip-action" href="#property-results">See matching properties <Icon name="arrow" size={15} /></a>
+            ) : (
+              <a class="zip-action" href={href('/properties', url, { zip: selected.zip, view: 'map' })}>Browse properties <Icon name="arrow" size={15} /></a>
+            )}
+          </div>
+        ) : (
+          <div class="selection">
+            <h3>Service territory</h3>
+            <dl>
+              <div><dt>ZIPs in scope</dt><dd>{num(rows.length)}</dd></div>
+              <div><dt>Homes indexed</dt><dd>{num(homes)}</dd></div>
+            </dl>
+            <p class="muted small">Choose a ZIP to see its coverage and property records.</p>
+          </div>
+        )}
+      </aside>
     </div>
-    <ul class="key">
-      <li><i style="background:var(--seq-5)"></i>≥ 97% complete</li>
-      <li><i style="background:var(--seq-4)"></i>93–97%</li>
-      <li><i style="background:var(--seq-3)"></i>80–93%</li>
-      <li><i style="background:var(--seq-2)"></i>40–80%</li>
-      <li><i style="background:var(--seq-1)"></i>&lt; 40%</li>
-      <li><i class="k-stale"></i>Stale (dashed)</li>
-      <li><i class="k-missing"></i>Not ingested</li>
-    </ul>
-  </aside>
+  )}
 </div>
 
 <script>
-  // Progressive enhancement: a click selects the tile and fills the detail card. Links still work without JS.
-  for (const map of document.querySelectorAll<HTMLElement>('[data-map]')) {
-    const card = map.querySelector<HTMLElement>('[data-card]')!;
-    map.addEventListener('click', (e) => {
-      const tile = (e.target as Element).closest<HTMLAnchorElement>('[data-tile]');
-      if (!tile || e.metaKey || e.ctrlKey) return;
-      e.preventDefault();
-      map.querySelectorAll('.tile.sel').forEach((t) => t.classList.remove('sel'));
-      tile.classList.add('sel');
-      const d = JSON.parse(tile.dataset.tile!);
-      const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-      card.innerHTML = `<h3>${esc(d.name)}</h3><dl>
-        <div><dt>County</dt><dd>${esc(d.county)}</dd></div>
-        <div><dt>Homes indexed</dt><dd>${esc(d.homes)} of ~${esc(d.expected)}</dd></div>
-        <div><dt>Completeness</dt><dd>${d.freshness === 'missing' ? 'Not ingested' : esc(d.completeness)}</dd></div>
-        <div><dt>Refreshed</dt><dd>${esc(d.refreshed)}</dd></div>
-        <div class="wide"><dt>Source</dt><dd>${esc(d.source)}</dd></div></dl>
-        <div class="links">${d.freshness === 'missing' ? `<a href="${esc(d.imp)}">Plan an import →</a>` : `<a href="${esc(d.properties)}">Properties →</a>`}<a href="${esc(d.coverage)}">Coverage →</a></div>`;
+  for (const map of document.querySelectorAll<HTMLElement>('[data-zip-map]')) {
+    const button = map.querySelector<HTMLButtonElement>('[data-zoom]');
+    const svg = map.querySelector('svg.geo');
+    if (!button || !svg) continue;
+    const full = svg.getAttribute('viewBox');
+    const zoom = button.dataset.zoom;
+    if (!full || !zoom || full === zoom) continue;
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const focused = svg.getAttribute('viewBox') === zoom;
+      svg.setAttribute('viewBox', focused ? full : zoom);
+      const scale = focused ? 1 : Number(zoom.split(' ')[2]) / Number(full.split(' ')[2]);
+      for (const labels of svg.querySelectorAll<SVGGElement>('[data-label-size]')) {
+        labels.setAttribute('font-size', String(Number(labels.dataset.labelSize) * scale));
+      }
+      button.textContent = focused ? 'Zoom to ZIP' : 'Show full map';
     });
   }
 </script>
 
 <style>
-  .tmap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 16px; align-items: start; }
-  .tiles { display: grid; gap: 8px; max-width: 560px; }
-  .tile {
-    position: relative; aspect-ratio: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 9px;
-    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.06); color: #fff; text-decoration: none; overflow: hidden;
+  .zip-map { container-type: inline-size; scroll-margin-top: 16px; }
+  .map-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .visual { display: grid; min-width: 0; gap: 10px; align-content: start; }
+  .map-stage {
+    position: relative; isolation: isolate; overflow: hidden; background: #171f2d;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
   }
-  .tile:hover { text-decoration: none; border-color: var(--text-1); }
-  .tile:focus-visible { outline: 2px solid var(--text-1); outline-offset: 1px; }
-  .tile.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  .tile.stale { border: 1.5px dashed var(--warn); }
-  .tile.missing { background: repeating-linear-gradient(45deg, #141d2e 0 5px, #2a3a55 5px 8px); color: var(--text-2); }
-  .z { font-family: var(--mono); font-size: var(--fs-md); font-weight: 500; line-height: 1.2; }
-  .c { font-size: var(--fs-xs); color: rgba(255, 255, 255, 0.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .p { margin-top: auto; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .missing .c { color: var(--text-3); }
-  /* Bright tiles take dark ink: white on the top two steps falls under 3:1. */
-  .bright .z, .bright .p { fill: #04121c; }
-  .bright .c { fill: rgba(4, 18, 28, 0.85); }
-  .clock { fill: #1b1400; stroke: var(--warn); stroke-width: 1.4; stroke-linecap: round; }
-  .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; font-size: var(--fs-sm); display: grid; gap: 12px; }
-  .card :global(h3) { font-size: var(--fs-md); margin-bottom: 10px; }
-  /* Label above value: long values ("Cook County Assessor 2024") wrap as a sentence, not a right-aligned column. */
-  .card :global(dl) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; margin: 0; }
-  .card :global(dl > div) { display: grid; gap: 1px; min-width: 0; }
-  .card :global(dl > div.wide) { grid-column: 1 / -1; }
-  .card :global(dt) { font: 500 11px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
-  .card :global(dd) { margin: 0; color: var(--text-1); font-variant-numeric: tabular-nums; }
-  .card :global(.links) { display: flex; justify-content: space-between; margin-top: 10px; }
-  .key { list-style: none; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--border); display: grid; gap: 5px; color: var(--text-2); font-size: var(--fs-xs); }
-  .key li { display: flex; gap: 8px; align-items: center; }
-  .key i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
-  .k-stale { border: 1.5px dashed var(--warn); }
-  .k-missing { background: repeating-linear-gradient(45deg, #141d2e 0 3px, #3a4a66 3px 5px); }
-  @media (max-width: 700px) { .tmap { grid-template-columns: minmax(0, 1fr); } }
+  .geo { width: 100%; display: block; height: clamp(255px, 64cqw, 500px); }
+  .geo path {
+    fill: var(--zip-fill, #2d3544); fill-rule: evenodd; stroke: var(--zip-stroke, #4f5b70);
+    stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+  }
+  .high { --zip-fill: var(--seq-5); --zip-stroke: #122133; }
+  .mid { --zip-fill: var(--seq-3); --zip-stroke: #123045; }
+  .low { --zip-fill: var(--seq-2); --zip-stroke: #65a9bf; }
+  .unknown { --zip-fill: #594c77; --zip-stroke: #aba0c5; }
+  .empty { --zip-fill: #465367; --zip-stroke: #a1afc1; }
+  .geo .stale path { stroke: var(--warn); stroke-dasharray: 3 2; }
+  .boundary { outline: none; }
+  .boundary:is(:hover, :focus-visible) path { fill: var(--accent-dim); stroke: var(--text-1); stroke-width: 2; stroke-dasharray: none; }
+  .geo .selected-outline { fill: none; stroke: var(--accent); stroke-width: 3; pointer-events: none; }
+  .zip-labels { font-family: var(--mono); font-weight: 600; fill: #fff; stroke: #111a27; stroke-width: 0.28em; stroke-linejoin: round; paint-order: stroke; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .labels-wide { display: none; }
+  .north { position: absolute; top: 10px; left: 10px; padding: 3px 7px; border-radius: var(--radius-sm); background: #171f2d; color: var(--text-1); font-size: var(--fs-xs); pointer-events: none; }
+  .map-zoom { position: absolute; top: 10px; right: 10px; font-size: var(--fs-xs); }
+  .map-zoom[hidden] { display: none; }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+  .legend ul { display: flex; flex-wrap: wrap; gap: 5px 13px; margin: 0; padding: 0; list-style: none; }
+  .legend li { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-size: var(--fs-xs); }
+  .legend i { display: inline-block; width: 11px; height: 11px; border: 1px solid var(--zip-stroke, #68768a); border-radius: 2px; background: var(--zip-fill, #2d3544); }
+  .legend .stale { border: 1px dashed var(--warn); background: transparent; }
+  .map-details { display: grid; align-content: start; gap: 16px; min-width: 0; }
+  .zip-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+  .zip-picker select { width: 100%; }
+  .selection { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 14px; }
+  .selection h3 { font-size: var(--fs-lg); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; }
+  .city { font-size: var(--fs-sm); font-weight: 600; }
+  .selection dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; margin: 8px 0; }
+  .selection dt { color: var(--text-2); font-size: var(--fs-xs); }
+  .selection dd { margin: 2px 0 0; font-size: var(--fs-md); font-weight: 650; font-variant-numeric: tabular-nums; }
+  .zip-action { display: inline-flex; align-items: center; gap: 6px; justify-self: start; margin-top: 3px; }
+  .no-shapes { padding: 12px 0; }
+  @container (min-width: 440px) {
+    .labels-wide { display: inline; }
+    .labels-compact { display: none; }
+  }
+  @container (min-width: 550px) {
+    .map-layout { grid-template-columns: minmax(0, 1fr) minmax(190px, 30%); }
+    .geo { height: clamp(280px, 50cqw, 500px); }
+  }
 </style>

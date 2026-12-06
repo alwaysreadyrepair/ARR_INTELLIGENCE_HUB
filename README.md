@@ -88,7 +88,7 @@ src/
     layout/Shell.astro     Sidebar, filter bar, banners, shared chart tooltip
     ui/                    Panel (owns ok/empty/error/stale), Kpi, Status, Skeleton, Icon
     charts/                Server-rendered SVG: Columns, Lines, BarList, Share (no chart library)
-    map/TerritoryMap.astro Schematic ZIP-tile map (placeholder for a real basemap)
+    map/TerritoryMap.astro Census ZIP boundaries with coverage shading and property links
     panels/                Self-loading panels used as server islands (WeatherDemand)
   pages/                   One file per route (pages/seo/* for SEO & AEO)
   domain/traffic.ts        Web Traffic models (ZoneDay, VisitDay, CrawlerDay, TrafficSnapshot, …)
@@ -283,7 +283,6 @@ Weather uses NOAA NCEI station observations and 1991–2020 climate normals for 
 
 - `weatherAreas` station and grid ids in `src/data/mock/dataset.ts` are unverified. Resolve the real NWS grid with
   `api.weather.gov/points/{lat},{lon}` before wiring the NWS repository.
-- The territory map is a schematic tile grid. Replace it with MapLibre and ZIP polygons, keeping the same props.
 - Trends need a monthly snapshot job. The panel shows its empty state until two snapshots exist.
 - Not built yet (needs Sera data): replacement sales by home age, failure rates, average ticket by ZIP, and
   weather event → lead → appointment → sale conversion.

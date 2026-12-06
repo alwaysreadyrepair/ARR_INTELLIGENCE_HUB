@@ -16,6 +16,7 @@ import { COUNTY_LABEL, HEATING_LABEL, num, pct, relative, SOURCE_LABEL } from '.
 import { ratio } from '../lib/stats.ts';
 import { weatherAreaFor, weatherStress } from '../lib/weather.ts';
 import { normalDelta, shareBuiltBefore } from '../lib/takeaway.ts';
+import { ZIP_BOUNDARY_SOURCE } from '../lib/zip-map.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
@@ -78,8 +79,8 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
   </div>
 
   <div class="grid split">
-    <Panel feature title="Territory map" subtitle="Coverage completeness by ZIP. Click a tile for detail." result={coverage} source="Coverage index (assessor extracts)">
-      {hasData(coverage) && <TerritoryMap areas={coverage.data} />}
+    <Panel feature title="Territory map" subtitle="Select a ZIP boundary to see its property coverage." result={coverage} source={`Coverage index (assessor extracts) · ${ZIP_BOUNDARY_SOURCE}`}>
+      {hasData(coverage) && <TerritoryMap areas={zips} />}
     </Panel>
     <Panel title="Housing profile" takeaway={profileTakeaway} subtitle={p ? `${p.label} · ${num(p.homes)} homes` : undefined} result={profile} source={g.source ? SOURCE_LABEL[g.source] : 'County assessor records'} emptyText="No homes match these filters.">
       {p && (

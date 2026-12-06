@@ -9,6 +9,7 @@ import { freshness, newest, STALE_AFTER_DAYS } from '../lib/freshness.ts';
 import { enumParam, href, readGlobalFilters } from '../lib/filters.ts';
 import { COUNTY_LABEL, date, num, pct, relative, SOURCE_LABEL } from '../lib/format.ts';
 import { ratio } from '../lib/stats.ts';
+import { ZIP_BOUNDARY_SOURCE } from '../lib/zip-map.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
@@ -34,8 +35,8 @@ const err = all.status === 'error' ? all.message : undefined;
     <Kpi label="Completeness" value={pct(ratio(zips.reduce((s, a) => s + a.homesIndexed, 0), zips.reduce((s, a) => s + (a.parcelsExpected ?? 0), 0)))} detail="Homes indexed ÷ residential parcels expected" error={err} />
   </div>
 
-  <Panel title="Coverage map" subtitle="Click a ZIP for its detail." result={all} source="Coverage index">
-    <TerritoryMap areas={zips} />
+  <Panel title="Coverage map" subtitle="Select a ZIP boundary to see its property coverage." result={all} source={`Coverage index · ${ZIP_BOUNDARY_SOURCE}`}>
+    <TerritoryMap areas={zips} selectionParam="area" />
   </Panel>
 
   <Panel title={kind === 'zip' ? 'Coverage by ZIP' : 'Coverage by township'} result={all} source="Coverage index, computed from indexed homes" flush emptyText="No coverage areas for this territory.">

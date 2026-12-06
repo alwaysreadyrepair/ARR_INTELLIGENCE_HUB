@@ -1,5 +1,7 @@
 # Third-party notices
 
+`src/data/geography/chicago-zctas-2020.json` contains 286 simplified Illinois ZCTAs from the U.S. Census Bureau's [2020 ZIP Code Tabulation Areas](https://www.census.gov/programs-surveys/geography/guidance/geo-areas/zctas.html). It uses the public-domain TIGERweb data distributed with the Airoom Market map, simplified with a 0.0006° tolerance and four-decimal coordinate precision. The geographies approximate USPS ZIP service areas.
+
 Parts of the SEO & AEO section are ported from OpenSEO (https://github.com/every-app/open-seo, commit 672a66c):
 
 - `src/lib/seo/match.ts`: brand-mention matching, markdown-to-text and citation cleanup, from `server/features/ai-visibility/services/aiVisibilityMatching.ts` and `providers/dataforseoEvidence.ts`.

@@ -5,12 +5,15 @@ import Kpi from '../components/ui/Kpi.astro';
 import Columns from '../components/charts/Columns.astro';
 import BarList from '../components/charts/BarList.astro';
 import Share from '../components/charts/Share.astro';
+import TerritoryMap from '../components/map/TerritoryMap.astro';
 import { load, hasData } from '../lib/load.ts';
+import { newest } from '../lib/freshness.ts';
 import { href, intParam, readGlobalFilters } from '../lib/filters.ts';
 import { HEATING_LABEL, num, pct, SOURCE_LABEL } from '../lib/format.ts';
 import { ratio } from '../lib/stats.ts';
 import type { HousingProfile } from '../repositories/types.ts';
 import { peakIndex, shareBuiltBefore } from '../lib/takeaway.ts';
+import { ZIP_BOUNDARY_SOURCE } from '../lib/zip-map.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
@@ -24,11 +27,14 @@ const builtBefore = (BUILT as readonly number[]).includes(intParam(url, 'builtBe
 const noPermitYears = (PERMIT as readonly number[]).includes(intParam(url, 'noPermitYears', 1, 50) ?? 0) ? intParam(url, 'noPermitYears', 1, 50)! : 15;
 const noPermitSince = `${now.getUTCFullYear() - noPermitYears}-01-01`;
 
-const [profile, compare, aged, snapshots] = await Promise.all([
+const [profile, compare, aged, snapshots, coverage] = await Promise.all([
   load(() => repos.markets.profile({ territory: g.territory, source: g.source }), { ...opts, isEmpty: (p) => p.homes === 0, asOf: (p) => p.asOf, staleKind: 'property' }),
   load(() => repos.markets.compareTerritories({ source: g.source }), opts),
   load(() => ageOnly ? ageOnly({ territory: g.territory, source: g.source, builtBefore }) : repos.markets.countByAgeAndPermit({ territory: g.territory, source: g.source, builtBefore, noPermitSince }), { ...opts, isEmpty: (c) => c.of === 0 }),
-  load(() => repos.markets.snapshotCount(), { ...opts, isEmpty: (n) => n < 2 })
+  load(() => repos.markets.snapshotCount(), { ...opts, isEmpty: (n) => n < 2 }),
+  load(async () => (await repos.coverage.list({ kind: 'zip' })).filter((area) => !g.territory || area.townshipId === g.territory), {
+    ...opts, asOf: (areas) => newest(areas.map((area) => area.lastRefreshedAt))
+  })
 ]);
 const p = hasData(profile) ? profile.data : null;
 const heatColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-muted)'];
@@ -41,6 +47,9 @@ const topHeat = p ? [...p.byHeatingType].filter((h) => h.type !== 'unknown' && h
 const sizeTakeaway = p && topHeat ? `${pct(ratio(topHeat.homes, p.homes))} heat with ${(HEATING_LABEL[topHeat.type] ?? topHeat.type).toLowerCase()}; ${pct(ratio(p.centralAir.yes, p.homes))} have central air.` : undefined;
 ---
 <Shell title="Market Intelligence" question="What kinds of homes are in each territory, how old they are, and where equipment is most likely due, with every input shown.">
+  <Panel feature title="Market map by ZIP" subtitle="Choose a ZIP to see coverage and browse its properties. The housing profile below follows the township and source filters." result={coverage} source={`Coverage index · ${ZIP_BOUNDARY_SOURCE}`} emptyText="No ZIP codes are in scope for this territory.">
+    {hasData(coverage) && <TerritoryMap areas={coverage.data} />}
+  </Panel>
   <div class="grid cols-4">
     <Kpi label="Homes in scope" value={p ? num(p.homes) : '—'} detail={p?.label} error={profile.status === 'error' ? profile.message : undefined} />
     <Kpi label="Median year built" value={p?.medianYearBuilt ? String(p.medianYearBuilt) : '—'} detail={p ? `${num(p.yearBuiltUnknown)} homes with no year on record` : undefined} error={profile.status === 'error' ? profile.message : undefined} />
@@ -50,7 +59,7 @@ const sizeTakeaway = p && topHeat ? `${pct(ratio(topHeat.homes, p.homes))} heat 
 
   <Panel title={ageOnly ? 'Older homes' : 'Older homes without a recent HVAC permit'} subtitle={ageOnly ? 'Estimated count for the selected build year.' : 'A transparent count, not a score. Change the inputs to see how it moves.'} result={aged} source={ageOnly ? sourceLabel : `${sourceLabel} · Cook County permits`}>
     <form class="inputs" method="get">
-      {['territory', 'range', 'source', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
+      {['territory', 'range', 'source', 'simulate', 'zip'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
       <label>Built before<select name="builtBefore" onchange="this.form.requestSubmit()">{BUILT.map((y) => <option selected={y === builtBefore}>{y}</option>)}</select></label>
       {!ageOnly && <label>No HVAC permit in<select name="noPermitYears" onchange="this.form.requestSubmit()">{PERMIT.map((y) => <option value={y} selected={y === noPermitYears}>{y}+ years (since {now.getUTCFullYear() - y})</option>)}</select></label>}
       <noscript><button class="btn" type="submit">Update</button></noscript>

@@ -1,8 +1,8 @@
 import type { County, SourceId } from '../../domain/types.ts';
 
 /* ARR's service area as ZIP → township → county. The geography is real. Every count, date and completeness figure
- * generated from it is MOCK. `era` shapes the synthetic housing stock (median year built); `tile` places the ZIP on
- * the schematic territory map (col 0 = west, row 0 = north). It is a layout grid, not a projection. */
+ * generated from it is MOCK. `era` shapes the synthetic housing stock (median year built); `tile` is a legacy
+ * grid position carried by the coverage record. */
 
 export interface ZipSeed {
   zip: string;
