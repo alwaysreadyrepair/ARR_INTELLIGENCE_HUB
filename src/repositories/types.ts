@@ -21,6 +21,7 @@ import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, Re
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
 import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
+import type { ClientDetail, ClientOverview, ClientQuery, ClientSummary } from '../domain/clients.ts';
 
 export interface Page<T> {
   items: T[];
@@ -182,6 +183,14 @@ export interface TrafficRepository {
   notFound(): Promise<{ window: Window; rows: NotFoundPath[] } | null>;
 }
 
+/** ARR clients mirrored from Sera (read-only; Sera stays the system of record). */
+export interface ClientRepository {
+  overview(): Promise<ClientOverview>;
+  search(query: ClientQuery): Promise<Page<ClientSummary>>;
+  /** Null when no Sera event mentions this customer. */
+  get(id: string): Promise<ClientDetail | null>;
+}
+
 export interface Repositories {
   /** 'mock' or 'supabase' — shown in the UI so nobody mistakes demo numbers for real ones. */
   kind: 'mock' | 'supabase';
@@ -200,4 +209,5 @@ export interface Repositories {
   quality: QualityRepository;
   projects: ProjectRepository;
   audit: AuditRepository;
+  clients: ClientRepository;
 }

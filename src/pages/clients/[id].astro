@@ -1,0 +1,122 @@
+---
+/* One client: what Sera has told us about them, newest first. Read-only; changes happen in Sera. */
+import Shell from '../../components/layout/Shell.astro';
+import Panel from '../../components/ui/Panel.astro';
+import Kpi from '../../components/ui/Kpi.astro';
+import { load, hasData, type Loaded } from '../../lib/load.ts';
+import { href } from '../../lib/filters.ts';
+import { date, dateTime, num, relative, usd } from '../../lib/format.ts';
+import { canSeeClientContact, forRole } from '../../lib/crm/clients.ts';
+import { EVENT_LABEL, isClientId } from '../../domain/clients.ts';
+
+const { repos, now, simulate, user } = Astro.locals;
+const url = Astro.url;
+const id = Astro.params.id ?? '';
+const SOURCE = repos.kind === 'supabase' ? 'Sera webhooks · Supabase client mirror' : 'Mock clients (demo data)';
+
+const result = await load(async () => {
+  if (!isClientId(id)) return null;
+  const d = await repos.clients.get(id);
+  return d && { ...d, summary: forRole(d.summary, user.role) };
+}, { simulate, now, isEmpty: (d) => d == null, asOf: (d) => d?.summary.lastSeenAt ?? null });
+if (result.status === 'empty') Astro.response.status = 404;
+
+const d = hasData(result) ? result.data : null;
+const s = d?.summary;
+const part = <T,>(xs: T[] | undefined): Loaded<T[]> =>
+  result.status === 'error' ? result : xs?.length ? { status: 'ok', data: xs, asOf: s?.lastSeenAt ?? null } : { status: 'empty', asOf: s?.lastSeenAt ?? null };
+const contactRole = canSeeClientContact(user.role);
+const actor = (a: string | null, via: string | null) => [a, via?.replace('_', ' ')].filter(Boolean).join(' · ');
+---
+<Shell title={s ? 'Client' : 'Client not found'} question={s ? `Sera customer ${s.id}` : 'This Sera customer ID isn’t in the mirror.'} filters={{}}>
+  <p><a href={href('/clients', url)}>← All clients</a></p>
+
+  {!s && <Panel title="Client" result={result} source={SOURCE} emptyText="No Sera event mentions this customer. Check the ID, or wait for Sera to send one." />}
+
+  {s && <>
+    {s.mergedInto && <p class="note">Sera merged this record into <a class="mono" href={href(`/clients/${encodeURIComponent(s.mergedInto)}`, url)}>{s.mergedInto}</a>.</p>}
+
+    <div class="grid cols-4">
+      <Kpi label="Membership" value={s.membership === 'active' ? 'Member' : s.membership === 'expired' ? 'Expired' : 'None'} detail={s.membershipRenewsAt ? `Renews ${date(s.membershipRenewsAt)}` : undefined} />
+      <Kpi label="Visits" value={num(s.appointmentsCompleted)} detail={`${num(s.jobs)} jobs · last ${s.lastServiceAt ? date(s.lastServiceAt) : 'none'}`} />
+      <Kpi label="Quotes accepted" value={`${num(s.quotesAccepted)} of ${num(s.quotesProposed)}`} detail={s.openQuoteValue > 0 ? `${usd(s.openQuoteValue)} proposed, not accepted` : 'Nothing open'} />
+      <Kpi label="Paid" value={usd(s.paidTotal)} detail={`${num(s.paidInvoices)} invoices${s.failedPayments ? ` · ${num(s.failedPayments)} failed payments` : ''}`} />
+    </div>
+
+    <div class="grid split">
+      <Panel title="Activity" subtitle={`${num(d!.timeline.length)} Sera events, newest first`} result={part(d!.timeline)} source={SOURCE} emptyText="No events yet." flush>
+        <ol class="timeline">
+          {d!.timeline.map((e) => (
+            <li>
+              <span class="mono small when" title={dateTime(e.at)}>{date(e.at)}</span>
+              <span>
+                <strong>{EVENT_LABEL[e.type] ?? e.type}</strong>
+                {e.amount != null && <> · {usd(e.amount)}</>}
+                {e.detail && <span class="muted"> · {e.detail.replaceAll('_', ' ')}</span>}
+                <br /><span class="muted small">{actor(e.actor, e.via)}{e.jobId && <> · <span class="mono">{e.jobId}</span></>}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </Panel>
+
+      <div class="stack">
+        <Panel title="Contact" source={SOURCE}>
+          {contactRole
+            ? s.contact
+              ? <dl class="facts"><dt>Name</dt><dd>{s.contact.name ?? '—'}</dd><dt>Email</dt><dd>{s.contact.email ?? '—'}</dd><dt>Phone</dt><dd>{s.contact.phone ?? '—'}</dd></dl>
+              : <p class="muted small">Not loaded yet. Sera’s webhooks don’t carry names, phones or emails; they arrive with a contact export or the Sera API.</p>
+            : <p class="muted small">Contact details are visible to operators and administrators.</p>}
+          <dl class="facts">
+            <dt>First seen</dt><dd>{date(s.firstSeenAt)}</dd>
+            <dt>Last activity</dt><dd>{relative(s.lastSeenAt, now)}</dd>
+            <dt>Addresses</dt><dd>{num(s.addresses)}</dd>
+          </dl>
+        </Panel>
+
+        <Panel title="Memberships" result={part(d!.memberships)} source={SOURCE} emptyText="No membership events.">
+          <ul class="plain">
+            {d!.memberships.map((m) => <li><span class="tag">{m.status}</span> {m.price != null && usd(m.price)} · {date(m.startsAt)} → {date(m.endsAt)}{m.renewsAt && <span class="muted small"> · renews {date(m.renewsAt)}</span>}</li>)}
+          </ul>
+        </Panel>
+      </div>
+    </div>
+
+    <Panel title="Appointments" result={part(d!.appointments)} source={SOURCE} emptyText="No appointment events." flush>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Window</th><th>Status</th><th>Job</th><th class="num">Technicians</th></tr></thead>
+        <tbody>{d!.appointments.map((a) => <tr><td>{dateTime(a.windowStart)}</td><td>{a.status}{a.completedAt && <span class="muted small"> · {dateTime(a.completedAt)}</span>}</td><td class="mono small">{a.jobId ?? '—'}</td><td class="num">{num(a.technicians)}</td></tr>)}</tbody>
+      </table></div>
+    </Panel>
+
+    <div class="grid split">
+      <Panel title="Quotes" subtitle="Amounts are ARR-internal" result={part(d!.quotes)} source={SOURCE} emptyText="No quote events." flush>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Proposed</th><th>Status</th><th class="num">Total</th></tr></thead>
+          <tbody>{d!.quotes.map((x) => <tr><td>{date(x.proposedAt)}</td><td>{x.status}{x.acceptedAt && <span class="muted small"> · {date(x.acceptedAt)}</span>}</td><td class="num">{usd(x.total)}</td></tr>)}</tbody>
+        </table></div>
+      </Panel>
+      <Panel title="Invoices" subtitle="Amounts are ARR-internal" result={part(d!.invoices)} source={SOURCE} emptyText="No invoice events." flush>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Invoice</th><th>Status</th><th class="num">Total</th></tr></thead>
+          <tbody>{d!.invoices.map((i) => <tr><td class="mono small">{i.id}</td><td>{i.status ?? 'unpaid'}{i.paidAt && <span class="muted small"> · {date(i.paidAt)}</span>}{i.lastPaymentFailedAt && <span class="tag warn">payment failed</span>}</td><td class="num">{usd(i.total)}</td></tr>)}</tbody>
+        </table></div>
+      </Panel>
+    </div>
+  </>}
+</Shell>
+
+<style>
+  .split { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); } }
+  .stack { display: grid; gap: 16px; }
+  .note { padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); }
+  .timeline { list-style: none; margin: 0; padding: 0; max-height: 34rem; overflow-y: auto; }
+  .timeline li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; padding: 10px 18px; border-top: 1px solid var(--border); }
+  .when { color: var(--text-2); padding-top: 2px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 8px 0 0; }
+  .facts dt { color: var(--text-2); font-size: var(--fs-sm); }
+  .facts dd { margin: 0; }
+  .tag.warn { color: var(--serious); margin-left: 6px; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+</style>

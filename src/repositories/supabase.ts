@@ -1,6 +1,15 @@
 import { COUNTY_LABEL } from '../lib/format.ts';
 import type { Basement, CentralAir, County, CoverageArea, HeatingType, Property, SourceId, Stories } from '../domain/types.ts';
-import type { HousingProfile, Repositories } from './types.ts';
+import type { HousingProfile, Page, Repositories } from './types.ts';
+import { isClientId, type ClientDetail, type ClientOverview, type ClientSummary } from '../domain/clients.ts';
+
+/** PostgREST returns numeric columns as JSON numbers, but be strict: a summed numeric can arrive as a string. */
+const MONEY_KEYS = new Set(['openQuoteValue', 'paidTotal']);
+function numbers<T extends object>(row: T): T {
+  const out = { ...row } as Record<string, unknown>;
+  for (const k of MONEY_KEYS) if (typeof out[k] === 'string') out[k] = Number(out[k]);
+  return out as T;
+}
 import { visualCrossingWeather } from './weather.ts';
 import { noaaWeather } from './noaa-weather.ts';
 import { createCookPermitReader, normalizeCookPin } from '../lib/cook-permits.ts';
@@ -179,7 +188,7 @@ export function supabaseRepositories(
   const rows = <T>(table: string, params: URLSearchParams, count?: Count) =>
     request<T[]>(`${table}?${params}`, count ? { headers: { Prefer: `count=${count}` } } : undefined);
 
-  const rpc = async <T>(name: string, params: Record<string, string | null>) =>
+  const rpc = async <T>(name: string, params: Record<string, string | number | null>) =>
     (await request<T>(`rpc/${name}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params)
@@ -344,6 +353,18 @@ export function supabaseRepositories(
     },
     quality: { async list() { return []; } },
     projects: { async list() { return []; } },
-    audit: { async recent() { return []; } }
+    audit: { async recent() { return []; } },
+    clients: {
+      overview: () => rpc<ClientOverview>('hub_clients_overview', {}).then(numbers),
+      search: (q) => rpc<Page<ClientSummary>>('hub_clients_search', {
+        p_q: q.q?.trim().slice(0, 80) || null, p_membership: q.membership ?? null, p_flag: q.flag ?? null,
+        p_sort: q.sort ?? 'lastSeen', p_dir: q.dir ?? 'desc', p_page: q.page ?? 1, p_page_size: q.pageSize ?? 50
+      }).then((page) => ({ ...page, items: page.items.map(numbers) })),
+      async get(id) {
+        if (!isClientId(id)) return null;
+        const detail = await rpc<ClientDetail | null>('hub_client_detail', { p_id: id });
+        return detail ? { ...detail, summary: numbers(detail.summary) } : null;
+      }
+    }
   };
 }

@@ -46,6 +46,8 @@ months old, and Will County has never been ingested.
 | `/` | Overview: KPIs, territory map, housing profile, weather vs. demand, coverage freshness, jobs, quality alerts, activity |
 | `/properties` | Search by address/PIN; filter by ZIP, township, year built, sq ft, stories, heating, central air, basement, last HVAC permit, source |
 | `/properties/[id]` | One home: facts, manual overrides, source-release history, permits, sales (internal), weather area |
+| `/clients` | ARR clients mirrored from Sera (read-only): members, open quotes, paid invoices, failed payments; search by Sera ID, filter by membership and activity |
+| `/clients/[id]` | One client: Sera event timeline, appointments, quotes, invoices, memberships; contact fields only for operators and admins |
 | `/markets` | Housing stock by territory: age, size, heating, central air, "older homes with no recent permit" (inputs shown), territory comparison, trends (empty until 2+ snapshots) |
 | `/weather` | HDD/CDD vs. 1991–2020 normal, extreme days, freeze events, precip/snow, NWS alerts, 7-day forecast, daily temps, weather vs. demand |
 | `/coverage` | Coverage by ZIP or township: completeness, freshness, missing-field rates, source year, "Refresh area" → import planner |

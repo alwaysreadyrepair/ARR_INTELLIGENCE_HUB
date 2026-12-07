@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { collectVault, decodeVault, encodeVault, vaultKey, vaultRowCount, type FetchPage, type VaultTable } from './vault.ts';
+
+const rows = (table: VaultTable, n: number) =>
+  Array.from({ length: n }, (_, i) => ({ _key: `${table}:${String(i).padStart(4, '0')}`, id: i }));
+
+function server(data: Partial<Record<VaultTable, { _key: string }[]>>): FetchPage {
+  return async (table, after, limit) => (data[table] ?? []).filter((r) => r._key > after).slice(0, limit);
+}
+
+test('vault: reads every table across pages, strips keys, and round-trips through gzip', async () => {
+  const fetch = server({ 'crm.sera_records': rows('crm.sera_records', 5), 'public.sera_events': rows('public.sera_events', 2) });
+  const doc = await collectVault(fetch, '2026-12-07T20:00:00.000Z', 'production', 2);
+  assert.equal(doc.tables['crm.sera_records'].count, 5);
+  assert.deepEqual(doc.tables['crm.sera_records'].rows.map((r) => r.id), [0, 1, 2, 3, 4]);
+  assert.equal(doc.tables['public.sera_customers'].count, 0);
+  assert.ok(doc.tables['public.sera_events'].rows.every((r) => !('_key' in r)));
+  assert.equal(vaultRowCount(doc), 7);
+  assert.deepEqual(decodeVault(encodeVault(doc)), doc);
+});
+
+test('vault: refuses pages that do not move forward', async () => {
+  const stuck: FetchPage = async () => [{ _key: 'a' }, { _key: 'a' }];
+  await assert.rejects(collectVault(stuck, '2026-12-07T20:00:00Z', 'staging', 2), /out of order/);
+});
+
+test('vault: keys are per run, by day, and a tampered file is rejected', () => {
+  assert.equal(vaultKey('production', '2026-12-07T20:00:00Z'), 'production/crm/vault/2026-12-07/2026-12-07T20-00-00-000Z.json.gz');
+  assert.throws(() => vaultKey('../x', '2026-12-07T20:00:00Z'), /plain name/);
+  const doc = { version: 1, takenAt: 'x', environment: 'staging', tables: { 'crm.sera_records': { count: 2, rows: [{}] }, 'public.sera_events': { count: 0, rows: [] }, 'public.sera_customers': { count: 0, rows: [] } } };
+  assert.throws(() => decodeVault(encodeVault(doc as never)), /don't match its count/);
+  assert.throws(() => decodeVault(Buffer.from('nope')), /not gzipped JSON/);
+});

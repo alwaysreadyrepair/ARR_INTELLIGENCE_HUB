@@ -8,6 +8,8 @@ import { decadeOf, median, SQFT_BANDS, sqftBand } from '../../lib/stats.ts';
 import type { HousingProfile, Page, PropertyQuery, Repositories, TerritoryFilter } from '../types.ts';
 import { mockSeoRepository } from './seo.ts';
 import { mockTrafficRepository } from './traffic.ts';
+import { buildMockClients } from '../../data/mock/clients.ts';
+import { matchesClient, overviewOf, sortClients } from '../../lib/crm/clients.ts';
 
 const HEATING_ORDER: HeatingType[] = ['forced-air-gas', 'boiler', 'heat-pump', 'electric', 'other', 'unknown'];
 
@@ -173,7 +175,22 @@ export function createMockRepositories(data: MockDataset): Repositories {
       async recent(limit) {
         return [...data.audit].sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
       }
-    }
+    },
+    clients: (() => {
+      let built: ReturnType<typeof buildMockClients> | null = null;
+      const clients = () => (built ??= buildMockClients(data.now));
+      return {
+        async overview() { return overviewOf(clients(), data.now); },
+        async search(q) {
+          const pageSize = Math.min(200, Math.max(1, q.pageSize ?? 50));
+          const page = Math.max(1, q.page ?? 1);
+          const hits = clients().filter((c) => matchesClient(c.summary, q, data.now, c.quotes.filter((x) => x.status === 'proposed').length));
+          const items = sortClients(hits.map((c) => c.summary), q).slice((page - 1) * pageSize, page * pageSize);
+          return { items, total: hits.length, page, pageSize };
+        },
+        async get(id) { return clients().find((c) => c.summary.id === id) ?? null; }
+      };
+    })()
   };
 }
 

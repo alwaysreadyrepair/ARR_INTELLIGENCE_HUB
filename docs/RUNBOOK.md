@@ -130,6 +130,19 @@ SNAPSHOT_ENVIRONMENT=staging npm run refresh:publish -- traffic
 
 **Snapshot rollback.** Find the desired S3 version ID in the bucket's object versions and use `npm run snapshot -- rollback seo staging <version-id>`. Rollback makes the specified version current through a conditional write. The operator needs permission to read prior versions and publish. Routine refresh tasks can read and write the current object for their report only. Web tasks can read both current objects.
 
+## Client mirror and vault (Sera)
+
+Sera remains the system of record. The Hub only reads from it. The Supabase edge function `sera-webhook` verifies each Sera webhook and stores it verbatim in `public.sera_events`. [crm-sera-mirror.sql](../infra/supabase/crm-sera-mirror.sql) builds the private `crm` schema on top of those stored events:
+
+- The `crm-process-sera-events` pg_cron job runs every five minutes. It merges new deliveries into `crm.sera_records`, one row per Sera record. A newer event's value wins, and an older event only fills fields that are empty, so events can be replayed safely. Typed views sit on top: `crm.customers`, `crm.appointments`, `crm.quotes`, `crm.invoices`, `crm.payments` and `crm.memberships`.
+- Each event's result is recorded on its row. To check progress, look at `processed_at` and `process_error` on `public.sera_events`, and at `crm.sync_runs`. To replay an event, set its `processed_at` back to null. Lock conflicts are left unprocessed and retried on the next run. An event type the processor doesn't handle is recorded with an error, and the other events keep processing.
+- Only `service_role` can read the `crm` schema and the export functions. Webhooks don't carry names or contact details. Those come from the CustomerContactReport export (`public.sera_customers`), and later from the Sera API (`api.sera.tech/v1`, Bearer key, not configured yet).
+- The `/clients` pages read three functions from [crm-clients-api.sql](../infra/supabase/crm-clients-api.sql): `hub_clients_overview`, `hub_clients_search` and `hub_client_detail`, over the `crm.client_summary` view. They are read-only and executable only by `service_role`. Re-apply the file after changing the view; the mock repository mirrors the same rollups in `src/lib/crm/clients.ts`.
+
+The vault is the backup to restore from. `npm run crm:vault` reads the mirror, the raw events and the contact export through `public.crm_vault_page`, checks that the file reads back correctly, and writes one gzipped JSON file to `<env>/crm/vault/<day>/<time>.json.gz` in the snapshot bucket. It never overwrites a file. Add `-- --out file.json.gz` to write a local file instead. When a Supabase secret is configured, the stack defines `CrmVaultTask`, scheduled daily at 08:00 UTC with the other refresh schedules (`EnableRefreshSchedules`). Its role can only add objects under that vault prefix. Vault files expire after 400 days.
+
+To restore, read a vault file with `decodeVault` from `src/lib/crm/vault.ts`. It rejects files whose row counts don't match. Load the `public.sera_events` rows, clear `processed_at`, and run `select crm.process_sera_events(5000);` until it returns 0. The mirror rebuilds from the raw events alone.
+
 ## Cutover and rollback
 
 - Stage sign-in, access controls, snapshot reads, one scheduled refresh per report, and version restore before moving production traffic. Capture the origin DNS and its TTL before changes.

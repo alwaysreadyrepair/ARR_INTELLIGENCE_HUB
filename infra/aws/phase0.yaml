@@ -244,6 +244,13 @@ Resources:
         RestrictPublicBuckets: true
       VersioningConfiguration:
         Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireClientVault
+            Status: Enabled
+            Prefix: !Sub '${EnvironmentName}/crm/vault/'
+            ExpirationInDays: 400
+            NoncurrentVersionExpiration: { NoncurrentDays: 30 }
   SnapshotBucketPolicy:
     Type: AWS::S3::BucketPolicy
     Properties:
@@ -741,6 +748,65 @@ Resources:
           LogConfiguration:
             LogDriver: awslogs
             Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: ga4 }
+  CrmVaultExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: HasSupabaseSecret
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: ReadSupabaseSecret
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: [{ Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref SupabaseSecretArn }]
+  CrmVaultRole:
+    Type: AWS::IAM::Role
+    Condition: HasSupabaseSecret
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Writes the nightly client vault, a restorable copy of the Sera data mirrored in Supabase.
+        must: Only add new objects under this environment's crm/vault prefix; never read or overwrite reports.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      Policies:
+        - PolicyName: WriteClientVault
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/crm/vault/*'
+  CrmVaultTask:
+    Type: AWS::ECS::TaskDefinition
+    Condition: HasSupabaseSecret
+    Properties:
+      Family: !Sub '${AWS::StackName}-crm-vault'
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      Cpu: '256'
+      Memory: '1024'
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !GetAtt CrmVaultExecutionRole.Arn
+      TaskRoleArn: !GetAtt CrmVaultRole.Arn
+      ContainerDefinitions:
+        - Name: vault
+          Image: !Ref ImageUri
+          Essential: true
+          Command: [node, --experimental-strip-types, scripts/crm-vault.ts]
+          Environment:
+            - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
+            - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
+            - { Name: SUPABASE_URL, Value: !Ref SupabaseUrl }
+          Secrets:
+            - { Name: SUPABASE_SECRET_KEY, ValueFrom: !Ref SupabaseSecretArn }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: crm-vault }
   ScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
     Properties:
@@ -768,6 +834,7 @@ Resources:
                   - !Ref SeoRefreshTask
                   - !Ref TrafficRefreshTask
                   - !If [HasGa4Collector, !Ref Ga4RefreshTask, !Ref 'AWS::NoValue']
+                  - !If [HasSupabaseSecret, !Ref CrmVaultTask, !Ref 'AWS::NoValue']
                 Condition:
                   ArnEquals: { 'ecs:cluster': !GetAtt Cluster.Arn }
               - Effect: Allow
@@ -777,6 +844,8 @@ Resources:
                   - !GetAtt SeoRefreshRole.Arn
                   - !GetAtt TrafficRefreshRole.Arn
                   - !If [HasGa4Collector, !GetAtt Ga4RefreshRole.Arn, !Ref 'AWS::NoValue']
+                  - !If [HasSupabaseSecret, !GetAtt CrmVaultExecutionRole.Arn, !Ref 'AWS::NoValue']
+                  - !If [HasSupabaseSecret, !GetAtt CrmVaultRole.Arn, !Ref 'AWS::NoValue']
                 Condition:
                   StringEquals: { 'iam:PassedToService': ecs-tasks.amazonaws.com }
   SeoRefreshSchedule:
@@ -837,6 +906,26 @@ Resources:
           PlatformVersion: LATEST
           NetworkConfiguration:
             AwsvpcConfiguration: { AssignPublicIp: ENABLED, Subnets: !Ref PublicSubnets, SecurityGroups: [!Ref TaskGroup] }
+  CrmVaultSchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: HasSupabaseSecret
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      Name: !Sub '${AWS::StackName}-crm-vault'
+      State: !If [SchedulingEnabled, ENABLED, DISABLED]
+      ScheduleExpression: 'cron(0 8 * * ? *)'
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 1, MaximumEventAgeInSeconds: 3600 }
+        EcsParameters:
+          TaskDefinitionArn: !Ref CrmVaultTask
+          LaunchType: FARGATE
+          PlatformVersion: LATEST
+          NetworkConfiguration:
+            AwsvpcConfiguration: { AssignPublicIp: ENABLED, Subnets: !Ref PublicSubnets, SecurityGroups: [!Ref TaskGroup] }
 Outputs:
   HubUrl:
     Value: !Sub 'https://${HubHostname}'
@@ -860,6 +949,9 @@ Outputs:
   Ga4RefreshRoleArn:
     Condition: HasGa4Collector
     Value: !GetAtt Ga4RefreshRole.Arn
+  CrmVaultTaskArn:
+    Condition: HasSupabaseSecret
+    Value: !Ref CrmVaultTask
   TaskSecurityGroupId:
     Value: !Ref TaskGroup
   RefreshLogGroup:
