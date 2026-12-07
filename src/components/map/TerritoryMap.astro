@@ -34,7 +34,6 @@ const tracked = shapes.filter(({ zip }) => byZip.has(zip));
 const selectedShape = tracked.find(({ zip }) => zip === selected?.zip);
 const frame = tracked.length ? zipFrame(tracked) : undefined;
 const googleKey = frame && process.env.GOOGLE_MAPS_API_KEY?.trim();
-if (googleKey) Astro.locals.googleMapsEnabled = true;
 const labelLayers = frame ? [
   { className: 'labels-wide', size: Math.round(frame[2] / 54) },
   { className: 'labels-compact', size: Math.round(frame[2] / 34) }
