@@ -183,7 +183,12 @@ week back to 26 weeks, so a daily rankings run doesn't push the half-year trend 
 **What each step does.**
 - `audit` (free): robots.txt (AI crawlers blocked?), sitemap, `/llms.txt`, then every sitemap page: title, meta
   description, H1, word count, canonical, noindex, JSON-LD types, FAQ content without FAQPage schema, images without
-  alt text, duplicate titles. Findings that matter mostly to AI engines are tagged AEO.
+  alt text, duplicate titles. Findings that matter mostly to AI engines are tagged AEO. The crawl then follows
+  internal links, so pages missing from the sitemap are found, and reports link structure: pages no other page
+  links to (orphans), pages with one internal link, links to broken or redirecting pages, dead external links
+  (404/410/5xx only; 403 and timeouts usually mean a bot was refused) and links with no anchor text. Internal links
+  are compared without their query string, because on the site a query only pages through CMS lists; those
+  paginated lists are read for their links but not audited as pages of their own.
 - `search-console` (free): Google Search Console for `GSC_PROPERTY` (`sc-domain:alwaysreadyrepair.com` by default):
   16 months of clicks and impressions by day, plus search terms and pages for the last 28 days and the 28 before.
   Setup, once: create a service account in Google Cloud, enable the Search Console API, download its JSON key, and

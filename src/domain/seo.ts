@@ -223,6 +223,10 @@ export interface AuditPage {
   canonical: string | null;
   noindex: boolean;
   schemaTypes: string[];
+  /** Distinct other crawled pages linking here. Older snapshots have none. */
+  inlinks?: number;
+  /** Listed in the sitemap, rather than found only by following links. Older snapshots have none. */
+  inSitemap?: boolean;
   issues: AuditIssue[];
 }
 
@@ -233,6 +237,8 @@ export interface SiteAudit {
   pagesInSitemap: number | null;
   robots: { present: boolean; blockedAiBots: string[]; sitemapListed: boolean };
   llmsTxt: boolean;
+  /** Distinct off-site URLs whose status was checked for broken links. Older snapshots have none. */
+  externalLinksChecked?: number;
   /** Site-wide findings (robots, llms.txt, sitemap). Page findings live on each page. */
   siteIssues: AuditIssue[];
   pages: AuditPage[];
