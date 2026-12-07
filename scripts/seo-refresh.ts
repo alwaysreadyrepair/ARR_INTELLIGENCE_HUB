@@ -322,7 +322,7 @@ async function runRankings(): Promise<RankObservation[]> {
   return pool(rankJobs, 5, async ({ k, m, device }) => {
     const r = await client!.post(PATH.organic, organicTask(k.keyword, m.locationName, RANK_DEPTH, false, device));
     cost('rankings', r.cost);
-    const parsed = parseOrganic(r.result, SITE_DOMAIN);
+    const parsed = parseOrganic(r.result, SITE_DOMAIN, BRAND.names);
     // Competitor discovery counts desktop only, so adding mobile doesn't double everyone's count.
     if (device === 'desktop') for (const d of new Set(parsed.top10)) top10Counts.set(d, (top10Counts.get(d) ?? 0) + 1);
     noteNames(parsed.packNames);
@@ -456,7 +456,7 @@ async function runCompetitors(competitors: SeoBrand[], ranks: RankObservation[] 
       client!.post(PATH.backlinks, { target: b.domain, include_subdomains: true }).then((r) => (cost('competitors', r.cost), parseBacklinks(r.result)))
     ]);
     // Desktop only, to match how top10Counts is counted.
-    const appearances = b.own ? (ranks ?? []).filter((r) => r.device !== 'mobile' && r.position != null && r.position <= 10).length : (top10Counts.get(b.domain) ?? 0);
+    const appearances = b.own ? (ranks ?? []).filter((r) => r.device !== 'mobile' && (r.organic ?? r.position) != null && (r.organic ?? r.position)! <= 10).length : (top10Counts.get(b.domain) ?? 0);
     return { domain: b.domain, name: b.name, own: b.own, ...rank, ...links, trackedAppearances: appearances };
   });
 }
