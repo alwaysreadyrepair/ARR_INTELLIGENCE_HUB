@@ -1,5 +1,5 @@
-/* CSV downloads for the position-tracking reports. Each takes the same query string as its page, so the file holds
- * exactly the rows on screen (all pages of them). Read-only, like everything else in the Hub. */
+/* CSV downloads from the protected SEO snapshot. Position-tracking exports respect the page filters. Search
+ * Console exports contain the full collected query or page set for the displayed period. */
 import type { APIRoute } from 'astro';
 import { loadTracking } from '../../../lib/seo/page.ts';
 import { cannibalization, ourUrls, pageStats, tagStats, targetStats, toCsv } from '../../../lib/seo/tracking.ts';
@@ -9,8 +9,26 @@ const REPORTS = ['rankings', 'pages', 'cannibalization', 'tags', 'locations', 'c
 type Report = (typeof REPORTS)[number];
 
 const r2 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 100) / 100);
+const csvDownload = (name: string, csv: string) => new Response(csv, {
+  headers: {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${name}.csv"`,
+    'Cache-Control': 'no-store'
+  }
+});
 
 export const GET: APIRoute = async ({ params, url, locals }) => {
+  if (params.report === 'search-console-queries' || params.report === 'search-console-pages') {
+    const gsc = await locals.repos.seo.searchConsole().catch(() => null);
+    if (!gsc) return new Response('No Search Console data loaded yet.', { status: 404 });
+    const queries = params.report === 'search-console-queries';
+    const rows = queries ? gsc.queries.map((row) => [row.query, row] as const) : gsc.pages.map((row) => [row.page, row] as const);
+    const csv = toCsv(
+      [queries ? 'Search term' : 'Page', 'Period start', 'Period end', 'Clicks', 'Impressions', 'CTR %', 'Average position', 'Previous clicks', 'Previous impressions', 'Previous CTR %', 'Previous average position'],
+      rows.map(([label, row]) => [label, gsc.period.start, gsc.period.end, row.clicks, row.impressions, r2(row.ctr * 100), r2(row.position), row.prev?.clicks, row.prev?.impressions, row.prev ? r2(row.prev.ctr * 100) : null, r2(row.prev?.position)])
+    );
+    return csvDownload(`arr-${params.report}-${gsc.period.end}`, csv);
+  }
   const report = params.report as Report;
   if (!(REPORTS as readonly string[]).includes(report)) return new Response('Unknown report.', { status: 404 });
   const d = await loadTracking(locals.repos.seo, url, { simulate: locals.simulate, now: locals.now });
@@ -50,11 +68,5 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
       break;
     }
   }
-  return new Response(csv, {
-    headers: {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="arr-seo-${report}-${p.to}.csv"`,
-      'Cache-Control': 'no-store'
-    }
-  });
+  return csvDownload(`arr-seo-${report}-${p.to}`, csv);
 };

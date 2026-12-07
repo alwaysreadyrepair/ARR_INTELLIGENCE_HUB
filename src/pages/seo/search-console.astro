@@ -67,6 +67,10 @@ const posDelta = cur && prev && prev.position ? prev.position - cur.position : n
 ---
 <Shell title="Search Console" question="What Google actually measured for alwaysreadyrepair.com: how often we showed up in search, how often people clicked, and for which searches." filters={{}}>
   <SeoTabs />
+  {d && <div slot="actions" class="seg small" aria-label="Search Console CSV exports">
+    <a href="/seo/export/search-console-queries.csv">Queries CSV</a>
+    <a href="/seo/export/search-console-pages.csv">Pages CSV</a>
+  </div>}
 
   <div class="grid cols-4">
     <Kpi label="Clicks from Google" value={cur ? num(cur.clicks) : '—'} detail={cur ? `${window} · ${signed(clickChange) || 'no change'} ${vs}` : undefined} error={errorOf(gsc)} />
