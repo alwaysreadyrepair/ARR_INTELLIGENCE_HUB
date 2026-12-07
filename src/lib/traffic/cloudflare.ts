@@ -12,6 +12,22 @@ export interface CfClient {
   graphql<T>(query: string, variables: Record<string, unknown>): Promise<T>;
 }
 
+export interface WebAnalyticsSite {
+  site_tag: string;
+  host?: string;
+  ruleset?: { zone_name?: string };
+  rules?: { host?: string; inclusive?: boolean }[];
+}
+
+export function selectWebAnalyticsSite(sites: WebAnalyticsSite[], hostname: string) {
+  const normalize = (host: string) => host.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+  const expected = normalize(hostname);
+  const matchingTags = new Set(sites.filter((site) => [site.host, site.ruleset?.zone_name,
+    ...(site.rules ?? []).filter((rule) => rule.inclusive === true).map((rule) => rule.host)]
+    .some((host) => host && normalize(host) === expected)).map((site) => site.site_tag));
+  return matchingTags.size === 1 ? matchingTags.values().next().value : undefined;
+}
+
 export function createCfClient(token: string, fetchFn: typeof fetch = fetch): CfClient {
   const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   return {

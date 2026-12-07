@@ -24,8 +24,8 @@ import type { EdgeCoverage, TrafficSnapshot, Window } from '../src/domain/traffi
 import { SITE_DOMAIN } from '../src/data/seo/targets.ts';
 import { BOTS } from '../src/data/traffic/bots.ts';
 import {
-  createCfClient, crawlerQuery, parseCrawlers, parseRum, parseZoneDays, RUM, ZONE_DAYS,
-  type CrawlerResponse, type RumResponse, type ZoneDaysResponse
+  createCfClient, crawlerQuery, parseCrawlers, parseRum, parseZoneDays, selectWebAnalyticsSite, RUM, ZONE_DAYS,
+  type CrawlerResponse, type RumResponse, type WebAnalyticsSite, type ZoneDaysResponse
 } from '../src/lib/traffic/cloudflare.ts';
 import { edgeCoverage, mergeHistory, shiftDay } from '../src/lib/traffic/stats.ts';
 
@@ -126,9 +126,9 @@ const zone = await step('zone', async () => {
 const rum = await step('rum', async () => {
   let site = process.env.CLOUDFLARE_WEB_ANALYTICS_SITE_TAG;
   if (!site) {
-    const sites = await cf.rest<{ site_tag: string; ruleset?: { zone_name?: string }; host?: string }[]>(`/accounts/${accountId}/rum/site_info/list?per_page=100`);
-    site = sites.find((s) => [s.host, s.ruleset?.zone_name].some((h) => h && h.replace(/^www\./, '') === zoneName))?.site_tag;
-    if (!site) throw new Error(`No Web Analytics site for ${zoneName}. Turn on Web Analytics for it in the Cloudflare dashboard, or set CLOUDFLARE_WEB_ANALYTICS_SITE_TAG.`);
+    const sites = await cf.rest<WebAnalyticsSite[]>(`/accounts/${accountId}/rum/site_info/list?per_page=100`);
+    site = selectWebAnalyticsSite(sites, zoneName);
+    if (!site) throw new Error(`Could not identify one Web Analytics site for ${zoneName}. Verify browser analytics or set CLOUDFLARE_WEB_ANALYTICS_SITE_TAG.`);
   }
   const all = { days: [] as ReturnType<typeof parseRum>['days'], pages: new Map<string, { path: string; pageViews: number; visits: number }>(), referrers: new Map<string, number>() };
   for (let start = from; start <= to; start = shiftDay(start, -RUM_CHUNK)) {

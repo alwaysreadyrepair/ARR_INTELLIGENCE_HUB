@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crawlerQuery, parseCrawlers, parseRum, parseZoneDays, createCfClient } from './cloudflare.ts';
+import { crawlerQuery, parseCrawlers, parseRum, parseZoneDays, createCfClient, selectWebAnalyticsSite } from './cloudflare.ts';
 import { aiReferrals, assistantFor, bucketDays, classifyBot, crawlerTotals, eachDay, edgeCoverage, edgeGap, mergeHistory, reviewEdge, shiftDay } from './stats.ts';
+
+test('Cloudflare manually installed Web Analytics is discovered from its inclusive host rule', () => {
+  const sites = [
+    { site_tag: 'other', rules: [{ host: 'alwaysreadyrepair.com', inclusive: false }] },
+    { site_tag: 'arr', rules: [{ host: 'www.alwaysreadyrepair.com', inclusive: true }] }
+  ];
+  assert.equal(selectWebAnalyticsSite(sites, 'alwaysreadyrepair.com'), 'arr');
+  assert.equal(selectWebAnalyticsSite([...sites, { site_tag: 'duplicate', host: 'alwaysreadyrepair.com' }], 'alwaysreadyrepair.com'), undefined);
+});
 
 test('classifyBot picks the specific OpenAI and Anthropic agents, not the broad ones', () => {
   assert.equal(classifyBot('Mozilla/5.0 AppleWebKit/537.36; compatible; ChatGPT-User/1.0; +https://openai.com/bot')?.id, 'chatgpt-user');
