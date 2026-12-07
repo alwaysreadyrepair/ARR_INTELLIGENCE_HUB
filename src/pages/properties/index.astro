@@ -10,6 +10,8 @@ import { enumParam, href, intParam, readGlobalFilters } from '../../lib/filters.
 import { COUNTY_LABEL, date, HEATING_LABEL, num, relative } from '../../lib/format.ts';
 import PropertyCatalogTabs from '../../components/properties/PropertyCatalogTabs.astro';
 import PropertyDetailsDrawer from '../../components/properties/PropertyDetailsDrawer.astro';
+import PropertySearchField from '../../components/properties/PropertySearchField.astro';
+import PropertyViewSwitch from '../../components/properties/PropertyViewSwitch.astro';
 import { accelaPilot } from '../../lib/dupage-accela-permits.ts';
 import { propertyResultsLink, servicePropertyPreview } from '../../lib/property-preview.ts';
 import { ZIP_BOUNDARY_SOURCE, zipFromCoverage } from '../../lib/zip-map.ts';
@@ -79,13 +81,22 @@ const [result, coverage] = await Promise.all([
 ]);
 const page = hasData(result) ? result.data : null;
 const pages = page ? Math.max(1, Math.ceil(page.total / page.pageSize)) : 1;
+const resultRange = page?.items.length ? {
+  start: (page.page - 1) * page.pageSize + 1,
+  end: (page.page - 1) * page.pageSize + page.items.length
+} : null;
+const resultCount = page && (resultRange && page.total > page.items.length
+  ? `${num(resultRange.start)}–${num(resultRange.end)} of ${num(page.total)} homes`
+  : `${num(page.total)} ${page.total === 1 ? 'home' : 'homes'}`);
 const homes = page?.items.map((site) => {
   const recordHref = propertyResultsLink(url, { path: `/properties/${encodeURIComponent(site.id)}` });
   return { site, recordHref, preview: JSON.stringify(servicePropertyPreview(site, recordHref)) };
 });
 const sortHref = (key: (typeof SORTS)[number]) => href(url.pathname, url, { ...Object.fromEntries(url.searchParams), ...colState, sort: key, dir: q.sort === key && q.dir === 'asc' ? 'desc' : 'asc', page: undefined });
 const pageHref = (n: number) => href(url.pathname, url, { ...Object.fromEntries(url.searchParams), ...colState, page: n > 1 ? n : undefined });
-const active = [...url.searchParams.keys()].filter((k) => !['territory', 'range', 'source', 'simulate', 'sort', 'dir', 'page', 'view', 'county', ...COL_KEYS].includes(k) && url.searchParams.get(k)).length;
+const active = !!(q.q || requestedZip || sp.get('township'));
+const more = [q.yearBuiltMin, q.yearBuiltMax, q.sqftMin, q.sqftMax, q.stories, q.heatingType, q.centralAir, q.basement, q.noHvacPermitSince]
+  .filter((value) => value !== undefined).length;
 const scopedZipOptions = countyZips && hasData(countyZips) ? countyZips.data.flatMap((area) => zipFromCoverage(area) ?? []) : f.zips;
 const zipOptions = [...new Set([...scopedZipOptions, ...(q.zip ? [q.zip] : [])])].sort();
 const viewHref = (map: boolean) => href('/properties', url, { ...Object.fromEntries(sp), ...colState, view: map ? 'map' : 'list' });
@@ -109,7 +120,10 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
     <input type="hidden" name="view" value={mapView ? 'map' : 'list'} />
     {county && <input type="hidden" name="county" value={county} />}
     {colState.cols && <input type="hidden" name="cols" value={colState.cols} />}
-    <label class="wide">Address or PIN<input type="search" name="q" value={q.q ?? ''} placeholder="e.g. 14320 Ravinia or 27-09-301-012" /></label>
+    <div class="search-row">
+      <PropertySearchField value={q.q} />
+      <button class="btn primary" type="submit">Search</button>
+    </div>
     <label>ZIP
       <select name="zip"><option value="">Any</option>{zipOptions.map((z) => <option selected={q.zip === z}>{z}</option>)}</select>
     </label>
@@ -118,29 +132,28 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
         <option value="">Any</option>{f.townships.map((t) => <option selected={q.township === t}>{t}</option>)}
       </select>
     </label>
-    <fieldset><legend>Year built</legend>
-      <input type="number" name="yearMin" placeholder="From" value={q.yearBuiltMin ?? ''} min="1800" max="2030" aria-label="Built from year" />
-      <input type="number" name="yearMax" placeholder="To" value={q.yearBuiltMax ?? ''} min="1800" max="2030" aria-label="Built to year" />
-    </fieldset>
-    <fieldset><legend>Sq ft</legend>
-      <input type="number" name="sqftMin" placeholder="Min" value={q.sqftMin ?? ''} min="0" step="100" aria-label="Minimum square feet" />
-      <input type="number" name="sqftMax" placeholder="Max" value={q.sqftMax ?? ''} min="0" step="100" aria-label="Maximum square feet" />
-    </fieldset>
-    {!live && <><label>Stories<select name="stories"><option value="">Any</option>{STORIES.map((s) => <option selected={sel('stories', s)}>{s}</option>)}</select></label>
-    <label>Heating<select name="heating"><option value="">Any</option>{HEATING.map((h) => <option value={h} selected={sel('heating', h)}>{HEATING_LABEL[h]}</option>)}</select></label>
-    <label>Central air<select name="air"><option value="">Any</option>{AIR.map((a) => <option value={a} selected={sel('air', a)}>{a[0]!.toUpperCase() + a.slice(1)}</option>)}</select></label>
-    <label>Basement<select name="basement"><option value="">Any</option>{BASEMENT.map((b) => <option value={b} selected={sel('basement', b)}>{b[0]!.toUpperCase() + b.slice(1)}</option>)}</select></label>
-    <label>Last HVAC permit<select name="noPermitYears"><option value="">Any</option>{PERMIT_YEARS.map((y) => <option value={y} selected={permitYears === y}>None in {y}+ years</option>)}</select></label></>}
-    <div class="actions">
-      <button class="btn primary" type="submit">Search</button>
-      {active > 0 && <a class="btn ghost" href={href('/properties', url, { county, view: mapView ? 'map' : 'list' })}>Clear ({active})</a>}
-    </div>
+    <details class="advanced" open={more > 0}>
+      <summary class="btn"><Icon name="sliders" size={14} /> More filters{more > 0 ? ` (${more})` : ''}</summary>
+      <div class="advanced-fields">
+        <fieldset><legend>Year built</legend>
+            <input type="number" name="yearMin" placeholder="From" value={q.yearBuiltMin ?? ''} min="1800" max="2030" aria-label="Built from year" />
+            <input type="number" name="yearMax" placeholder="To" value={q.yearBuiltMax ?? ''} min="1800" max="2030" aria-label="Built to year" />
+        </fieldset>
+        <fieldset><legend>Sq ft</legend>
+            <input type="number" name="sqftMin" placeholder="Min" value={q.sqftMin ?? ''} min="0" step="100" aria-label="Minimum square feet" />
+            <input type="number" name="sqftMax" placeholder="Max" value={q.sqftMax ?? ''} min="0" step="100" aria-label="Maximum square feet" />
+        </fieldset>
+        {!live && <><label>Stories<select name="stories"><option value="">Any</option>{STORIES.map((s) => <option selected={sel('stories', s)}>{s}</option>)}</select></label>
+        <label>Heating<select name="heating"><option value="">Any</option>{HEATING.map((h) => <option value={h} selected={sel('heating', h)}>{HEATING_LABEL[h]}</option>)}</select></label>
+        <label>Central air<select name="air"><option value="">Any</option>{AIR.map((a) => <option value={a} selected={sel('air', a)}>{a[0]!.toUpperCase() + a.slice(1)}</option>)}</select></label>
+        <label>Basement<select name="basement"><option value="">Any</option>{BASEMENT.map((b) => <option value={b} selected={sel('basement', b)}>{b[0]!.toUpperCase() + b.slice(1)}</option>)}</select></label>
+        <label>Last HVAC permit<select name="noPermitYears"><option value="">Any</option>{PERMIT_YEARS.map((y) => <option value={y} selected={permitYears === y}>None in {y}+ years</option>)}</select></label></>}
+      </div>
+    </details>
+    {(active || more > 0) && <a class="btn ghost" href={href('/properties', url, { county, view: mapView ? 'map' : 'list' })}>Clear filters</a>}
   </form>
 
-  <nav class="property-views" aria-label="Property view">
-    <a class:list={['btn', { 'is-current': mapView }]} href={viewHref(true)} aria-current={mapView ? 'page' : undefined}><Icon name="map" size={15} /> Map</a>
-    <a class:list={['btn', { 'is-current': !mapView }]} href={viewHref(false)} aria-current={!mapView ? 'page' : undefined}><Icon name="columns" size={15} /> List</a>
-  </nav>
+  <PropertyViewSwitch map={mapView} mapHref={viewHref(true)} listHref={viewHref(false)} />
 
   <div class="property-browser-frame">
   <div class:list={['property-browser', { 'with-map': !!coverage }]}>
@@ -149,7 +162,7 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
   </Panel>}
 
   <div id="property-results">
-  <Panel title={mapView ? 'Homes' : 'Results'} subtitle={page ? `${num(page.total)} ${page.total === 1 ? 'home' : 'homes'}${q.zip ? ` in ZIP ${q.zip}` : ''}${territoryName ? ` · ${territoryName} Township` : countyLabel ? ` · ${countyLabel}` : ''}` : undefined} result={result} source="County assessor records · Cook County permits" emptyText="No homes match these filters. Loosen a filter or clear them." flush>
+  <Panel title="Homes" subtitle={resultCount ? `${resultCount}${q.zip ? ` in ZIP ${q.zip}` : ''}${territoryName ? ` · ${territoryName} Township` : countyLabel ? ` · ${countyLabel}` : ''}` : undefined} result={result} source="County assessor records · Cook County permits" emptyText="No homes match these filters. Loosen a filter or clear them." flush>
     <Fragment slot="actions">
     {!mapView && <details class="pop">
       <summary class="btn"><Icon name="sliders" size={14} /> Display</summary>
@@ -236,13 +249,17 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
 
 <style>
   .panel-lite { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
-  .filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 12px; align-items: end; }
-  .wide { grid-column: span 2; }
+  .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  .filters > label { flex: 0 1 160px; min-width: 106px; }
+  .search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; flex-basis: 100%; }
+  .search-row button { min-height: 40px; }
+  .advanced summary { width: fit-content; list-style: none; }
+  .advanced summary::-webkit-details-marker { display: none; }
+  .advanced[open] { flex-basis: 100%; }
+  .advanced[open] summary { background: var(--accent-dim); }
+  .advanced-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; align-items: end; margin-top: 12px; }
   fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
   legend { font-size: var(--fs-xs); color: var(--text-2); padding: 0; margin-bottom: 4px; }
-  .actions { display: flex; gap: 8px; }
-  .property-views { display: flex; gap: 6px; }
-  .property-views .is-current { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
   .property-browser-frame { container-type: inline-size; min-width: 0; }
   .property-browser { display: grid; gap: 16px; align-items: start; min-width: 0; }
   .home-results { margin: 0; padding: 0; list-style: none; }
@@ -264,5 +281,5 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
   table td:first-child, table th:first-child { padding-left: 18px; }
   .rm { width: 1%; padding: 4px 12px 4px 0; vertical-align: middle; }
   .pop-body .btn { margin: 2px; }
-  @media (max-width: 640px) { .wide { grid-column: auto; } }
+  @media (max-width: 600px) { .filters > label { flex: 1 1 120px; } }
 </style>

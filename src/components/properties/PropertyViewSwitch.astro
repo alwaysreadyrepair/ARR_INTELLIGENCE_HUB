@@ -1,0 +1,41 @@
+---
+import Icon from '../ui/Icon.astro';
+
+interface Props {
+  map: boolean;
+  mapHref: string;
+  listHref: string;
+}
+const { map, mapHref, listHref } = Astro.props;
+---
+<nav class="view-switch" aria-label="Property view">
+  <a href={mapHref} aria-current={map ? 'page' : undefined}><Icon name="map" size={15} /> Map</a>
+  <a href={listHref} aria-current={!map ? 'page' : undefined}><Icon name="columns" size={15} /> List</a>
+</nav>
+
+<style>
+  .view-switch {
+    display: inline-flex;
+    width: fit-content;
+    padding: 3px;
+    gap: 2px;
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding-inline: 12px;
+    border-radius: calc(var(--radius-sm) - 2px);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  a:hover { background: var(--surface-2); color: var(--text-1); text-decoration: none; }
+  a[aria-current] { background: var(--accent-dim); color: var(--text-1); }
+</style>

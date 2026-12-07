@@ -1,0 +1,30 @@
+---
+import Icon from '../ui/Icon.astro';
+
+interface Props { value?: string; maxlength?: number }
+const { value, maxlength } = Astro.props;
+---
+<label>
+  Address or PIN
+  <span class="search-field">
+    <Icon name="search" size={17} />
+    <input type="search" name="q" value={value} maxlength={maxlength} placeholder="Search by address or PIN" />
+  </span>
+</label>
+
+<style>
+  .search-field {
+    position: relative;
+    display: block;
+    min-width: 0;
+  }
+  .search-field :global(svg) {
+    position: absolute;
+    inset-inline-start: 12px;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--text-3);
+  }
+  input { min-height: 40px; padding-inline-start: 38px; }
+</style>
