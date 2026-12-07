@@ -27,11 +27,16 @@ npm run seo:refresh -- --dry-run        # SEO & AEO refresh plan and paid-call c
 npm run seo:refresh -- --only=audit     # free site crawl only, no credentials needed
 npm run seo:refresh -- --sandbox        # DataForSEO's free sandbox: checks credentials and request shapes
 npm run traffic:refresh                 # Cloudflare traffic, Web Analytics, AI crawlers -> .traffic/snapshot.json (free, read-only)
+npm run analytics:refresh               # GA4 -> .analytics/snapshot.json
+npm run snapshot -- pull|push seo|traffic|analytics staging|production   # move a snapshot between ./.<kind>/ and versioned S3 (`rollback <version-id>` too)
+SNAPSHOT_ENVIRONMENT=staging npm run refresh:publish -- seo   # pull, refresh, push only if the file changed
 ```
+
+`scripts/*.py` (Cook County, Naperville, Lombard, DuPage permit snapshots) are standalone builders that fetch public permit feeds into a new directory outside the checkout; they are not part of the Node test/build.
 
 Tests run TypeScript directly through Node's type stripping, so relative imports use explicit `.ts` extensions and code under test can't use TS-only runtime syntax (enums, namespaces, parameter properties).
 
-Env: local Node processes load `.env`. For real report files locally set `SNAPSHOT_STORE=local` with the appropriate source switch. ECS sets Cognito and S3 settings. Provider credentials belong in Secrets Manager for scheduled jobs.
+Env: local Node processes load `.env`. For real report files locally set `SNAPSHOT_STORE=local` with the appropriate source switch (ignored on ECS). ECS sets Cognito, S3 (`SNAPSHOT_BUCKET`, `SNAPSHOT_ENVIRONMENT`) and `LEADS_TABLE`. Provider credentials belong in Secrets Manager for scheduled jobs. Infrastructure is CloudFormation in `infra/aws/` (`phase0.yaml` is the main stack); Supabase is managed outside it.
 
 ## Architecture
 
@@ -40,8 +45,9 @@ Env: local Node processes load `.env`. For real report files locally set `SNAPSH
 - Local development defaults to mock data in `src/data/mock/`, imported only by `src/repositories/mock/`. Mock mode supports `?simulate=error|empty|slow`.
 - `DATA_SOURCE=supabase` reads the existing property, market and coverage endpoints with the server-side Supabase key. A connection error appears in the affected panels. See “Connecting Supabase” in the README.
 - Data families stay in separate models and are never copied onto each other: property facts, weather (stored once per `WeatherArea`; a property only carries `weatherAreaId`), Sera demand, SEO, and web traffic.
-- **SEO & AEO.** `SEO_DATA_SOURCE=mock|snapshot` selects local mock data or a snapshot. S3 serves the published report. `npm run seo:refresh` collects the data.
-- **Web Traffic.** `TRAFFIC_DATA_SOURCE=mock|snapshot` selects the traffic snapshot. Cloudflare Analytics measures the public website.
+- **Reporting snapshots** (`src/lib/snapshots.ts`): four kinds — `seo`, `traffic`, `analytics`, `rybbit` — each a versioned JSON report (`version: 1`, `takenAt`) written by a script in `scripts/`, stored at `<staging|production>/<kind>/snapshot.json` in a versioned S3 bucket (locally `.<kind>/snapshot.json`), and validated by `validateSnapshot` on read. Each has its own switch, independent of `DATA_SOURCE`: `SEO_DATA_SOURCE` and `TRAFFIC_DATA_SOURCE` are `mock|snapshot`; `ANALYTICS_DATA_SOURCE` and `RYBBIT_DATA_SOURCE` are `snapshot` or off. Domain types for each live in `src/domain/`.
+- **SEO & AEO** collectors are in `src/lib/seo/` (DataForSEO, SerpApi, Search Console, site audit, Claude/OpenAI prompt checks). **Web Traffic** comes from Cloudflare Analytics (`src/lib/traffic/`).
+- **Leads** (`src/lib/leads/`) are the one thing the Hub writes: stored in DynamoDB (`LEADS_TABLE`), with GA4 conversion delivery and recovery. Without `LEADS_TABLE` the Leads page shows as unavailable.
 - `src/middleware.ts` verifies a Cognito access token and maps Cognito groups to Hub roles. The local `astro dev` stub is for localhost. `src/lib/access.ts` controls public paths and hides mock data in deployed builds. Cognito admins can request a property snapshot refresh through the existing Supabase queue.
 - Charts are server-rendered SVG (`src/components/charts/`), no chart library, with a shared `[data-tip]` tooltip and a "View as table" disclosure on every chart. Tokens in `src/styles/global.css` (README "Visual system"): use the surface ladder, `--fs-*` sizes and `--radius*` tokens rather than raw values; no shadows or gradients on panels; colour only for status, data series, focus and the active-nav bar; IBM Plex Mono (`.label`, `.mono`) for labels, codes and timestamps, Nunito Sans (`--font-display`) for `h1`/`h2`; `Panel feature` (corner brackets) on at most one hero element per page.
 - Sections live in `src/data/sections.ts`, which drives the sidebar, the command palette and the coming-soon catch-all `src/pages/[...soon].astro`. To add an unbuilt section, add an entry with `soon`; to ship it, add the page and drop `soon`. Coming-soon pages show no data, so `canShow` lets them through when mock is hidden.
