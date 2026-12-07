@@ -495,6 +495,7 @@ const snapshot: SeoSnapshot = {
   competitors: profiles ?? prev?.competitors ?? [],
   audit: audit ?? prev?.audit ?? null,
   searchConsole: searchConsole ?? prev?.searchConsole ?? null,
+  performance: prev?.performance,
   // Not merge(): today's rows for steps that didn't run this time stay.
   spend: ((all) => all.filter((s) => keptSpendDates.has(s.date)))([...(prev?.spend ?? []).filter((s) => !(s.date === today && ranAreas.has(s.area))), ...spend])
 };

@@ -14,7 +14,7 @@ import type {
 } from '../domain/types.ts';
 import type {
   AiAnswer, AiEngine, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
-  SearchConsoleData
+  SearchConsoleData, SitePerformance
 } from '../domain/seo.ts';
 import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, ReferrerCount, VisitDay, Window, ZoneDay } from '../domain/traffic.ts';
 
@@ -157,6 +157,7 @@ export interface SeoRepository {
   audit(): Promise<SiteAudit | null>;
   /** Null until a refresh has pulled Search Console data. */
   searchConsole(): Promise<SearchConsoleData | null>;
+  performance(): Promise<SitePerformance | null>;
   spend(): Promise<SeoSpend[]>;
 }
 

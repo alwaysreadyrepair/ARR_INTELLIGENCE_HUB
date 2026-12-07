@@ -284,6 +284,34 @@ export interface SearchConsoleData {
   pages: GscPageRow[];
 }
 
+export interface LighthouseResult {
+  url: string;
+  device: 'mobile' | 'desktop';
+  score: number;
+  lcpMs: number | null;
+  cls: number | null;
+  blockingMs: number | null;
+}
+
+export interface WebVitalsResult {
+  device: 'all' | 'mobile' | 'desktop';
+  metrics: {
+    firstDate: ISODate;
+    lastDate: ISODate;
+    lcpMs: number | null;
+    inpMs: number | null;
+    cls: number | null;
+  } | null;
+}
+
+export interface SitePerformance {
+  lighthouseFetchedAt: ISODateTime | null;
+  cruxFetchedAt: ISODateTime | null;
+  origin: string;
+  lighthouse: LighthouseResult[];
+  crux: WebVitalsResult[];
+}
+
 /** The whole SEO dataset, as the refresh script writes it and the snapshot repository reads it. History is kept
  *  inside: rankings, local and AI rows carry their own date. */
 export interface SeoSnapshot {
@@ -300,6 +328,7 @@ export interface SeoSnapshot {
   audit: SiteAudit | null;
   /** Missing in snapshots written before the Search Console step existed. */
   searchConsole?: SearchConsoleData | null;
+  performance?: SitePerformance;
   spend: SeoSpend[];
   /** Chart notes carried in the snapshot (mock mode). Live notes come from src/data/seo/notes.ts. */
   notes?: SeoNote[];

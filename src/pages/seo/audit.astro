@@ -1,6 +1,7 @@
 ---
 import Shell from '../../components/layout/Shell.astro';
 import SeoTabs from '../../components/seo/SeoTabs.astro';
+import SitePerformance from '../../components/seo/SitePerformance.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Kpi from '../../components/ui/Kpi.astro';
 import Status from '../../components/ui/Status.astro';
@@ -14,7 +15,17 @@ import { auditIssues } from '../../lib/seo/stats.ts';
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const seo = repos.seo;
-const audit = await load(() => seo.audit(), { simulate, now, asOf: (a) => a?.crawledAt ?? null, staleKind: 'audit' });
+const [audit, lighthouse, crux] = await Promise.all([
+  load(() => seo.audit(), { simulate, now, asOf: (a) => a?.crawledAt ?? null, staleKind: 'audit' }),
+  load(() => seo.performance(), {
+    simulate, now, asOf: (report) => report?.lighthouseFetchedAt ?? null,
+    isEmpty: (report) => !report?.lighthouse.length, staleKind: 'seo',
+  }),
+  load(() => seo.performance(), {
+    simulate, now, asOf: (report) => report?.cruxFetchedAt ?? null,
+    isEmpty: (report) => !report?.crux.length, staleKind: 'seo',
+  }),
+]);
 const a = hasData(audit) ? audit.data : null;
 const issues = a ? auditIssues(a) : [];
 const code = issues.some((i) => i.code === url.searchParams.get('issue')) ? url.searchParams.get('issue')! : undefined;
@@ -38,6 +49,8 @@ const CHECKS = a ? [
     <Kpi label="AEO findings" value={a ? num(issues.filter((i) => i.aeo).reduce((s, i) => s + Math.max(1, i.pages), 0)) : '—'} detail="Structured data, crawler access, answerable content" error={errorOf(audit)} />
     <Kpi label="Pages with structured data" value={a ? `${num(withSchema)} / ${num(a.pages.length)}` : '—'} detail="JSON-LD beyond a plain WebPage (business, FAQ, service, article…)" error={errorOf(audit)} />
   </div>
+
+  <SitePerformance {lighthouse} {crux} />
 
   <div class="grid split">
     <Panel title="Findings" subtitle="Grouped by issue, most severe first. Pick one to filter the page list." result={audit} source="ARR site crawl (Hub refresh script)" flush emptyText="No crawl yet. Run `npm run seo:refresh -- --only=audit` (free: it only fetches our own pages).">

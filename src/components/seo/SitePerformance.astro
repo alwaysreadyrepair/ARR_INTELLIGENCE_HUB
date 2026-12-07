@@ -1,0 +1,55 @@
+---
+import type { SitePerformance } from '../../domain/seo.ts';
+import type { Loaded } from '../../lib/load.ts';
+import { hasData } from '../../lib/load.ts';
+import { httpUrl } from '../../lib/url.ts';
+import Panel from '../ui/Panel.astro';
+
+interface Props {
+  lighthouse: Loaded<SitePerformance | null>;
+  crux: Loaded<SitePerformance | null>;
+}
+const { lighthouse, crux } = Astro.props;
+const audits = hasData(lighthouse) ? lighthouse.data?.lighthouse ?? [] : [];
+const field = hasData(crux) ? crux.data?.crux ?? [] : [];
+const deviceLabel = { all: 'All devices', mobile: 'Mobile', desktop: 'Desktop' };
+const time = (value: number | null | undefined) => value == null ? '—' : `${Math.round(value).toLocaleString('en-US')} ms`;
+const layout = (value: number | null | undefined) => value == null ? '—' : Number(value.toFixed(3)).toString();
+const page = (url: string) => new URL(url).pathname;
+---
+<div id="site-performance" class="grid split">
+  <Panel title="PageSpeed Insights" subtitle="Completed Lighthouse lab tests for selected pages. Scores are out of 100."
+    result={lighthouse} source="Google PageSpeed Insights · Lighthouse" emptyText="PageSpeed Insights has yet to return a completed ARR audit." flush>
+    {audits.length > 0 && <div class="table-wrap"><table>
+      <thead><tr><th scope="col">Page</th><th scope="col">Device</th><th scope="col" class="num">Score</th><th scope="col" class="num"><abbr title="Largest Contentful Paint">LCP</abbr></th><th scope="col" class="num"><abbr title="Total Blocking Time">TBT</abbr></th><th scope="col" class="num"><abbr title="Cumulative Layout Shift">CLS</abbr></th></tr></thead>
+      <tbody>{audits.map((row) => (
+        <tr><th scope="row" class="mono small"><a href={httpUrl(row.url)} target="_blank" rel="noopener">{page(row.url)}</a></th>
+          <td>{deviceLabel[row.device]}</td><td class="num">{row.score}</td><td class="num">{time(row.lcpMs)}</td>
+          <td class="num">{time(row.blockingMs)}</td><td class="num">{layout(row.cls)}</td></tr>
+      ))}</tbody>
+    </table></div>}
+  </Panel>
+  <Panel title="Core Web Vitals" subtitle="75th-percentile measurements from real Chrome visits across the ARR website."
+    result={crux} source="Google Chrome UX Report · site-wide" emptyText="Chrome UX Report data is unavailable until the first refresh." flush>
+    {field.length > 0 && <div class="table-wrap"><table>
+      <thead><tr><th scope="col">Device</th><th scope="col" class="num"><abbr title="Largest Contentful Paint">LCP</abbr></th>
+        <th scope="col" class="num"><abbr title="Interaction to Next Paint">INP</abbr></th>
+        <th scope="col" class="num"><abbr title="Cumulative Layout Shift">CLS</abbr></th><th scope="col">Collection window</th></tr></thead>
+      <tbody>{field.map(({ device, metrics }) => (
+        <tr><th scope="row">{deviceLabel[device]}</th>
+          {metrics ? <>
+            <td class="num">{time(metrics.lcpMs)}</td><td class="num">{time(metrics.inpMs)}</td>
+            <td class="num">{layout(metrics.cls)}</td>
+            <td class="dates"><time datetime={metrics.firstDate}>{metrics.firstDate}</time> – <time datetime={metrics.lastDate}>{metrics.lastDate}</time></td>
+          </> : <td colspan="4" class="muted">Insufficient Chrome UX Report data</td>}
+        </tr>
+      ))}</tbody>
+    </table></div>}
+  </Panel>
+</div>
+
+<style>
+  table { width: 100%; }
+  th:first-child { padding-left: 18px; }
+  .dates { white-space: nowrap; font-size: var(--fs-xs); }
+</style>
