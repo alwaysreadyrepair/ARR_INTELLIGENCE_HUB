@@ -4,7 +4,7 @@ import { DEV_USER } from './lib/session.ts';
 import { createAuth, resolveSession, type Check, type Tokens } from './lib/auth.ts';
 import { clearTokens, readTokens, writeTokens } from './lib/cookies.ts';
 import { ambiguousPath, canShow, cleanPath, isLocalHost, isPublic, kindOf, landing, SECURITY_HEADERS } from './lib/access.ts';
-import { googleMapsContentSecurityPolicy } from './lib/google-maps-policy.ts';
+import { googleMapsContentSecurityPolicy, isGoogleMapsPage } from './lib/google-maps-policy.ts';
 import { createSnapshotReader } from './lib/snapshots.ts';
 import type { Simulate } from './lib/load.ts';
 
@@ -22,16 +22,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const auth = createAuth(process.env);
   const finish = (res: Response) => {
     const out = new Response(res.body, res);
+    // Astro can render the map component after the response headers are set.
+    const allowGoogleMaps = locals.user && process.env.GOOGLE_MAPS_API_KEY?.trim() && isGoogleMapsPage(url) &&
+      out.ok && out.headers.get('Content-Type')?.startsWith('text/html');
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
       if (dev && (k === 'Content-Security-Policy' || k === 'Strict-Transport-Security')) continue; // Vite's dev client needs websockets and eval
       if (k === 'Content-Security-Policy') {
         const policy = auth ? v.replace("form-action 'self'", `form-action 'self' ${auth.providerOrigin}`) : v;
-        out.headers.set(k, locals.googleMapsEnabled ? googleMapsContentSecurityPolicy(policy) : policy);
+        out.headers.set(k, allowGoogleMaps ? googleMapsContentSecurityPolicy(policy) : policy);
       } else {
         out.headers.set(k, v);
       }
     }
-    if (locals.googleMapsEnabled) out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (allowGoogleMaps) out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     if (cleanPath(path) === '/auth/callback') out.headers.set('Referrer-Policy', 'no-referrer');
     return out;
   };

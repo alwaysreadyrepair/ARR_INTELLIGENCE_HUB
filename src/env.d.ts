@@ -27,7 +27,6 @@ declare namespace App {
     session?: import('./lib/auth.ts').Check & { tokens?: import('./lib/auth.ts').Tokens };
     /** Mock sections are refused and left out of the nav. */
     hideMock: boolean;
-    googleMapsEnabled?: boolean;
     simulate: import('./lib/load.ts').Simulate;
   }
 }
