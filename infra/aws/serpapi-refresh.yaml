@@ -1,0 +1,165 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Weekly production ARR Hub search tracking with SerpApi Free
+
+Parameters:
+  ClusterArn:
+    Type: String
+  PublicSubnets:
+    Type: List<AWS::EC2::Subnet::Id>
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  SnapshotBucket:
+    Type: String
+  ScheduleGroup:
+    Type: String
+  LogGroup:
+    Type: String
+  SerpApiSecretArn:
+    Type: String
+  RefreshImage:
+    Type: String
+    AllowedPattern: '.+@sha256:[0-9a-f]{64}'
+
+Resources:
+  RefreshExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+      Policies:
+        - PolicyName: PullImageReadKeyAndLog
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/arr-hub-images'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroup}:log-stream:serpapi/refresh/*'
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SerpApiSecretArn
+
+  RefreshTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+      Policies:
+        - PolicyName: PublishSeoAndClaimWeek
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetBucketVersioning
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SnapshotBucket}'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SnapshotBucket}/production/seo/snapshot.json'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SnapshotBucket}/production/seo/serpapi-runs/*'
+
+  RefreshTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub '${AWS::StackName}-weekly'
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      Cpu: '512'
+      Memory: '1024'
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !GetAtt RefreshExecutionRole.Arn
+      TaskRoleArn: !GetAtt RefreshTaskRole.Arn
+      ContainerDefinitions:
+        - Name: refresh
+          Image: !Ref RefreshImage
+          Essential: true
+          Command: [node, --experimental-strip-types, scripts/seo-serpapi-weekly.ts]
+          Environment:
+            - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
+            - { Name: SNAPSHOT_ENVIRONMENT, Value: production }
+          Secrets:
+            - Name: SERPAPI_API_KEY
+              ValueFrom: !Sub '${SerpApiSecretArn}:SERPAPI_API_KEY::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref 'AWS::Region'
+              awslogs-stream-prefix: serpapi
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnEquals: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${ScheduleGroup}' }
+      Policies:
+        - PolicyName: RunWeeklySerpApiTask
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref RefreshTask
+                Condition:
+                  ArnEquals: { 'ecs:cluster': !Ref ClusterArn }
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt RefreshExecutionRole.Arn, !GetAtt RefreshTaskRole.Arn]
+                Condition:
+                  StringEquals: { 'iam:PassedToService': ecs-tasks.amazonaws.com }
+
+  WeeklySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-weekly'
+      GroupName: !Ref ScheduleGroup
+      State: ENABLED
+      ScheduleExpression: 'cron(0 5 ? * MON *)'
+      ScheduleExpressionTimezone: America/Chicago
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !Ref ClusterArn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 }
+        EcsParameters:
+          TaskDefinitionArn: !Ref RefreshTask
+          LaunchType: FARGATE
+          PlatformVersion: '1.4.0'
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              AssignPublicIp: ENABLED
+              Subnets: !Ref PublicSubnets
+              SecurityGroups: [!Ref TaskSecurityGroup]
+
+Outputs:
+  RefreshTaskArn:
+    Value: !Ref RefreshTask
+  WeeklyScheduleArn:
+    Value: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ScheduleGroup}/${AWS::StackName}-weekly'

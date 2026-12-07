@@ -11,7 +11,7 @@ import { httpUrl } from '../../lib/url.ts';
 import { enumParam, href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
 import { latest, rankBuckets, rankChanges, rankTrend, sentence, SERVICE_LABEL, shortDate } from '../../lib/seo/stats.ts';
-import { exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
+import { rankTrackingSource, exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
 import { DEVICE_LABEL, deviceOf, featureLabel } from '../../lib/seo/tracking.ts';
 import { INTENT_SHORT, PAGE_SIZE, RANK_STATUS, rankTable, readRankQuery, type RankSort } from '../../lib/seo/tables.ts';
 
@@ -50,7 +50,8 @@ const domainOf = (u: string | null) => (u ? u.replace(/^https?:\/\/(www\.)?/, ''
 // Matrix view: one device at a time, so desktop and mobile don't overwrite each other.
 const matrixDevice = f.device ?? 'desktop';
 const changes = rankChanges(rows.filter((r) => deviceOf(r) === matrixDevice));
-const keywords = (t?.keywords ?? []).filter((k) => (!f.service || k.service === f.service) && (!f.tag || k.tags?.includes(f.tag)));
+const visibleKeywords = new Set(changes.map((row) => row.keyword));
+const keywords = (t?.keywords ?? []).filter((k) => (t?.trackingProvider !== 'serpapi' || visibleKeywords.has(k.keyword))).filter((k) => (!f.service || k.service === f.service) && (!f.tag || k.tags?.includes(f.tag)));
 const markets = (t?.markets ?? []).filter((m) => !f.marketId || m.id === f.marketId);
 const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === keyword && c.marketId === mid);
 ---
@@ -62,14 +63,14 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
   </TrackingFilters>
 
   <div class="grid split">
-    <Panel title="Searches with ARR on page one" takeaway={pageOneTakeaway} subtitle="Keyword × city × device checks per refresh: top 3, and 4–10. The rest are page two or lower." result={ranks} source="DataForSEO SERP (Google organic, city location)" emptyText="No rank checks match these filters.">
+    <Panel title="Searches with ARR on page one" takeaway={pageOneTakeaway} subtitle="Keyword, city and device checks per refresh. The chart shows positions 1–3 and 4–10." result={ranks} source={rankTrackingSource(t)} emptyText="No rank checks match these filters.">
       {trend.length > 0 && (
         <Columns title="Rank checks with ARR in the top 3 and positions 4–10, by refresh" height={210} unit=" searches" labelEvery={Math.ceil(trend.length / 6)}
           buckets={trend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.checks)} checks` }))}
           series={[{ name: 'Top 3', color: 'var(--series-1)', values: trend.map((x) => x.top3) }, { name: 'Positions 4–10', color: 'var(--series-3)', values: trend.map((x) => x.top10 - x.top3) }]} />
       )}
     </Panel>
-    <Panel title="Where we rank now" takeaway={nowTakeaway} subtitle="Latest refresh." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+    <Panel title="Where we rank now" takeaway={nowTakeaway} subtitle="Latest refresh." result={ranks} source={rankTrackingSource(t)} emptyText="No rank checks match these filters.">
       <BarList rows={buckets.map((b) => ({ label: b.label, value: b.count }))} shareOf={buckets.reduce((s, b) => s + b.count, 0) || undefined} />
     </Panel>
   </div>
@@ -80,7 +81,7 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
   </nav>
 
   {view === 'table' ? (
-    <Panel title="Rankings" subtitle={`${num(table.total)} searches, ${periodText(p)}. Visibility is each search's share of the total; potential is the extra visits a month at #1.`} result={ranks} source="DataForSEO SERP · DataForSEO Keywords Data and Labs" flush emptyText="No rank checks match these filters.">
+    <Panel title="Rankings" subtitle={`${num(table.total)} searches, ${periodText(p)}. Visibility is each search's share of the total; potential is the extra visits a month at #1.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No rank checks match these filters.">
       <div slot="actions" class="acts">
         {RANK_STATUS.map((s) => <a href={link({ status: s === 'all' ? undefined : s, page: undefined })} class:list={['chip', { on: q.status === s }]}>{STATUS_LABEL[s]}</a>)}
         <a href={link({ volume: q.volume === 'local' ? 'national' : undefined })} class="chip" title="Switch the Volume column between the Chicago market and the whole US">Volume: {q.volume === 'local' ? 'Chicago' : 'US'}</a>
@@ -133,7 +134,7 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
       )}
     </Panel>
   ) : (
-    <Panel title="Keyword by city" subtitle={`Organic position in the latest refresh${multiDevice ? ` on ${DEVICE_LABEL[matrixDevice].toLowerCase()}` : ''}, with the change since the one before. Pick a city to filter.`} result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No rank checks match these filters.">
+    <Panel title="Keyword by city" subtitle={`Organic position in the latest refresh${multiDevice ? ` on ${DEVICE_LABEL[matrixDevice].toLowerCase()}` : ''}, with the change since the one before. Pick a city to filter.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No rank checks match these filters.">
       <div class="table-wrap"><table>
         <thead><tr><th>Keyword</th>{markets.map((m) => <th class="num"><a href={link({ market: m.id, view: 'table' })}>{m.city}</a></th>)}</tr></thead>
         <tbody>{keywords.map((k) => (

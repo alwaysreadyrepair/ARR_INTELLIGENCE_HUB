@@ -146,6 +146,9 @@ const claude = anthropicOn && steps.has('ai') ? claudeClient() : null;
 
 // ── State ──
 const prev: SeoSnapshot | null = existsSync(join(OUT, 'snapshot.json')) ? (JSON.parse(readFileSync(join(OUT, 'snapshot.json'), 'utf8')) as SeoSnapshot) : null;
+if (prev?.targets.trackingProvider === 'serpapi' && (steps.has('rankings') || steps.has('local') || steps.has('ai'))) {
+  fail('Use scripts/seo-serpapi-refresh.ts to refresh the SerpApi tracking series.');
+}
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 const spend: SeoSpend[] = [];
 const failures: string[] = [];
@@ -486,7 +489,9 @@ const keptSpendDates = new Set(keepDates([...new Set([...(prev?.spend ?? []), ..
 const snapshot: SeoSnapshot = {
   version: 1,
   takenAt: new Date().toISOString(),
-  targets: { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors, rankDepth: RANK_DEPTH, devices: DEVICES, directories: NOT_COMPETITORS },
+  targets: prev?.targets.trackingProvider === 'serpapi' && !rankings && !local && !ai
+    ? prev.targets
+    : { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors, rankDepth: RANK_DEPTH, devices: DEVICES, directories: NOT_COMPETITORS },
   rankings: merge(prev?.rankings, rankings),
   local: merge(prev?.local, local),
   grid: merge(prev?.grid, grid),

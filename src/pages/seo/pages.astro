@@ -13,7 +13,7 @@ import { errorOf } from '../../lib/load.ts';
 import { enumParam, href } from '../../lib/filters.ts';
 import { num, pct } from '../../lib/format.ts';
 import { sentence, shortDate } from '../../lib/seo/stats.ts';
-import { exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
+import { rankTrackingSource, exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
 import { httpUrl } from '../../lib/url.ts';
 import { cannibalization, cannibalTrend, ourUrls, pageStats } from '../../lib/seo/tracking.ts';
 
@@ -50,7 +50,7 @@ const keep = (extra: Record<string, string | undefined>) => href('/seo/pages', u
       {tracking.length > 0 && (
         <p class="warnline" role="status">Google is ranking {num(tracking.length)} URL{tracking.length === 1 ? '' : 's'} with tracking parameters on it (usually a Google Business Profile link). A canonical tag pointing at the clean URL keeps rankings on one page.</p>
       )}
-      <Panel title="Landing pages" subtitle={`ARR URLs as Google ranks them, ${periodText(p)}. A search counts toward the page Google ranks best for it.`} result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No ARR page ranks for these searches.">
+      <Panel title="Landing pages" subtitle={`ARR URLs as Google ranks them, ${periodText(p)}. A search counts toward the page Google ranks best for it.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No ARR page ranks for these searches.">
         <div slot="actions" class="acts">
           {(['all', 'new', 'lost'] as const).map((s) => <a href={keep({ show: s })} class:list={['chip', { on: show === s }]}>{s === 'all' ? 'All' : s === 'new' ? 'New' : 'Lost'} {num(counts[s])}</a>)}
           <a class="small" href={exportHref('pages', url)} download>CSV</a>
@@ -77,7 +77,7 @@ const keep = (extra: Record<string, string | undefined>) => href('/seo/pages', u
         <Kpi label="Pages involved" value={p ? num(can.pages.length) : '—'} detail="ARR pages in an affected search" error={errorOf(ranks)} />
         <Kpi label="Latest refresh" value={p ? shortDate(p.to) : '—'} detail="Cannibalization is read from one refresh" error={errorOf(ranks)} />
       </div>
-      <Panel title="Health over time" subtitle="Share of ranked searches with a single ARR page, per refresh." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+      <Panel title="Health over time" subtitle="Share of ranked searches with a single ARR page, per refresh." result={ranks} source={rankTrackingSource(t)} emptyText="No rank checks match these filters.">
         {canTrend.length > 0 && (
           <Lines title="Cannibalization health by refresh" unit="%" height={180} labelEvery={Math.ceil(canTrend.length / 6)}
             buckets={canTrend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.affected)} of ${num(x.ranked)} affected` }))}
@@ -86,7 +86,7 @@ const keep = (extra: Record<string, string | undefined>) => href('/seo/pages', u
         <ChartNotes notes={notes} dates={canTrend.map((x) => x.date)} />
       </Panel>
       <div class="grid split">
-        <Panel title="Cannibal pages" subtitle="ARR pages that share a search with another ARR page, latest refresh." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No cannibalization: every search has one ARR page.">
+        <Panel title="Cannibal pages" subtitle="ARR pages that share a search with another ARR page, latest refresh." result={ranks} source={rankTrackingSource(t)} flush emptyText="No cannibalization: every search has one ARR page.">
           <a slot="actions" class="small" href={exportHref('cannibalization', url)} download>CSV</a>
           {can.pages.length ? (
             <div class="table-wrap"><table>
@@ -95,7 +95,7 @@ const keep = (extra: Record<string, string | undefined>) => href('/seo/pages', u
             </table></div>
           ) : <p class="muted pad">No cannibalization in the latest refresh.</p>}
         </Panel>
-        <Panel title="Affected searches" subtitle="Each search with the ARR pages ranking for it, best first. Usually one page should own the search; link or merge the other into it." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="None.">
+        <Panel title="Affected searches" subtitle="Each search with the ARR pages ranking for it, best first. Usually one page should own the search; link or merge the other into it." result={ranks} source={rankTrackingSource(t)} flush emptyText="None.">
           {can.affected.length ? (
             <div class="table-wrap"><table>
               <thead><tr><th>Search</th><th>Our pages</th></tr></thead>

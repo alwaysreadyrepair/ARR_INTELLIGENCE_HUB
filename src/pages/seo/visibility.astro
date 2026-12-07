@@ -15,7 +15,7 @@ import { errorOf } from '../../lib/load.ts';
 import { href } from '../../lib/filters.ts';
 import { num, pct } from '../../lib/format.ts';
 import { sentence, shortDate } from '../../lib/seo/stats.ts';
-import { loadTracking, periodText, visText } from '../../lib/seo/page.ts';
+import { rankTrackingSource, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
 import {
   cannibalization, compare, DEVICE_LABEL, declined, domainStats, featureLabel, featureStats, improved, isDirectory, metrics, metricsTrend, pageStats,
   summarize, tagStats, targetStats, topNMoves
@@ -78,7 +78,7 @@ const visTakeaway = mNow && mBefore && p && p.from !== p.to ? `ARR's visibility 
   </div>
 
   <div class="grid split">
-    <Panel title="Visibility over time" takeaway={visTakeaway} subtitle="Estimated click share across the tracked searches, per refresh. #1 earns 100% of a search's clicks, #2 about a third, page two almost none." result={ranks} source="DataForSEO SERP · click-through estimate" emptyText="No rank checks match these filters.">
+    <Panel title="Visibility over time" takeaway={visTakeaway} subtitle="Estimated click share across the tracked searches, per refresh. #1 earns 100% of a search's clicks, #2 about a third, page two almost none." result={ranks} source={rankTrackingSource(t)} emptyText="No rank checks match these filters.">
       {trend.length > 0 && (
         <Lines title="Visibility by refresh" unit="%" height={210} labelEvery={Math.ceil(trend.length / 6)}
           buckets={trend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.checks)} searches` }))}
@@ -92,13 +92,13 @@ const visTakeaway = mNow && mBefore && p && p.from !== p.to ? `ARR's visibility 
   </div>
 
   <div class="grid split">
-    <Panel title="Rankings distribution" subtitle="Tracked searches by where ARR ranks, per refresh." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+    <Panel title="Rankings distribution" subtitle="Tracked searches by where ARR ranks, per refresh." result={ranks} source={rankTrackingSource(t)} emptyText="No rank checks match these filters.">
       {trend.length > 0 && (
         <Columns title="Searches by ARR's ranking band, per refresh" height={220} unit=" searches" labelEvery={Math.ceil(trend.length / 6)}
           buckets={trend.map((x) => ({ label: shortDate(x.date), tip: `${shortDate(x.date)} · ${num(x.checks)} searches` }))} series={dist} />
       )}
     </Panel>
-    <Panel title="Top 3, 10, 20 and 100" subtitle={p ? `Searches in each band now, with entries and exits, ${periodText(p)}.` : undefined} result={ranks} source="DataForSEO SERP (Google organic)">
+    <Panel title="Top 3, 10, 20 and 100" subtitle={p ? `Searches in each band now, with entries and exits, ${periodText(p)}.` : undefined} result={ranks} source={rankTrackingSource(t)}>
       <div class="table-wrap"><table>
         <thead><tr><th>Band</th><th class="num">Now</th><th class="num">New</th><th class="num">Lost</th></tr></thead>
         <tbody>{tiles.map((x) => (
@@ -128,7 +128,7 @@ const visTakeaway = mNow && mBefore && p && p.from !== p.to ? `ARR's visibility 
   </div>
 
   <div class="grid cols-2">
-    <Panel title="Competitors" subtitle="Visibility on the same searches. Directories are on the Competitors tab." result={ranks} source="DataForSEO SERP (Google organic, top 20)" flush>
+    <Panel title="Competitors" subtitle="Visibility on the same searches. Directories are on the Competitors tab." result={ranks} source={rankTrackingSource(t)} flush>
       <a slot="actions" class="small" href={linkWith('/seo/competitors')}>All domains →</a>
       <div class="table-wrap"><table>
         <thead><tr><th>Domain</th><th class="num">Visibility</th><th class="num">Change</th></tr></thead>
@@ -145,14 +145,14 @@ const visTakeaway = mNow && mBefore && p && p.from !== p.to ? `ARR's visibility 
   </div>
 
   <div class="grid cols-2">
-    <Panel title="Landing pages" subtitle="ARR pages Google ranks for the tracked searches." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No ARR page ranks yet.">
+    <Panel title="Landing pages" subtitle="ARR pages Google ranks for the tracked searches." result={ranks} source={rankTrackingSource(t)} flush emptyText="No ARR page ranks yet.">
       <a slot="actions" class="small" href={linkWith('/seo/pages')}>All pages →</a>
       <div class="table-wrap"><table>
         <thead><tr><th>Page</th><th class="num">Searches</th><th class="num">Est. traffic</th><th class="num">Change</th></tr></thead>
         <tbody>{pages.map((x) => <tr><td class="mono small">{x.url.replace(/^https?:\/\/(www\.)?/, '')}{x.tracking && <span class="flag" title="Google is ranking a tracking-tagged URL">tracking URL</span>}</td><td class="num">{num(x.searches)}</td><td class="num">{x.traffic.toFixed(1)}</td><td class="num"><Delta value={x.traffic - x.prevTraffic} /></td></tr>)}</tbody>
       </table></div>
     </Panel>
-    <Panel title="SERP features" subtitle={p ? `Latest refresh (${shortDate(p.to)}): how many searches show each feature, and how many show ARR in it.` : undefined} result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No features recorded.">
+    <Panel title="SERP features" subtitle={p ? `Latest refresh (${shortDate(p.to)}): how many searches show each feature, and how many show ARR in it.` : undefined} result={ranks} source={rankTrackingSource(t)} flush emptyText="No features recorded.">
       <div class="table-wrap"><table>
         <thead><tr><th>Feature</th><th class="num">On the page</th><th class="num">ARR in it</th></tr></thead>
         <tbody>{features.map((x) => <tr><td>{featureLabel(x.feature)}</td><td class="num">{num(x.shown)}</td><td class="num">{num(x.owned)} <span class="muted small">({pct(x.shown ? x.owned / x.shown : 0)})</span></td></tr>)}</tbody>
@@ -161,11 +161,11 @@ const visTakeaway = mNow && mBefore && p && p.from !== p.to ? `ARR's visibility 
   </div>
 
   <div class="grid cols-2">
-    <Panel title="Cannibalization" subtitle="Searches where two or more ARR pages rank, so they split Google's attention." result={ranks} source="DataForSEO SERP (Google organic)">
+    <Panel title="Cannibalization" subtitle="Searches where two or more ARR pages rank, so they split Google's attention." result={ranks} source={rankTrackingSource(t)}>
       <a slot="actions" class="small" href={linkWith('/seo/pages', { view: 'cannibal' })}>Details →</a>
       {cannibal && <p class="big"><strong>{pct(cannibal.health)}</strong> <span class="muted">healthy: {num(cannibal.affected.length)} of {num(cannibal.ranked)} ranked searches have more than one ARR page</span></p>}
     </Panel>
-    <Panel title="Visibility by location" subtitle="Each city and device, latest refresh." result={ranks} source="DataForSEO SERP (Google organic)" flush>
+    <Panel title="Visibility by location" subtitle="Each city and device, latest refresh." result={ranks} source={rankTrackingSource(t)} flush>
       <a slot="actions" class="small" href={linkWith('/seo/locations')}>Devices & locations →</a>
       <div class="table-wrap"><table>
         <thead><tr><th>City</th>{multiDevice && <th>Device</th>}<th class="num">Visibility</th><th class="num">Change</th></tr></thead>

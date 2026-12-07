@@ -26,6 +26,7 @@ const [targets, local, grid] = await Promise.all([
   load(() => seo.grid(), { ...opts, asOf, staleKind: 'seo' })
 ]);
 const t = hasData(targets) ? targets.data : null;
+const mapsSource = t?.trackingProvider === 'serpapi' ? 'SerpApi · Google Maps, city-centre coordinates' : 'DataForSEO SERP · Google Maps';
 const rows = hasData(local) ? local.data : [];
 const { date, rows: cur } = latest(rows);
 const prior = previous(rows).rows;
@@ -58,7 +59,7 @@ const city = (id: string) => t?.markets.find((m) => m.id === id)?.city ?? id;
   <SeoTabs />
 
   <div class="grid split">
-    <Panel title="Map pack across the service area" subtitle={gk ? `"${sentence(gk)}" searched on Google Maps from every point of a grid over the service area${gNow.date ? `, week of ${shortDate(gNow.date)}` : ''}. The number is ARR's position from that spot.` : 'Google Maps searched from every point of a grid over the service area.'} result={grid} source="DataForSEO SERP (Google Maps, grid coordinates)" emptyText="No grid checks yet. The grid step of npm run seo:refresh runs them.">
+    <Panel title="Map pack across the service area" subtitle={gk ? `"${sentence(gk)}" searched on Google Maps from every point of a grid over the service area${gNow.date ? `, week of ${shortDate(gNow.date)}` : ''}. The number is ARR's position from that spot.` : 'Google Maps searched from every point of a grid over the service area.'} result={grid} source="DataForSEO SERP (Google Maps, grid coordinates)" emptyText="No grid observations are available. City-centre results are below.">
       {gridKeywords.length > 1 && (
         <nav slot="actions" class="seg small" aria-label="Grid keyword">
           {gridKeywords.map((k) => <a href={href('/seo/local', url, { gk: k })} class:list={{ on: k === gk }} aria-current={k === gk ? 'true' : undefined}>{sentence(k)}</a>)}
@@ -100,7 +101,7 @@ const city = (id: string) => t?.markets.find((m) => m.id === id)?.city ?? id;
     <Kpi label="Cities checked" value={t ? num(t.markets.length) : '—'} detail={date ? `Latest refresh: week of ${shortDate(date)}` : undefined} error={errorOf(targets)} />
   </div>
 
-  <Panel title="Map position from each city centre" subtitle="Searched from each city's centre on Google Maps. Positions 1–3 are the map pack on the regular results page. Pick a cell to see who holds the top three." result={local} source="DataForSEO SERP (Google Maps, city-centre coordinates)" flush emptyText="No Maps checks yet. They run when LOCAL_KEYWORDS is set in the targets.">
+  <Panel title="Map position from each city centre" subtitle="The first 20 Google Maps results from each city centre. Pick a cell to see the top three businesses." result={local} source={mapsSource} flush emptyText="No Maps checks yet. They run when LOCAL_KEYWORDS is set in the targets.">
     <div class="table-wrap"><table>
       <thead><tr><th>Keyword</th>{t?.markets.map((m) => <th class="num">{m.city}</th>)}</tr></thead>
       <tbody>{keywords.map((k) => (
@@ -112,7 +113,7 @@ const city = (id: string) => t?.markets.find((m) => m.id === id)?.city ?? id;
   </Panel>
 
   {sel && (
-    <Panel title={`Top three: "${sel.keyword}" in ${city(sel.marketId)}`} subtitle={sel.position == null ? 'ARR is not in the first 20 Maps results here.' : `ARR is at position ${sel.position}.`} result={local} source="DataForSEO SERP (Google Maps)">
+    <Panel title={`Top three: "${sel.keyword}" in ${city(sel.marketId)}`} subtitle={sel.position == null ? 'ARR is not in the first 20 Maps results here.' : `ARR is at position ${sel.position}.`} result={local} source={mapsSource}>
       <a slot="actions" class="small" href={href('/seo/local', url, { cell: undefined })}>Close</a>
       <ol class="three">
         {sel.topThree.map((b) => (

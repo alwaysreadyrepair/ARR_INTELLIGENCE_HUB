@@ -77,6 +77,8 @@ export interface SeoTargets {
   devices?: SeoDevice[];
   /** Directories and marketplaces (Yelp, Angi…): shown on the results pages, never counted as contractors. */
   directories?: string[];
+  /** Collector for the organic, city-centre Maps and Google AI Overview series in this snapshot. */
+  trackingProvider?: 'serpapi';
 }
 
 /** A domain's best organic position on one results page. */
@@ -139,7 +141,7 @@ export interface AiAnswer {
   excerpt: string;
   /** How the answer was fetched: through DataForSEO, or straight from the engine's own API. Missing in older
    *  snapshots, which were all DataForSEO. */
-  via?: 'dataforseo' | 'openai' | 'anthropic';
+  via?: 'dataforseo' | 'openai' | 'anthropic' | 'serpapi';
   /** The model that answered, when known. */
   model?: string | null;
 }
@@ -312,11 +314,15 @@ export interface SitePerformance {
   crux: WebVitalsResult[];
 }
 
+export const SEO_DATASETS = ['audit', 'search-console', 'rankings', 'local', 'grid', 'ai', 'keywords', 'competitors'] as const;
+export type SeoDataset = (typeof SEO_DATASETS)[number];
+
 /** The whole SEO dataset, as the refresh script writes it and the snapshot repository reads it. History is kept
  *  inside: rankings, local and AI rows carry their own date. */
 export interface SeoSnapshot {
   version: 1;
   takenAt: ISODateTime;
+  collectedAt?: Partial<Record<SeoDataset, ISODateTime>>;
   targets: SeoTargets;
   rankings: RankObservation[];
   local: LocalPackResult[];

@@ -1,4 +1,5 @@
 ---
+import { rankTrackingSource } from '../../lib/seo/page.ts';
 import Shell from '../../components/layout/Shell.astro';
 import SeoTabs from '../../components/seo/SeoTabs.astro';
 import Pos from '../../components/seo/Pos.astro';
@@ -123,7 +124,7 @@ const trackingView = enumParam(url, 'view', ['tracking'] as const) === 'tracking
     {(moves.length > 0 || (aiNow.length > 0 && sov.length > 0)) && (
       <div class:list={['grid', { 'cols-2': moves.length > 0 && aiNow.length > 0 && sov.length > 0 }]}>
         {moves.length > 0 && (
-          <Panel title="Biggest ranking moves" subtitle="Google organic, since the previous refresh." result={ranks} source="DataForSEO SERP (Google organic)">
+          <Panel title="Biggest ranking moves" subtitle="Google organic, since the previous refresh." result={ranks} source={rankTrackingSource(t)}>
             <div class="table-wrap"><table>
               <thead><tr><th scope="col">Keyword</th><th scope="col">City</th><th scope="col" class="num">Was</th><th scope="col" class="num">Now</th></tr></thead>
               <tbody>{moves.map((move) => (

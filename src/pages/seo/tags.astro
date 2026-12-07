@@ -10,7 +10,7 @@ import Lines from '../../components/charts/Lines.astro';
 import { href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
 import { shortDate } from '../../lib/seo/stats.ts';
-import { exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
+import { rankTrackingSource, exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
 import { metricsTrend, tagStats } from '../../lib/seo/tracking.ts';
 
 const { repos, now, simulate } = Astro.locals;
@@ -36,7 +36,7 @@ const top = stats[0];
   <SeoTabs />
   <TrackingFilters t={t} f={f} dates={dates} period={p} hide={['tag', 'service']} keep={['tags']} />
 
-  <Panel title="Tag visibility over time" takeaway={top ? `"${top.tag}" is the most visible tag at ${visText(top.now.visibility)}.` : undefined} subtitle={`Up to five tags; pick them in the table below. Showing ${chartTags.join(', ') || 'none'}.`} result={ranks} source="DataForSEO SERP · click-through estimate" emptyText="No tagged keywords yet.">
+  <Panel title="Tag visibility over time" takeaway={top ? `"${top.tag}" is the most visible tag at ${visText(top.now.visibility)}.` : undefined} subtitle={`Up to five tags; pick them in the table below. Showing ${chartTags.join(', ') || 'none'}.`} result={ranks} source={rankTrackingSource(t)} emptyText="No tagged keywords yet.">
     {axis.length > 0 && (
       <Lines title="Visibility by tag, per refresh" unit="%" height={220} labelEvery={Math.ceil(axis.length / 6)}
         buckets={axis.map((x) => ({ label: shortDate(x) }))}
@@ -45,7 +45,7 @@ const top = stats[0];
     <ChartNotes notes={notes} dates={axis} />
   </Panel>
 
-  <Panel title="Tags overview" subtitle={`Each tag's keywords across the selected cities and devices, ${periodText(p)}. A keyword can carry several tags.`} result={ranks} source="DataForSEO SERP · DataForSEO Keywords Data" flush emptyText="No tags yet. Add `tags` to keywords in src/data/seo/targets.ts.">
+  <Panel title="Tags overview" subtitle={`Each tag's keywords across the selected cities and devices, ${periodText(p)}. A keyword can carry several tags.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No tags yet. Add `tags` to keywords in src/data/seo/targets.ts.">
     <a slot="actions" class="small" href={exportHref('tags', url)} download>CSV</a>
     <div class="table-wrap"><table class="wide">
       <thead><tr><th>Chart</th><th>Tag</th><th class="num">Keywords</th><th class="num">Visibility</th><th class="num">Change</th><th class="num">Est. traffic</th><th class="num">Change</th><th class="num">Avg. position</th><th class="num">Change</th><th class="num">Volume</th></tr></thead>

@@ -65,3 +65,9 @@ export const visText = (v: number) => `${(v * 100).toFixed(2)}%`;
 
 /** Query string for the CSV link: the page's own filters, at the export path. */
 export const exportHref = (report: string, url: URL) => `/seo/export/${report}.csv${url.search}`;
+
+export function rankTrackingSource(targets: SeoTargets | null): string {
+  return targets?.trackingProvider === 'serpapi'
+    ? 'SerpApi · Google organic results, desktop first page'
+    : 'DataForSEO SERP · Google organic results';
+}

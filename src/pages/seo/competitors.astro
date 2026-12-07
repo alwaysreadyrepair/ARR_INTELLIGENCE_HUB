@@ -11,7 +11,7 @@ import { load, hasData } from '../../lib/load.ts';
 import { href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
 import { sentence } from '../../lib/seo/stats.ts';
-import { exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
+import { rankTrackingSource, exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
 import { DEVICE_LABEL, positionOf } from '../../lib/seo/tracking.ts';
 import { DEPTHS, domainTable, readDomainQuery } from '../../lib/seo/tables.ts';
 import type { CompetitorProfile } from '../../domain/seo.ts';
@@ -62,7 +62,7 @@ const leaderTakeaway = ours && domains[0] ? (domains[0].own ? `ARR is the most v
     <p class="warnline" role="status">Not tracked yet, but more visible than a tracked competitor: {potential.map((x, i) => <>{i > 0 && ', '}<strong>{x.domain}</strong> ({visText(x.visibility)})</>)}. Tracked competitors are the most frequent contractors in the top 10; these may be worth watching.</p>
   )}
 
-  <Panel title="Visibility leaderboard" takeaway={leaderTakeaway} subtitle={`Every domain in the top ${q.depth} of the tracked searches, ${periodText(p)}. Searches counts where the domain appears; average position counts the rest as 100, ± is how uneven its rankings are.`} result={ranks} source="DataForSEO SERP (Google organic) · click-through estimate" flush emptyText="No rank checks match these filters.">
+  <Panel title="Visibility leaderboard" takeaway={leaderTakeaway} subtitle={`Every domain in the top ${q.depth} of the tracked searches, ${periodText(p)}. Searches counts where the domain appears; average position counts the rest as 100, ± is how uneven its rankings are.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No rank checks match these filters.">
     <div slot="actions" class="acts">
       <a href={keep({ directories: q.directories ? 'hide' : undefined, page: undefined })} class:list={['chip', { on: !q.directories }]}>{q.directories ? 'Hide directories' : 'Directories hidden'}</a>
       <a class="small" href={exportHref('competitors', url)} download>CSV</a>
@@ -93,17 +93,17 @@ const leaderTakeaway = ours && domains[0] ? (domains[0].own ? `ARR is the most v
   </Panel>
 
   <div class="grid split">
-    <Panel title="Competition map" subtitle="Each domain's reach (searches it appears in) against its average position. Lower and to the right is stronger. ARR and the three most visible domains are labelled; hover the rest." result={ranks} source="DataForSEO SERP (Google organic)" emptyText="No rank checks match these filters.">
+    <Panel title="Competition map" subtitle="Each domain's reach (searches it appears in) against its average position. Lower and to the right is stronger. ARR and the three most visible domains are labelled; hover the rest." result={ranks} source={rankTrackingSource(t)} emptyText="No rank checks match these filters.">
       {mapPoints.length > 0 && <Scatter title="Domains by searches ranked and average position" points={mapPoints} xLabel="Searches present" yLabel="Average position" invertY yMax={100} />}
     </Panel>
-    <Panel title="Rankings distribution" subtitle={`How many searches each domain has in the top 3, 10 and 20, latest refresh.`} result={ranks} source="DataForSEO SERP (Google organic)">
+    <Panel title="Rankings distribution" subtitle={`How many searches each domain has in the top 3, 10 and 20, latest refresh.`} result={ranks} source={rankTrackingSource(t)}>
       <BarList rows={domains.filter((x) => x.own || x.tracked).slice(0, 10).map((x) => ({ label: x.own ? 'ARR (us)' : x.domain, value: x.top10, detail: `Top 3: ${x.top3} · Top 10: ${x.top10} · Top 20: ${x.top20}`, own: x.own }))} />
       <p class="muted small note">Bars are top-10 searches; hover for top 3 and top 20.</p>
     </Panel>
   </div>
 
   {vs.length > 0 && (
-    <Panel title="Head to head" subtitle={`ARR against ${vs.join(', ')} on every tracked search, latest refresh.`} result={ranks} source="DataForSEO SERP (Google organic, top 20)" flush>
+    <Panel title="Head to head" subtitle={`ARR against ${vs.join(', ')} on every tracked search, latest refresh.`} result={ranks} source={rankTrackingSource(t)} flush>
       <a slot="actions" class="small" href={keep({ vs: undefined })}>Clear</a>
       <div class="table-wrap"><table class="wide">
         <thead><tr><th>Search</th><th class="num">ARR</th>{vs.map((x) => <th class="num">{x}</th>)}</tr></thead>

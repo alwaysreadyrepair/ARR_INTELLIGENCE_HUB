@@ -13,7 +13,7 @@ import { hasData, load } from '../../lib/load.ts';
 import { enumParam, href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
 import { ENGINE_SHORT, latest, sentence, shortDate } from '../../lib/seo/stats.ts';
-import { exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
+import { rankTrackingSource, exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
 import { compare, DEVICE_LABEL, deviceOf, metricsTrend, targetStats } from '../../lib/seo/tracking.ts';
 import type { SeoDevice } from '../../domain/seo.ts';
 
@@ -64,7 +64,7 @@ const best = targets[0], worst = targets.at(-1);
   <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['compare', 'scope']} />
 
   <div class="grid split">
-    <Panel title="Desktop vs mobile" takeaway={byDevice.length > 1 && axis.length ? `Latest visibility: ${byDevice.map((x) => `${DEVICE_LABEL[x.dv]} ${visText(x.points.at(-1)?.visibility ?? 0)}`).join(', ')}.` : undefined} subtitle="Visibility per refresh, by device." result={ranks} source="DataForSEO SERP · click-through estimate" emptyText="No rank checks match these filters.">
+    <Panel title="Desktop vs mobile" takeaway={byDevice.length > 1 && axis.length ? `Latest visibility: ${byDevice.map((x) => `${DEVICE_LABEL[x.dv]} ${visText(x.points.at(-1)?.visibility ?? 0)}`).join(', ')}.` : undefined} subtitle="Visibility per refresh, by device." result={ranks} source={rankTrackingSource(t)} emptyText="No rank checks match these filters.">
       {axis.length > 0 && (
         <Lines title="Visibility by device, per refresh" unit="%" height={200} labelEvery={Math.ceil(axis.length / 6)}
           buckets={axis.map((x) => ({ label: shortDate(x) }))}
@@ -72,7 +72,7 @@ const best = targets[0], worst = targets.at(-1);
       )}
       <ChartNotes notes={notes} dates={axis} />
     </Panel>
-    <Panel title="Targets" takeaway={best && worst && best !== worst ? `Strongest: ${marketName(best.marketId)} on ${best.device} (${visText(best.now.visibility)}). Weakest: ${marketName(worst.marketId)} on ${worst.device} (${visText(worst.now.visibility)}).` : undefined} subtitle={`Each city × device, ${periodText(p)}.`} result={ranks} source="DataForSEO SERP" flush>
+    <Panel title="Targets" takeaway={best && worst && best !== worst ? `Strongest: ${marketName(best.marketId)} on ${best.device} (${visText(best.now.visibility)}). Weakest: ${marketName(worst.marketId)} on ${worst.device} (${visText(worst.now.visibility)}).` : undefined} subtitle={`Each city × device, ${periodText(p)}.`} result={ranks} source={rankTrackingSource(t)} flush>
       <a slot="actions" class="small" href={exportHref('locations', url)} download>CSV</a>
       <div class="table-wrap"><table>
         <thead><tr><th>City</th><th>Device</th><th class="num">Visibility</th><th class="num">Change</th><th class="num">Avg. pos.</th><th class="num">Top 10</th></tr></thead>
@@ -83,7 +83,7 @@ const best = targets[0], worst = targets.at(-1);
     </Panel>
   </div>
 
-  <Panel title="Rankings across targets" subtitle={mode === 'devices' ? 'Each keyword in each city, desktop beside mobile.' : `Each keyword across cities, on ${DEVICE_LABEL[oneDevice].toLowerCase()}.`} result={ranks} source="DataForSEO SERP · DataForSEO AI Optimization" flush emptyText="No rank checks match these filters.">
+  <Panel title="Rankings across targets" subtitle={mode === 'devices' ? 'Each keyword in each city, desktop beside mobile.' : `Each keyword across cities, on ${DEVICE_LABEL[oneDevice].toLowerCase()}.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No rank checks match these filters.">
     <div slot="actions" class="acts">
       {devices.length > 1 && <a href={keep({ compare: 'devices' })} class:list={['chip', { on: mode === 'devices' }]}>Compare devices</a>}
       <a href={keep({ compare: 'cities' })} class:list={['chip', { on: mode === 'cities' }]}>Compare cities</a>
