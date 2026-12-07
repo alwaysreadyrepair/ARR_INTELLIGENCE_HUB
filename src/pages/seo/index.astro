@@ -5,40 +5,59 @@ import Pos from '../../components/seo/Pos.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Kpi from '../../components/ui/Kpi.astro';
 import Status from '../../components/ui/Status.astro';
-import Lines from '../../components/charts/Lines.astro';
+import Columns from '../../components/charts/Columns.astro';
 import BarList from '../../components/charts/BarList.astro';
-import { load, hasData, errorOf } from '../../lib/load.ts';
-import { href } from '../../lib/filters.ts';
-import { num, pct, usd } from '../../lib/format.ts';
-import { ratio } from '../../lib/stats.ts';
-import { auditIssues, ENGINE_COLOR, ENGINE_LABEL, ENGINE_SHORT, latest, localSummary, mentionTrend, pct100, previous, rankChanges, rankTrend, sentence, shareOfVoice, shortDate } from '../../lib/seo/stats.ts';
-import { mentionShare, pointsDelta } from '../../lib/takeaway.ts';
+import { load, hasData, errorOf, type Loaded } from '../../lib/load.ts';
+import { enumParam, href } from '../../lib/filters.ts';
+import { date, num, pct, relative, usd } from '../../lib/format.ts';
+import { searchConsoleOverview } from '../../lib/seo/overview.ts';
+import { auditIssues, latest, localSummary, previous, rankChanges, rankTrend, sentence, shareOfVoice, shortDate } from '../../lib/seo/stats.ts';
+import { pointsDelta, type Delta } from '../../lib/takeaway.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const seo = repos.seo;
 const opts = { simulate, now };
 const takenAt = await seo.takenAt().catch(() => null);
-const asOf = () => takenAt;
+const observationTime = (rows: { date: string }[]) => {
+  const date = latest(rows).date;
+  return date ? `${date}T12:00:00Z` : null;
+};
 
-const [targets, ai, ranks, local, audit, spend] = await Promise.all([
+const [targets, gsc, ai, ranks, local, audit, spend] = await Promise.all([
   load(() => seo.targets(), opts),
-  load(() => seo.aiAnswers(), { ...opts, asOf, staleKind: 'seo' }),
-  load(() => seo.rankings(), { ...opts, asOf, staleKind: 'seo' }),
-  load(() => seo.local(), { ...opts, asOf, staleKind: 'seo' }),
+  load(() => seo.searchConsole(), { ...opts, asOf: (d) => d?.fetchedAt ?? null, staleKind: 'seo' }),
+  load(() => seo.aiAnswers(), { ...opts, asOf: observationTime, staleKind: 'seo' }),
+  load(() => seo.rankings(), { ...opts, asOf: observationTime, staleKind: 'seo' }),
+  load(() => seo.local(), { ...opts, asOf: observationTime, staleKind: 'seo' }),
   load(() => seo.audit(), { ...opts, asOf: (a) => a?.crawledAt ?? null, staleKind: 'audit' }),
-  load(() => seo.spend(), { ...opts, asOf })
+  load(() => seo.spend(), { ...opts, asOf: () => takenAt })
 ]);
 const t = hasData(targets) ? targets.data : null;
+const searchConsole = hasData(gsc) ? gsc.data : null;
+const organic = searchConsole ? searchConsoleOverview(searchConsole, t?.brand) : null;
+const searchPeriod = searchConsole ? `${date(searchConsole.period.start)} – ${date(searchConsole.period.end)}` : undefined;
+const comparison = searchConsole ? `vs prior ${searchConsole.period.days} days` : '';
+const searchSource = searchConsole ? `Google Search Console · ${searchConsole.property}` : 'Google Search Console';
+const searchReport = href('/seo/search-console', url);
+const auditReport = href('/seo/audit', url);
+function organicDelta(change: number | null | undefined): Delta | undefined {
+  if (change == null) return undefined;
+  const dir = change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
+  const sign = dir === 'up' ? '+' : dir === 'down' ? '−' : '';
+  return { dir, text: `${sign}${pct(Math.abs(change))} ${comparison}` };
+}
 const aiLatest = hasData(ai) ? latest(ai.data).rows : [];
 const aiNow = aiLatest.filter((a) => a.answered);
 const aiMentioned = aiNow.filter((a) => a.mentioned).length;
-const trend = hasData(ai) && t ? mentionTrend(ai.data, t.engines) : [];
+const aiPrev = hasData(ai) ? previous(ai.data).rows.filter((a) => a.answered) : [];
 const sov = t ? shareOfVoice(aiLatest, t.brand, t.competitors) : [];
-const rankNow = hasData(ranks) ? rankTrend(ranks.data).at(-1) : undefined;
+const rankHistory = hasData(ranks) ? rankTrend(ranks.data) : [];
+const rankNow = rankHistory.at(-1);
 const moves = hasData(ranks) ? rankChanges(ranks.data).filter((r) => r.delta != null && r.delta !== 0).sort((a, b) => Math.abs(b.delta!) - Math.abs(a.delta!)).slice(0, 8) : [];
 const localNow = hasData(local) ? localSummary(local.data) : null;
-const issues = hasData(audit) && audit.data ? auditIssues(audit.data) : [];
+const crawl = hasData(audit) ? audit.data : null;
+const issues = crawl ? auditIssues(crawl) : [];
 const serious = issues.filter((i) => i.severity !== 'low').reduce((s, i) => s + Math.max(1, i.pages), 0);
 const marketName = (id: string) => t?.markets.find((m) => m.id === id)?.city ?? id;
 const spendRows = hasData(spend) ? spend.data : [];
@@ -49,81 +68,180 @@ const money = (n: number | null) => (n == null ? '—' : n < 10 ? `$${n.toFixed(
 
 // Change since the previous weekly refresh, from the refresh history the snapshot already holds.
 const SINCE = 'since last refresh';
-const aiShareNow = mentionShare(trend.at(-1)?.byEngine), aiSharePrev = mentionShare(trend.at(-2)?.byEngine);
-const rankPrev = hasData(ranks) ? rankTrend(ranks.data).at(-2) : undefined;
+const rankPrev = rankHistory.at(-2);
 const localPrevRows = hasData(local) ? previous(local.data) : null;
 const localPrev = localPrevRows?.date ? localSummary(localPrevRows.rows) : null;
 const share = (a: number, b: number) => (b ? a / b : null);
-const aiDelta = pointsDelta(aiShareNow, aiSharePrev, SINCE);
+const aiShareNow = share(aiMentioned, aiNow.length);
+const aiDelta = pointsDelta(aiShareNow, share(aiPrev.filter((a) => a.mentioned).length, aiPrev.length), SINCE);
 const rankDelta = rankNow && rankPrev ? pointsDelta(share(rankNow.top3, rankNow.checks), share(rankPrev.top3, rankPrev.checks), SINCE) : undefined;
 const localDelta = localNow && localPrev ? pointsDelta(share(localNow.top3, localNow.checks), share(localPrev.top3, localPrev.checks), SINCE) : undefined;
 
-const lastDay = trend.at(-1);
-const bestEngine = t && lastDay ? [...t.engines].sort((a, b) => (share(lastDay.byEngine[b]!.mentioned, lastDay.byEngine[b]!.answered) ?? -1) - (share(lastDay.byEngine[a]!.mentioned, lastDay.byEngine[a]!.answered) ?? -1))[0] : undefined;
-const bestShare = bestEngine && lastDay ? share(lastDay.byEngine[bestEngine]!.mentioned, lastDay.byEngine[bestEngine]!.answered) : null;
-const aiTakeaway = aiShareNow != null
-  ? `ARR is named in ${pct(aiShareNow)} of AI answers${bestEngine && bestShare != null ? `, most often by ${ENGINE_LABEL[bestEngine]} (${pct(bestShare)})` : ''}.`
-  : undefined;
-const ownRank = sov.length ? [...sov].sort((a, b) => b.answers - a.answers).findIndex((s) => s.own) + 1 : 0;
-const sovTakeaway = ownRank ? (ownRank === 1 ? 'AI assistants name ARR more than any tracked competitor.' : `ARR is named less often than ${ownRank - 1} of ${sov.length - 1} tracked competitors.`) : undefined;
+const sovTakeaway = aiMentioned ? `ARR appeared in ${num(aiMentioned)} of ${num(aiNow.length)} answered prompts.` : undefined;
+const rankShare = rankNow ? share(rankNow.top3, rankNow.checks) : null;
+const localShare = localNow ? share(localNow.top3, localNow.checks) : null;
+const tracking = [
+  { label: 'Google rankings', path: '/seo/rankings', result: ranks, value: rankShare,
+    detail: rankNow ? `${num(rankNow.top3)} of ${num(rankNow.checks)} checks in the top 3` : 'No organic rank checks collected', delta: rankDelta },
+  { label: 'Google Maps', path: '/seo/local', result: local, value: localShare,
+    detail: localNow ? `${num(localNow.top3)} of ${num(localNow.checks)} checks in the top 3` : 'No Maps checks collected', delta: localDelta },
+  { label: 'AI answers', path: '/seo/ai', result: ai, value: aiShareNow,
+    detail: aiNow.length ? `${num(aiMentioned)} of ${num(aiNow.length)} answers named ARR` : hasData(ai) ? 'No prompts received answers in the latest refresh' : 'No AI checks collected', delta: aiDelta }
+];
+function trackingTime(result: Loaded<unknown>) {
+  if (!hasData(result)) return undefined;
+  if (!result.asOf) return 'Collection date unavailable';
+  return `${result.status === 'stale' ? 'Stale · ' : ''}${relative(result.asOf, now)}`;
+}
+const auditTitles: Record<string, string> = {
+  'faq-without-schema': 'Question-and-answer content without FAQPage markup',
+  'thin-content': 'Pages with fewer than 300 words of body text',
+  'meta-description-long': 'Meta descriptions longer than 160 characters',
+  'title-too-long': 'Page titles longer than 60 characters'
+};
+const trackingView = enumParam(url, 'view', ['tracking'] as const) === 'tracking';
 ---
-<Shell title="SEO & AEO" question="Where ARR shows up when homeowners ask Google, Google Maps and AI assistants for heating and cooling help, and what to fix next." filters={{}}>
-  <SeoTabs />
+<Shell title={trackingView ? "SEO tracking" : "SEO"} question="How people find ARR through Google, what the site crawl flagged, and where ARR appears in tracked search and AI results." filters={{}}>
+  <SeoTabs showRefresh={false} />
 
-  <div class="grid cols-4">
-    <Kpi label="AI answers naming ARR" value={hasData(ai) ? pct(ratio(aiMentioned, aiNow.length)) : '—'} delta={aiDelta} detail={hasData(ai) ? `${num(aiMentioned)} of ${num(aiNow.length)} answers, latest refresh` : undefined} href={href('/seo/ai', url)} error={errorOf(ai)} />
-    <Kpi label="Google top 3" value={rankNow ? pct(ratio(rankNow.top3, rankNow.checks)) : '—'} delta={rankDelta} detail={rankNow ? `${num(rankNow.top3)} of ${num(rankNow.checks)} keyword × city × device searches` : undefined} href={href('/seo/rankings', url)} error={errorOf(ranks)} />
-    <Kpi label="Map pack top 3" value={localNow ? pct(ratio(localNow.top3, localNow.checks)) : '—'} delta={localDelta} detail={localNow ? `${num(localNow.top3)} of ${num(localNow.checks)} Maps searches` : undefined} href={href('/seo/local', url)} error={errorOf(local)} />
-    <Kpi label="Site issues to fix" value={hasData(audit) ? num(serious) : '—'} detail={hasData(audit) ? 'High and medium findings, counted per page' : undefined} href={href('/seo/audit', url)} error={errorOf(audit)} />
-  </div>
-
-  <div class="grid split">
-    <Panel title="AI answers naming ARR" takeaway={aiTakeaway} subtitle="Share of answered prompts that name ARR, per engine and weekly refresh. Unanswered checks are left out." result={ai} source="DataForSEO AI Optimization · Google SERP" emptyText="No AI answers collected yet.">
-      {t && trend.length > 0 && (
-        <Lines title="Share of AI answers naming ARR, by engine" unit="%" height={210} labelEvery={Math.ceil(trend.length / 6)}
-          buckets={trend.map((d) => ({ label: shortDate(d.date), tip: `Week of ${shortDate(d.date)}` }))}
-          series={t.engines.map((e) => ({ name: ENGINE_SHORT[e], color: ENGINE_COLOR[e], values: trend.map((d) => pct100(d.byEngine[e]!.mentioned, d.byEngine[e]!.answered)) }))} />
-      )}
-    </Panel>
-    <Panel title="Who AI assistants name" takeaway={sovTakeaway} subtitle="Answers naming each company, latest refresh, all engines." result={ai} source="DataForSEO AI Optimization" emptyText="No AI answers collected yet.">
-      {sov.length > 0 && <BarList rows={sov.map((s) => ({ label: s.own ? "ARR (us)" : s.name, value: s.answers, own: s.own }))} shareOf={aiNow.length || undefined} />}
-      <p class="muted small note">One answer can name several companies. Shares are of {num(aiNow.length)} answered prompts.</p>
-    </Panel>
-  </div>
-
-  <div class="grid cols-2">
-    <Panel title="Biggest ranking moves" subtitle="Google organic, since the previous refresh." result={ranks} source="DataForSEO SERP (Google organic)" flush emptyText="No rank checks yet.">
-      {moves.length > 0 ? (
-        <div class="table-wrap"><table>
-          <thead><tr><th>Keyword</th><th>City</th><th class="num">Was</th><th class="num">Now</th></tr></thead>
-          <tbody>{moves.map((m) => (
-            <tr><td>{sentence(m.keyword)}</td><td>{marketName(m.marketId)}{m.device === 'mobile' && <span class="muted small"> · mobile</span>}</td><td class="num"><Pos position={m.prev} muted /></td><td class="num"><Pos position={m.position} delta={m.delta} /></td></tr>
-          ))}</tbody>
-        </table></div>
-      ) : <p class="muted pad">No positions changed between the last two refreshes.</p>}
-    </Panel>
-    <Panel title="Fix first" subtitle="Site findings, most severe first." result={audit} source="ARR site crawl" emptyText="No site crawl yet. Run the refresh with the audit step.">
-      <ul class="fixes">
-        {issues.slice(0, 6).map((i) => (
-          <li><Status value={i.severity} /> <span>{i.message}</span> <span class="muted small">{i.pages ? `${num(i.pages)} page${i.pages === 1 ? '' : 's'}` : 'site-wide'}{i.aeo ? ' · AEO' : ''}</span></li>
-        ))}
+  {trackingView ? <section class="seo-content" aria-label="SEO tracking reports">
+    <Panel title="Rank and AI tracking">
+      <ul class="tracking">
+        {tracking.map((row) => {
+          const timing = [row.delta?.text, trackingTime(row.result)].filter(Boolean).join(' · ');
+          return (
+            <li>
+              <a href={href(row.path, url)}>{row.label}</a>
+              <span>{row.value == null ? errorOf(row.result) ?? row.detail : <><strong>{pct(row.value)}</strong> <span class="muted small">{row.detail}</span></>}</span>
+              {timing && <span class:list={['muted', 'small', { 'tracking-stale': row.result.status === 'stale' }]}>{timing}</span>}
+            </li>
+          );
+        })}
       </ul>
-      <a class="small" href={href('/seo/audit', url)}>Full audit →</a>
     </Panel>
-  </div>
 
-  <Panel title="What the refreshes cost" subtitle="DataForSEO charges per call; these are its own per-task costs, recorded at refresh time. AI answers asked directly through OpenAI or Anthropic are priced from their token use and searches." result={spend} source="DataForSEO task cost · OpenAI and Anthropic usage" emptyText="No paid calls recorded yet.">
-    <p class="spend"><strong>{money(lastSpend)}</strong> <span class="muted">latest refresh</span> · <strong>{money(totalSpend)}</strong> <span class="muted">across {num(refreshes)} refresh{refreshes === 1 ? '' : 'es'}</span></p>
-    <p class="muted small">The Hub never makes a paid call while you browse. Only <span class="mono">npm run seo:refresh</span> does, and <span class="mono">--dry-run</span> shows the call count first. The site crawl is free.</p>
-  </Panel>
+    {(moves.length > 0 || (aiNow.length > 0 && sov.length > 0)) && (
+      <div class:list={['grid', { 'cols-2': moves.length > 0 && aiNow.length > 0 && sov.length > 0 }]}>
+        {moves.length > 0 && (
+          <Panel title="Biggest ranking moves" subtitle="Google organic, since the previous refresh." result={ranks} source="DataForSEO SERP (Google organic)">
+            <div class="table-wrap"><table>
+              <thead><tr><th scope="col">Keyword</th><th scope="col">City</th><th scope="col" class="num">Was</th><th scope="col" class="num">Now</th></tr></thead>
+              <tbody>{moves.map((move) => (
+                <tr><td>{sentence(move.keyword)}</td><td>{marketName(move.marketId)}{move.device === 'mobile' && <span class="muted small"> · mobile</span>}</td>
+                  <td class="num"><Pos position={move.prev} muted /></td><td class="num"><Pos position={move.position} delta={move.delta} /></td></tr>
+              ))}</tbody>
+            </table></div>
+          </Panel>
+        )}
+        {aiNow.length > 0 && sov.length > 0 && (
+          <Panel title="Who AI assistants name" takeaway={sovTakeaway} subtitle="Answers can mention more than one company." result={ai} source="Tracked AI answers">
+            <BarList rows={sov.map((company) => ({ label: company.own ? 'ARR (us)' : company.name, value: company.answers, own: company.own }))} shareOf={aiNow.length} />
+          </Panel>
+        )}
+      </div>
+    )}
+
+    {spendRows.length > 0 && (
+      <Panel title="Reporting costs" result={spend} source="Recorded provider usage">
+        <p class="spend"><strong>{money(lastSpend)}</strong> <span class="muted">latest refresh</span> · <strong>{money(totalSpend)}</strong> <span class="muted">across {num(refreshes)} refresh{refreshes === 1 ? '' : 'es'}</span></p>
+      </Panel>
+    )}
+  </section> : <section class="seo-content" aria-label="SEO overview">
+    <div class="seo-metrics">
+      <Kpi label="Google search clicks" value={num(organic?.clicks)} delta={organicDelta(organic?.clickChange)}
+        href={searchReport} error={errorOf(gsc)} />
+      <Kpi label="Google search impressions" value={num(organic?.impressions)} delta={organicDelta(organic?.impressionChange)}
+        href={searchReport} error={errorOf(gsc)} />
+      <Kpi label="Google search click rate" value={pct(organic?.clickRate)} delta={organicDelta(organic?.clickRateChange)}
+        href={searchReport} error={errorOf(gsc)} />
+      <Kpi label="High and medium findings" value={crawl ? num(serious) : '—'}
+        detail={crawl ? `${num(crawl.pagesCrawled)} pages crawled · findings counted per page or site-wide` : undefined}
+        href={auditReport} error={errorOf(audit)} />
+    </div>
+    {searchPeriod && <p class="metric-period muted small">Search Console totals · {searchPeriod}</p>}
+
+    <div class="grid split">
+      <Panel title="Google search clicks by week" subtitle="Up to 12 complete weeks of clicks, including anonymized searches."
+        result={gsc} source={searchSource} emptyText="No Search Console data yet.">
+        <a slot="actions" href={searchReport}>Search Console</a>
+        {organic && organic.weeks.length > 0 ? (
+          <Columns title="Clicks from Google search per week" height={248} unit=" clicks" labelEvery={Math.ceil(organic.weeks.length / 4)}
+            buckets={organic.weeks.map((week) => ({ label: shortDate(week.week), tip: `Week of ${shortDate(week.week)} · ${num(week.impressions)} impressions` }))}
+            series={[{ name: 'Clicks', color: 'var(--series-1)', values: organic.weeks.map((week) => week.clicks) }]} />
+        ) : <p class="muted small">No complete weeks are available for this chart yet.</p>}
+      </Panel>
+
+      <Panel title="Site audit priorities" subtitle="Findings ordered by severity and affected pages."
+        result={audit} source="ARR site crawl" emptyText="No site crawl has been published yet.">
+        <a slot="actions" href={auditReport}>Full audit</a>
+        {issues.length ? (
+          <ul class="audit-findings">
+            {issues.slice(0, 4).map((issue) => (
+              <li>
+                <Status value={issue.severity} />
+                <div>
+                  <a href={href('/seo/audit', url, { issue: issue.pages ? issue.code : undefined })}>{auditTitles[issue.code] ?? issue.message}</a>
+                  <span class="muted small">{issue.pages ? `${num(issue.pages)} ${issue.pages === 1 ? 'page' : 'pages'}` : 'Site-wide'}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p class="muted small">The latest crawl reported no findings.</p>}
+      </Panel>
+    </div>
+
+    {organic && (
+      <Panel title="Search opportunities" subtitle={`${searchPeriod} · Non-brand searches with at least 20 impressions and an average position of 4–20.`}
+        result={gsc} source={searchSource}>
+        {(organic.opportunities?.length ?? 0) > 0 ? (
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Search opportunity metrics"><table class="opportunities">
+            <thead><tr><th scope="col">Search term</th><th scope="col" class="num">Impressions</th><th scope="col" class="num">Clicks</th><th scope="col" class="num">Avg position</th></tr></thead>
+            <tbody>{organic.opportunities?.map((query) => (
+              <tr><th scope="row">{query.query}</th><td class="num">{num(query.impressions)}</td><td class="num">{num(query.clicks)}</td><td class="num">{query.position.toFixed(1)}</td></tr>
+            ))}</tbody>
+          </table></div>
+        ) : (
+          <p class="muted small">{organic.opportunities === null ? 'Brand settings are unavailable.' : 'No search terms met these criteria in this period.'}</p>
+        )}
+      </Panel>
+    )}
+  </section>}
 </Shell>
 
 <style>
-  .note { margin-top: 10px; }
-  .pad { padding: 8px 18px; }
-  .fixes { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
-  .fixes li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-sm); }
-  .spend { font-size: var(--fs-lg); margin-bottom: 4px; }
-  .spend strong { font: 650 22px/1.2 var(--font); letter-spacing: -0.02em; color: var(--accent); }
-  table td:first-child, table th:first-child { padding-left: 18px; }
+  .seo-content { display: grid; gap: 16px; min-width: 0; }
+  .seo-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--border);
+  }
+  .seo-metrics :global(.kpi) { border: 0; border-radius: 0; padding: 16px 18px; }
+  .seo-metrics :global(.kpi:focus-visible) { outline-offset: -3px; }
+  .metric-period { margin: -8px 0 0; }
+  .audit-findings, .tracking { list-style: none; margin: 0; padding: 0; }
+  .audit-findings li, .tracking li { display: grid; align-items: baseline; gap: 8px 14px; padding-block: 10px; border-block-start: 1px solid var(--border); font-size: var(--fs-sm); }
+  .audit-findings li { grid-template-columns: 5.25rem minmax(0, 1fr); }
+  .audit-findings li:first-child, .tracking li:first-child { padding-block-start: 0; border-block-start: 0; }
+  .audit-findings li:last-child, .tracking li:last-child { padding-block-end: 0; }
+  .audit-findings div { display: grid; gap: 2px; }
+  .audit-findings a, .tracking a { overflow-wrap: anywhere; }
+  .tracking li { grid-template-columns: minmax(8rem, 1fr) minmax(12rem, 2fr) minmax(0, auto); }
+  .tracking strong { margin-inline-end: 4px; font-variant-numeric: tabular-nums; }
+  .tracking-stale { color: var(--warn); }
+  .opportunities th[scope="row"] { color: var(--text-1); font-weight: 500; text-align: start; overflow-wrap: anywhere; }
+  .spend { font-size: var(--fs-lg); }
+  .spend strong { font-variant-numeric: tabular-nums; }
+  @media (max-width: 820px) {
+    .seo-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 620px) {
+    .seo-metrics :global(.kpi) { padding: 12px; }
+    .seo-metrics :global(.value) { font-size: var(--fs-xl); }
+    .tracking li { grid-template-columns: 1fr; gap: 3px; }
+    .opportunities { min-width: 22rem; }
+  }
 </style>

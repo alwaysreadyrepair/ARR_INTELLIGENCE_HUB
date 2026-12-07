@@ -1,67 +1,142 @@
 ---
-/* Sub-navigation for the SEO & AEO section, plus where the numbers come from. Every SEO page renders it first. */
 import { href } from '../../lib/filters.ts';
 import { dateTime, relative } from '../../lib/format.ts';
 import Icon from '../ui/Icon.astro';
 
+interface Props { showRefresh?: boolean }
+const { showRefresh = true } = Astro.props;
 const { url, locals } = Astro;
 const { repos, now } = locals;
-let takenAt: string | null = null;
-try {
-  takenAt = await repos.seo.takenAt();
-} catch {
-  // The panels report the failure themselves; the tab bar shouldn't.
-}
-// `tracking` tabs share the period / city / device / tag filters, so moving between them keeps the view.
-const TABS = [
-  { path: '/seo', label: 'Overview' },
-  { path: '/seo/visibility', label: 'Visibility', tracking: true },
-  { path: '/seo/rankings', label: 'Rankings', tracking: true },
-  { path: '/seo/pages', label: 'Pages', tracking: true },
-  { path: '/seo/tags', label: 'Tags', tracking: true },
-  { path: '/seo/locations', label: 'Devices & locations', tracking: true },
-  { path: '/seo/competitors', label: 'Competitors', tracking: true },
-  { path: '/seo/search-console', label: 'Search Console' },
-  { path: '/seo/local', label: 'Map pack' },
-  { path: '/seo/ai', label: 'AI answers' },
-  { path: '/seo/keywords', label: 'Keywords' },
-  { path: '/seo/audit', label: 'Site audit' }
+const takenAt = showRefresh ? await repos.seo.takenAt().catch(() => null) : null;
+const pathname = url.pathname.replace(/\/$/, '');
+const active = pathname === '/seo' && url.searchParams.get('view') === 'tracking' ? 'tracking' : pathname;
+const views = [
+  { key: '/seo', label: 'Overview', icon: 'overview', link: href('/seo', url) },
+  { key: '/seo/search-console', label: 'Search Console', icon: 'search', link: href('/seo/search-console', url) },
+  { key: 'tracking', label: 'Tracking', icon: 'chart', link: href('/seo', url, { view: 'tracking' }) },
+  { key: '/seo/audit', label: 'Site audit', icon: 'shield', link: href('/seo/audit', url) }
 ];
+const reportGroups = [
+  { label: 'Rank tracking', reports: [
+    { path: '/seo/visibility', label: 'Visibility', tracking: true },
+    { path: '/seo/rankings', label: 'Rankings', tracking: true },
+    { path: '/seo/pages', label: 'Pages', tracking: true },
+    { path: '/seo/tags', label: 'Tags', tracking: true },
+    { path: '/seo/locations', label: 'Devices & locations', tracking: true }
+  ] },
+  { label: 'Search research', reports: [
+    { path: '/seo/competitors', label: 'Competitors', tracking: true },
+    { path: '/seo/keywords', label: 'Keywords' }
+  ] },
+  { label: 'Local & AI', reports: [
+    { path: '/seo/local', label: 'Map pack' },
+    { path: '/seo/ai', label: 'AI answers' }
+  ] }
+];
+const inMoreReports = reportGroups.some(({ reports }) => reports.some(({ path }) => path === pathname));
 const shared = Object.fromEntries(['from', 'to', 'market', 'device', 'service', 'tag'].map((k) => [k, url.searchParams.get(k) ?? undefined]));
 ---
 <div class="seo-head">
-  <nav class="tabs" aria-label="SEO & AEO sections">
-    {TABS.map((t) => (
-      <a href={href(t.path, url, t.tracking ? shared : {})} class:list={['tab', { on: url.pathname === t.path }]} aria-current={url.pathname === t.path ? 'page' : undefined}>{t.label}</a>
+  <nav class="view-switch" aria-label="SEO sections">
+    {views.map((view) => (
+      <a href={view.link} aria-current={active === view.key ? 'page' : undefined}>
+        <Icon name={view.icon} size={15} />{view.label}
+      </a>
     ))}
   </nav>
-  <p class="src muted small">
-    <Icon name={repos.seo.kind === 'mock' ? 'flask' : 'refresh'} size={13} />
-    {repos.seo.kind === 'mock'
-      ? <>Synthetic data. Run <span class="mono">npm run seo:refresh</span> and set <span class="mono">SEO_DATA_SOURCE=snapshot</span> for ARR's own.</>
-      : <>Last refresh <span title={dateTime(takenAt)}>{relative(takenAt, now)}</span> · <span class="mono">npm run seo:refresh</span></>}
-    <button class="print" type="button" onclick="window.print()">Print / PDF</button>
-  </p>
+  <details class:list={['report-picker', { 'has-current': inMoreReports }]}>
+    <summary class="btn">More reports <Icon name="chevron" size={15} /></summary>
+    <nav class="report-links" aria-label="More SEO reports">
+      {reportGroups.map((group) => (
+        <div class="report-group">
+          <p class="group-label">{group.label}</p>
+          <ul>
+            {group.reports.map((report) => (
+              <li><a href={href(report.path, url, report.tracking ? shared : {})}
+                aria-current={pathname === report.path ? 'page' : undefined}>{report.label}</a></li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  </details>
+  <div class="seo-actions">
+    {repos.seo.kind !== 'mock' && showRefresh && <span class="muted small" title={takenAt ? dateTime(takenAt) : undefined}>
+        {takenAt ? `SEO updated ${relative(takenAt, now)}` : 'SEO snapshot unavailable'}
+      </span>}
+    <button class="btn ghost print" type="button" onclick="window.print()">Print / PDF</button>
+  </div>
 </div>
 
 <style>
-  .seo-head { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
-  /* Underline tabs: this is page navigation, so it must not look like the filter chips on Imports. */
-  .seo-head { border-bottom: 1px solid var(--border); padding-bottom: 0; }
-  .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-bottom: -1px; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .tab { flex: none; padding: 8px 10px 9px; color: var(--text-2); font-weight: 500; font-size: var(--fs-sm); border-bottom: 2px solid transparent; white-space: nowrap; }
-  .tab:hover { color: var(--text-1); text-decoration: none; border-bottom-color: var(--border-strong); }
-  .tab.on { color: var(--text-1); border-bottom-color: var(--accent); }
-  .src { display: block; line-height: 1.6; padding: 6px 0; }
-  .src :global(svg) { vertical-align: -2px; margin-right: 4px; }
-  .src .mono { overflow-wrap: anywhere; }
-  .src .mono { font-size: var(--fs-xs); }
-  .print { margin-left: 10px; background: none; border: 1px solid var(--border-strong); border-radius: 6px; padding: 1px 8px; color: var(--text-2); font-size: var(--fs-xs); cursor: pointer; }
-  .print:hover { color: var(--text-1); }
+  .seo-head {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .view-switch {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    max-width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+  }
+  nav a {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding-inline: 10px;
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    border-radius: calc(var(--radius-sm) - 2px);
+  }
+  nav a:hover { background: var(--surface-3); color: var(--text-1); text-decoration: none; }
+  nav a[aria-current] { background: var(--accent-dim); color: var(--text-1); }
+  .seo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+  .report-picker summary { list-style: none; min-height: 36px; }
+  .report-picker summary::-webkit-details-marker { display: none; }
+  .report-picker[open] summary, .has-current summary { background: var(--accent-dim); }
+  .report-picker[open] summary :global(svg) { transform: rotate(90deg); }
+  .report-links {
+    position: absolute;
+    z-index: 12;
+    inset: calc(100% + 6px) 12px auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    max-height: min(65dvh, 28rem);
+    overflow-y: auto;
+    padding: 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+  .group-label { margin: 0 10px 4px; font-size: var(--fs-xs); color: var(--text-3); }
+  .report-group ul { margin: 0; padding: 0; list-style: none; }
+  @media (max-width: 620px) {
+    .seo-head { padding: 10px; }
+    .view-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .view-switch a :global(svg) { display: none; }
+    .report-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 365px) {
+    .report-links { grid-template-columns: 1fr; }
+  }
   /* Print / save as PDF: the report only, on white. */
   @media print {
-    :global(.side), :global(.skip), .tabs, .print, :global(form), :global(.ph-actions), :global(.tv) { display: none !important; }
+    :global(.side), :global(.skip), .view-switch, .report-picker, .print, :global(form), :global(.ph-actions), :global(.tv) { display: none !important; }
+    .seo-head { padding: 0; border: 0; background: none; }
     :global(body) { background: #fff !important; color: #111 !important; }
     :global(.panel), :global(.kpi) { break-inside: avoid; box-shadow: none !important; background: #fff !important; border-color: #ccc !important; color: #111 !important; }
     :global(.table-wrap) { overflow: visible !important; }
