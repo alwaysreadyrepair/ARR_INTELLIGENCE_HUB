@@ -1,0 +1,151 @@
+---
+import Shell from '../../components/layout/Shell.astro';
+import SeoTabs from '../../components/seo/SeoTabs.astro';
+import Panel from '../../components/ui/Panel.astro';
+import { SITE_DOMAIN } from '../../data/seo/targets.ts';
+import { hasTrackerAnswers, TRACKER_ENGINES, TRACKER_LANGUAGES, type TrackerEngine, type TrackerLanguage } from '../../domain/aeo.ts';
+import { collectTrackerAccess } from '../../lib/seo/aeo-access.ts';
+import { planTracker, summarizeTrackerRun, topTrackerSources, trackerRunCommand, TRACKER_LABELS } from '../../lib/seo/aeo-tracker.ts';
+import { dateTime, pct } from '../../lib/format.ts';
+
+const route = '/seo/aeo-tracker';
+const { request, url, locals } = Astro;
+const canProbe = locals.user.role === 'admin';
+const live = request.method === 'POST';
+if (live && (!canProbe || request.headers.get('origin') !== url.origin)) {
+  return new Response('Start a crawler check from a Hub administrator session.', { status: 403 });
+}
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+let unavailable = false;
+const [snapshot, freshAccess] = await Promise.all([
+  locals.repos.aeoTracker().catch(() => { unavailable = true; return null; }),
+  live ? collectTrackerAccess() : Promise.resolve(null)
+]);
+const access = freshAccess ?? snapshot?.access;
+const runs = (snapshot?.runs ?? []).filter(hasTrackerAnswers).toSorted((a, b) => b.date.localeCompare(a.date));
+const run = runs.find(({ date }) => date === url.searchParams.get('run')) ?? runs[0];
+const summary = run ? summarizeTrackerRun(run, runs) : [];
+const sources = run ? topTrackerSources(run) : [];
+const previewed = url.searchParams.has('plan');
+const engines = previewed ? url.searchParams.getAll('engine').filter((engine): engine is TrackerEngine => TRACKER_ENGINES.includes(engine as TrackerEngine)) : [...TRACKER_ENGINES];
+const languageParam = url.searchParams.get('languages') ?? 'en';
+const languages = languageParam.split(',').filter((language): language is TrackerLanguage => TRACKER_LANGUAGES.includes(language as TrackerLanguage));
+const repeats = Number(url.searchParams.get('repeats') ?? 1);
+const options = { engines, languages, repeats };
+const destination = process.env.SNAPSHOT_STORE === 'local' || locals.repos.seo.kind === 'mock' ? 'local' : snapshot ? 'publish' : 'seed';
+let plan: ReturnType<typeof planTracker> = [];
+let planError = '';
+try { plan = planTracker(options); } catch (error) { planError = (error as Error).message; }
+const byPrompt = plan.filter((job) => job.engine === engines[0] && job.repeat === 1);
+const crawlerLabel = { reachable: 'Reachable', restricted: 'Restricted', inconclusive: 'Inconclusive', 'site-unavailable': 'Browser check failed' };
+const readinessLabel = { found: 'Found', missing: 'Missing', inconclusive: 'Inconclusive' };
+---
+<Shell title="AEO tracker" question={`Can AI crawlers reach ${SITE_DOMAIN}, and which assistants cite ARR when homeowners ask about HVAC?`} filters={{}}>
+  <SeoTabs showRefresh={false} />
+  {unavailable && <p class="tracker-alert" role="alert">The saved tracker report is temporarily unavailable.</p>}
+
+  <Panel title="Answer samples" subtitle="See when a sampled answer names ARR, links to its website, or cites another source.">
+    {run && <a slot="actions" class="btn" href={`/seo/export/aeo-tracker.csv?run=${encodeURIComponent(run.date)}`}>Download CSV</a>}
+    {run ? (
+      <>
+        <form class="tracker-form" method="get" action={route}>
+          <label>Saved run <select name="run">
+            {runs.map((entry) => <option value={entry.date} selected={entry.date === run.date}>{dateTime(entry.date)} CT</option>)}
+          </select></label>
+          <button type="submit" class="btn">View run</button>
+        </form>
+        <div class="table-wrap" tabindex="0" aria-label="Answer and citation summary"><table>
+          <thead><tr><th scope="col">Engine</th><th scope="col">Answered</th><th scope="col">Named ARR</th><th scope="col">Cited ARR</th><th scope="col">Citation rate</th><th scope="col">Previous rate</th><th scope="col">Failed</th></tr></thead>
+          <tbody>{summary.map((row) => <tr>
+            <th scope="row">{TRACKER_LABELS[row.engine]}</th><td>{row.answered}</td><td>{row.mentioned}</td><td>{row.cited ?? '—'}</td>
+            <td>{pct(row.citationRate)}{row.lostAll && <span class="tracker-alert small">Lost all citations</span>}</td>
+            <td>{pct(row.previousRate)}</td><td>{row.failed}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <p class="muted small">Citation rates use completed answers. The previous rate uses a run with the same prompts and sampled answers.</p>
+        {sources.length > 0 && <details>
+          <summary>Most-cited domains in answers without an ARR link</summary>
+          <ul>{sources.map((source) => <li>{source.domain} · {source.answers} {source.answers === 1 ? 'answer' : 'answers'}</li>)}</ul>
+        </details>}
+        <details>
+          <summary>Read individual answers</summary>
+          <div class="answer-list">
+            {run.answers.map((answer) => <details>
+              <summary><span lang={answer.language}>{answer.prompt}</span> <span class="muted small">{TRACKER_LABELS[answer.engine]} · sample {answer.repeat} · {answer.status === 'failed' ? 'Failed' : answer.cited ? 'Cited' : answer.mentioned ? 'Named' : 'No mention'}</span></summary>
+              {answer.status === 'answered' && <>
+                <p class="muted small">{answer.model} · {answer.city}</p>
+                <blockquote lang={answer.language}>{answer.text}</blockquote>
+                {answer.sources.length > 0 && <ul>{answer.sources.map((url) => <li><a href={url} rel="noreferrer">{url}</a></li>)}</ul>}
+              </>}
+            </details>)}
+          </div>
+        </details>
+      </>
+    ) : <p class="muted">No answer runs published yet. Use the run preview below to prepare the first sample.</p>}
+  </Panel>
+
+  <section id="access">
+    <Panel title="Crawler access and readiness" subtitle="Compares a browser request with AI crawler user agents on ARR’s homepage and llms.txt.">
+      {canProbe && <form method="post" action={`${route}#access`} slot="actions"><button class="btn" type="submit">Run free checks</button></form>}
+      {access ? (
+        <>
+          <p class="muted small">{live ? 'Live check for this page' : 'Latest published check'} · {dateTime(access.date)} CT. These tests measure public HTTP responses by user agent.</p>
+          <div class="tracker-split">
+            <div class="table-wrap" tabindex="0" aria-label="Crawler HTTP results"><table>
+              <thead><tr><th scope="col">Path</th><th scope="col">Crawler</th><th scope="col">Browser</th><th scope="col">Bot</th><th scope="col">Result</th></tr></thead>
+              <tbody>{access.crawlers.map((row) => <tr><th scope="row">{row.path}</th><td>{row.agent}</td><td>{row.browserStatus ?? '—'}</td><td>{row.status ?? '—'}</td><td>{crawlerLabel[row.outcome]}</td></tr>)}</tbody>
+            </table></div>
+            <div class="table-wrap" tabindex="0" aria-label="Agent readiness results"><table>
+              <thead><tr><th scope="col">Readiness check</th><th scope="col">Result</th></tr></thead>
+              <tbody>{access.readiness.map((row) => <tr><th scope="row">{row.label}</th><td>{readinessLabel[row.outcome]}</td></tr>)}</tbody>
+            </table></div>
+          </div>
+        </>
+      ) : <p class="muted">No crawler check published yet.</p>}
+    </Panel>
+  </section>
+
+  <section id="plan">
+    <Panel title="Plan an answer run" subtitle="Preview the ARR prompts and sample count before an operator runs the selected providers.">
+      <form class="tracker-form" method="get" action={`${route}#plan`}>
+        <input type="hidden" name="plan" value="1" />
+        <fieldset><legend>Engines</legend>
+          {TRACKER_ENGINES.map((engine) => <label><input type="checkbox" name="engine" value={engine} checked={engines.includes(engine)} /> {TRACKER_LABELS[engine]}{engine === 'gemini' ? ' (mentions only)' : ''}</label>)}
+        </fieldset>
+        <label>Language <select name="languages">
+          <option value="en" selected={languageParam === 'en'}>English</option>
+          <option value="es" selected={languageParam === 'es'}>Spanish</option>
+          <option value="en,es" selected={languageParam === 'en,es'}>English and Spanish</option>
+        </select></label>
+        <label>Repeats <select name="repeats">{[1, 2, 3].map((count) => <option value={count} selected={repeats === count}>{count}</option>)}</select></label>
+        <button type="submit" class="btn">Preview run</button>
+      </form>
+      {planError ? <p class="tracker-alert" role="alert">{planError}</p> : <>
+        <p class="plan-count"><strong>{plan.length} answer samples</strong> · {byPrompt.length} prompt variants × {new Set(engines).size} engines × {repeats} {repeats === 1 ? 'repeat' : 'repeats'}</p>
+        <details><summary>View planned prompts</summary><ul>{byPrompt.map((job) => <li lang={job.language}>{job.prompt}</li>)}</ul></details>
+        {previewed && canProbe && !unavailable && <>
+          <p class="muted small">Run on the reporting host with the selected provider credentials. Providers bill for tokens and web searches.</p>
+          <pre><code>{trackerRunCommand(options, plan.length, destination)}</code></pre>
+        </>}
+      </>}
+    </Panel>
+  </section>
+</Shell>
+
+<style>
+  .tracker-form { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; margin-bottom: 12px; }
+  .tracker-form > label { display: grid; gap: 5px; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 6px 12px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); min-width: 0; }
+  legend { padding-inline: 4px; }
+  select { color: var(--text-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 8px; font: inherit; }
+  details, .plan-count { margin-top: 10px; }
+  summary { cursor: pointer; }
+  details ul { padding-inline-start: 22px; }
+  .tracker-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-top: 8px; }
+  .tracker-alert { color: var(--warn); display: block; }
+  .answer-list { margin: 8px 0; }
+  blockquote { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: 10px; border-radius: var(--radius-sm); margin-top: 6px; }
+  @media (max-width: 850px) { .tracker-split { grid-template-columns: minmax(0, 1fr); } }
+</style>

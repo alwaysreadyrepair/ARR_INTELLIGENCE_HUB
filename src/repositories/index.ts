@@ -12,7 +12,7 @@ type HubEnv = Record<string, string | undefined>;
 /* A misconfigured live connection surfaces an error in each data panel. */
 export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): Repositories {
   const source = (env?.DATA_SOURCE ?? 'mock').toLowerCase();
-  let base: Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit'>;
+  let base: Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker'>;
   try {
     if (source === 'mock') base = mockRepositories();
     else if (source === 'supabase') base = supabaseRepositories(env ?? {});
@@ -25,7 +25,8 @@ export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): R
     seo: getSeoRepository(env, read),
     traffic: getTrafficRepository(env, read),
     analytics: () => env?.ANALYTICS_DATA_SOURCE === 'snapshot' ? loadSnapshot('analytics', read) : Promise.resolve(null),
-    rybbit: () => env?.RYBBIT_DATA_SOURCE === 'snapshot' ? loadSnapshot('rybbit', read) : Promise.resolve(null)
+    rybbit: () => env?.RYBBIT_DATA_SOURCE === 'snapshot' ? loadSnapshot('rybbit', read) : Promise.resolve(null),
+    aeoTracker: () => env?.SEO_DATA_SOURCE === 'snapshot' ? loadSnapshot('aeo', read) : Promise.resolve(null)
   });
 }
 

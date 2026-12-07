@@ -1,6 +1,7 @@
 /* CSV downloads from the protected SEO snapshot. Position-tracking exports respect the page filters. Search
  * Console exports contain the full collected query or page set for the displayed period. */
 import type { APIRoute } from 'astro';
+import { hasTrackerAnswers } from '../../../domain/aeo.ts';
 import { loadTracking } from '../../../lib/seo/page.ts';
 import { cannibalization, ourUrls, pageStats, tagStats, targetStats, toCsv } from '../../../lib/seo/tracking.ts';
 import { deviceText, domainTable, rankTable, readDomainQuery, readRankQuery } from '../../../lib/seo/tables.ts';
@@ -18,6 +19,18 @@ const csvDownload = (name: string, csv: string) => new Response(csv, {
 });
 
 export const GET: APIRoute = async ({ params, url, locals }) => {
+  if (params.report === 'aeo-tracker') {
+    const snapshot = await locals.repos.aeoTracker().catch(() => null);
+    const run = snapshot?.runs.find((item) => item.date === url.searchParams.get('run') && hasTrackerAnswers(item));
+    if (!run) return new Response('Tracker run not found.', { status: 404 });
+    return csvDownload(`arr-aeo-${new Date(run.date).toISOString().slice(0, 10)}`, toCsv(
+      ['Run timestamp', 'Engine', 'Language', 'City', 'Prompt', 'Sample', 'Status', 'Model', 'Named ARR', 'Cited ARR', 'Answer', 'Sources'],
+      run.answers.map((row) => [run.date, row.engine, row.language, row.city, row.prompt, row.repeat, row.status,
+        row.status === 'answered' ? row.model : null, row.status === 'answered' ? row.mentioned ? 'yes' : 'no' : null,
+        row.status === 'answered' && row.cited !== null ? row.cited ? 'yes' : 'no' : null,
+        row.status === 'answered' ? row.text : null, row.status === 'answered' ? row.sources.join(' ') : null])
+    ));
+  }
   if (params.report === 'search-console-queries' || params.report === 'search-console-pages') {
     const gsc = await locals.repos.seo.searchConsole().catch(() => null);
     if (!gsc) return new Response('No Search Console data loaded yet.', { status: 404 });

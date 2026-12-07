@@ -46,3 +46,18 @@ test('GA4 first collection prepares a conditional first write', () => {
     ['snapshot.ts', 'push', 'analytics', 'staging', '--first-run']
   ]);
 });
+
+test('a failed AEO collector never uploads a changed snapshot', () => {
+  const calls: string[][] = [];
+  let snapshot = Buffer.alloc(0);
+  assert.equal(publishRefresh('aeo', 'production', '0', (script, ...args) => {
+    calls.push([script, ...args]);
+    if (script !== 'aeo-refresh.ts') return 0;
+    snapshot = Buffer.from('unexpected snapshot after failure');
+    return 1;
+  }, () => snapshot, true, ['--answers']), 1);
+  assert.deepEqual(calls, [
+    ['snapshot.ts', 'pull', 'aeo', 'production', '--first-run'],
+    ['aeo-refresh.ts', '--answers']
+  ]);
+});

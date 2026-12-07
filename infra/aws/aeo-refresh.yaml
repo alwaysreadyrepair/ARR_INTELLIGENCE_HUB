@@ -1,0 +1,113 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: On-demand ARR Hub AEO Tracker collection
+
+Parameters:
+  SnapshotBucket:
+    Type: String
+  EnvironmentName:
+    Type: String
+    AllowedValues: [staging, production]
+  LogGroup:
+    Type: String
+  SeoProviderSecretArn:
+    Type: String
+    MinLength: 1
+  AeoGrokSecretArn:
+    Type: String
+    MinLength: 1
+  AeoGeminiSecretArn:
+    Type: String
+    MinLength: 1
+  RefreshImage:
+    Type: String
+    AllowedPattern: '.+@sha256:[0-9a-f]{64}'
+
+Resources:
+  RefreshExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+      Policies:
+        - PolicyName: PullImageReadAeoKeysAndLog
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/arr-hub-images'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroup}:log-stream:aeo/refresh/*'
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref SeoProviderSecretArn, !Ref AeoGrokSecretArn, !Ref AeoGeminiSecretArn]
+
+  RefreshTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+      Policies:
+        - PolicyName: PublishAeoSnapshot
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketVersioning]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SnapshotBucket}'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SnapshotBucket}/${EnvironmentName}/aeo/snapshot.json'
+
+  RefreshTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub '${AWS::StackName}-refresh'
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      Cpu: '512'
+      Memory: '1024'
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !GetAtt RefreshExecutionRole.Arn
+      TaskRoleArn: !GetAtt RefreshTaskRole.Arn
+      ContainerDefinitions:
+        - Name: refresh
+          Image: !Ref RefreshImage
+          Essential: true
+          Command: [node, --experimental-strip-types, scripts/aeo-refresh.ts, --answers, --dry-run]
+          Environment:
+            - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
+            - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
+          Secrets:
+            - { Name: OPENAI_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:OPENAI_API_KEY::' }
+            - { Name: ANTHROPIC_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:ANTHROPIC_API_KEY::' }
+            - { Name: XAI_API_KEY, ValueFrom: !Ref AeoGrokSecretArn }
+            - { Name: GEMINI_API_KEY, ValueFrom: !Ref AeoGeminiSecretArn }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref 'AWS::Region'
+              awslogs-stream-prefix: aeo
+
+Outputs:
+  RefreshTaskArn:
+    Value: !Ref RefreshTask

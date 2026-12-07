@@ -6,6 +6,7 @@
 .env*
 *.local
 .seo
+.aeo
 .traffic
 .analytics
 node_modules

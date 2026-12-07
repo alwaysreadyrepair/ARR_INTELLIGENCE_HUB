@@ -6,6 +6,7 @@ dist/
 .dev.vars
 *.local
 .seo/
+.aeo/
 .traffic/
 .analytics/
 .DS_Store

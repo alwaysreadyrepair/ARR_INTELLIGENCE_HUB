@@ -4,9 +4,9 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createSnapshotS3, decodeSnapshot, isSnapshotKind, snapshotEnvironment, snapshotFile, snapshotKey } from '../src/lib/snapshots.ts';
 
 const usage = [
-  'npm run snapshot -- pull seo|traffic|analytics staging|production [--first-run]',
-  'npm run snapshot -- push seo|traffic|analytics staging|production [--first-run|--rollback]',
-  'npm run snapshot -- rollback seo|traffic|analytics staging|production <version-id>'
+  'npm run snapshot -- pull seo|traffic|analytics|rybbit|aeo staging|production [--first-run]',
+  'npm run snapshot -- push seo|traffic|analytics|rybbit|aeo staging|production [--first-run|--rollback]',
+  'npm run snapshot -- rollback seo|traffic|analytics|rybbit|aeo staging|production <version-id>'
 ].join('\n');
 
 interface PullStamp {
@@ -74,7 +74,7 @@ async function main() {
       throw new Error('This snapshot was pulled from a different S3 bucket or environment. Pull the target first.');
     }
     if (first !== (stamp.etag === null)) throw new Error('Use --first-run on both pull and push when seeding a snapshot.');
-    if (!first && kind !== 'analytics' && Buffer.byteLength(raw) < stamp.size / 2) {
+    if (!first && kind !== 'analytics' && kind !== 'aeo' && Buffer.byteLength(raw) < stamp.size / 2) {
       throw new Error('The new snapshot is less than half the size of the version pulled. Publication stopped.');
     }
     previousEtag = stamp.etag;

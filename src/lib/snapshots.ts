@@ -5,7 +5,10 @@ import type { TrafficSnapshot } from '../domain/traffic.ts';
 import type { AnalyticsSnapshot, AnalyticsSummary } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
 
-type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot };
+import { TRACKER_ENGINES, TRACKER_LANGUAGES, type AeoTrackerSnapshot, type TrackerAnswer } from '../domain/aeo.ts';
+import { trackerCitesArr, trackerSourceUrl, TRACKER_SOURCE_LIMIT } from './seo/aeo-tracker.ts';
+
+type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot };
 export type SnapshotKind = keyof Snapshots;
 export type SnapshotEnvironment = 'staging' | 'production';
 export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
@@ -14,7 +17,7 @@ export const snapshotFile = (kind: SnapshotKind) => `.${kind}/snapshot.json`;
 export const snapshotKey = (environment: SnapshotEnvironment, kind: SnapshotKind) =>
   `${environment}/${kind}/snapshot.json`;
 export const isSnapshotKind = (value: string | undefined): value is SnapshotKind =>
-  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit';
+  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo';
 
 export function snapshotEnvironment(name: string): SnapshotEnvironment {
   if (name === 'staging' || name === 'production') return name;
@@ -53,6 +56,10 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     }
     return value as Snapshots[K];
   }
+  if (kind === 'aeo') {
+    if (!validAeoTracker(value as AeoTrackerSnapshot)) throw new Error('The AEO snapshot is missing valid tracker data.');
+    return value as Snapshots[K];
+  }
   const rows = kind === 'seo'
     ? ['rankings', 'local', 'ai', 'keywords', 'competitors', 'spend']
     : ['days', 'crawlers'];
@@ -70,6 +77,29 @@ const validOptionalCount = (value: number | null) => value === null || validCoun
 const datePattern = /^\d{4}-\d\d-\d\d$/;
 const publicPath = /^\/(?:[a-zA-Z0-9._~-]+(?:\/[a-zA-Z0-9._~-]+)*)?$/;
 const channelName = /^[a-zA-Z0-9][a-zA-Z0-9 &/().-]{0,79}$/;
+
+function validTrackerAnswer(row: TrackerAnswer): boolean {
+  const nonblank = (value: string) => typeof value === 'string' && value.trim().length > 0;
+  if (!row || !TRACKER_ENGINES.includes(row.engine) || !TRACKER_LANGUAGES.includes(row.language) ||
+      !nonblank(row.prompt) || !nonblank(row.promptId) || !nonblank(row.city) || ![1, 2, 3].includes(row.repeat)) return false;
+  if (row.status === 'failed') return true;
+  if (row.status !== 'answered' || !nonblank(row.model) || !nonblank(row.text) || typeof row.mentioned !== 'boolean' ||
+      !Array.isArray(row.sources) || row.sources.length > TRACKER_SOURCE_LIMIT ||
+      new Set(row.sources).size !== row.sources.length || !row.sources.every(trackerSourceUrl)) return false;
+  return row.engine === 'gemini' ? row.cited === null && row.sources.length === 0 : row.cited === trackerCitesArr(row.sources);
+}
+
+function validAeoTracker({ runs, access }: AeoTrackerSnapshot) {
+  const timestamp = (value: string) => typeof value === 'string' && Number.isFinite(Date.parse(value));
+  const httpStatus = (value: number | null) => value === null || Number.isInteger(value) && value >= 100 && value <= 599;
+  return Array.isArray(runs) && runs.every((run) => run && timestamp(run.date) && Array.isArray(run.answers) &&
+    run.answers.length > 0 && run.answers.every(validTrackerAnswer) &&
+    new Set(run.answers.map(({ engine, language, promptId, repeat }) => JSON.stringify([engine, language, promptId, repeat]))).size === run.answers.length) &&
+    (access === null || !!access && timestamp(access.date) && Array.isArray(access.crawlers) && Array.isArray(access.readiness) &&
+      access.crawlers.every((row) => row && typeof row.path === 'string' && typeof row.agent === 'string' && httpStatus(row.status) &&
+        httpStatus(row.browserStatus) && ['reachable', 'restricted', 'inconclusive', 'site-unavailable'].includes(row.outcome)) &&
+      access.readiness.every((row) => row && typeof row.label === 'string' && ['found', 'missing', 'inconclusive'].includes(row.outcome)));
+}
 
 function validRybbit(report: RybbitSnapshot) {
   const { coverage } = report;

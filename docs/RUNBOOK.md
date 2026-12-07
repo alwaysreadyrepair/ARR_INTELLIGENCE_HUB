@@ -77,6 +77,24 @@ Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` grou
 
 For offboarding, disable the Cognito user and revoke their sessions. An already-issued access token can remain valid in the Hub until its 15-minute expiry. Recover a password through Cognito or an AWS administrator.
 
+## ARR AEO tracker
+
+Under SEO & AEO, **AEO tracker** monitors `alwaysreadyrepair.com`. An administrator can run free crawler and readiness checks directly from the report. Those immediate results are shown on the current page. Published results and answer history use the independent `<environment>/aeo/snapshot.json` object.
+
+- **Free collection.** Run `npm run aeo:refresh` locally to write `.aeo/snapshot.json`. Set `SEO_DATA_SOURCE=snapshot` and `SNAPSHOT_STORE=local` to see it in the Hub.
+- **Publish to AWS.** Deploy `infra/aws/aeo-refresh.yaml` with the Hub snapshot bucket, log group and the three secret ARNs. Use the resulting task definition in the Hub cluster and override the `refresh` command with `node --experimental-strip-types scripts/refresh-report.ts aeo --first-run` to seed the snapshot. Use the same command without `--first-run` on later refreshes. The AEO task is run on demand. The AEO collector uses versioned, conditional publication.
+- **Paid answer samples.** Preview the selections in the Hub or run `npm run aeo:refresh -- --answers --engines=chatgpt --languages=en --repeats=1 --dry-run`. This preview makes no provider requests. Once the run is approved, add the same selection flags and `--max-samples=8` for this example to the AEO task command in place of `--dry-run`. The sample cap bounds answer requests. Provider charges depend on token and search usage. Run one paid AEO task at a time to avoid sampling twice before publication. A local `aeo:refresh` run uses the same options and writes the local snapshot for review.
+- **Coverage.** ChatGPT, Claude and Grok track mentions and provider-supplied source URLs. Gemini tracks mentions through the Gemini API. Its citation fields are blank because [Google's Search Grounding terms](https://aistudio.google.com/docs/terms#grounding-with-google-search) restrict automated analysis and collection of grounded results. A run with at least one completed answer keeps its failed-sample counts. A run with zero completed answers exits with an error and preserves the prior snapshot.
+- **Production credentials.** In [Secrets Manager in us-east-1](https://us-east-1.console.aws.amazon.com/secretsmanager/listsecrets?region=us-east-1), choose **Other type of secret**. Use the following formats and pass the secret ARNs to the reporting stack when deploying the tracker. The web task reads the published snapshot.
+
+  | Secret name | Secret format | Reporting stack parameter |
+  | --- | --- | --- |
+  | Existing SEO provider secret, or `arr-hub/reporting/production/seo` | JSON fields `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. | `SeoProviderSecretArn` |
+  | `arr-hub/reporting/production/aeo-grok` | Raw xAI API key in the **Plaintext** tab | `AeoGrokSecretArn` |
+  | `arr-hub/reporting/production/aeo-gemini` | Raw Gemini API key in the **Plaintext** tab | `AeoGeminiSecretArn` |
+
+  For local collection, put the keys in the ignored `.env` file as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY` and `GEMINI_API_KEY`. Set `XAI_MODEL` or `GEMINI_MODEL` to override their defaults.
+
 ## Seed reporting snapshots
 
 Capture the current authoritative SEO and traffic JSON and any available dated backups before switching hosts. In the former deployment these were KV keys `seo:snapshot` and `traffic:snapshot`. Use the actual legacy namespace IDs and read credentials from the operator's configured environment. Save originals outside the working snapshot folders and compare their SHA-256 hashes after transfer. Archive dated source files privately under `legacy/` in the destination bucket as needed. Keep staging and production in their own buckets.

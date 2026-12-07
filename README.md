@@ -64,6 +64,7 @@ months old, and Will County has never been ingested.
 | `/seo/local` | Map-pack grid: a heatmap of ARR's Google Maps position from evenly spaced points over the whole service area, who is listed first, top-3 points per refresh and per city; plus position from each city centre and the three businesses holding the map pack |
 | `/seo/keywords` | Search volume (Chicago or US), intent, difficulty, tags, CPC, competition and 12-month seasonality for the tracked keywords |
 | `/seo/competitors` | Visibility leaderboard of every domain on the tracked results pages (depth top 3/10/20, directories flagged, potential competitors called out), competition map, rankings distribution, head-to-head per search, and the discovered competitors' US footprint and backlinks |
+| `/seo/aeo-tracker` | ARR crawler access, English and Spanish prompt previews, ChatGPT, Claude and Grok citation history, Gemini mentions, answers and CSV |
 | `/seo/audit` | Crawl of alwaysreadyrepair.com: findings by severity (AEO-tagged), AI-crawler access, llms.txt, schema coverage, per-page detail |
 | `/traffic` | Web Traffic (Cloudflare): visits and page views vs the previous period, referrers (AI assistants flagged), most-read pages, edge requests and cache share, 404s |
 | `/traffic/ai` | AI crawlers by company and purpose (training, AI search, live user request), what they read, visits sent back by AI assistants |

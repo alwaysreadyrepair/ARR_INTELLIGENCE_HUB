@@ -20,6 +20,7 @@ import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, Re
 
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
+import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
 
 export interface Page<T> {
   items: T[];
@@ -188,6 +189,7 @@ export interface Repositories {
   traffic: TrafficRepository;
   analytics: () => Promise<AnalyticsSnapshot | null>;
   rybbit: () => Promise<RybbitSnapshot | null>;
+  aeoTracker: () => Promise<AeoTrackerSnapshot | null>;
   properties: PropertyRepository;
   markets: MarketRepository;
   coverage: CoverageRepository;

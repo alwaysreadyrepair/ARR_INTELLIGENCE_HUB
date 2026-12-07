@@ -505,6 +505,7 @@ Resources:
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/traffic/snapshot.json'
                   - !If [HasGa4Report, !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/analytics/snapshot.json', !Ref 'AWS::NoValue']
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/rybbit/snapshot.json'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/aeo/snapshot.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/current.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/releases/*'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/naperville/current.json'

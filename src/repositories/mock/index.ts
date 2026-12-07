@@ -75,6 +75,7 @@ export function createMockRepositories(data: MockDataset): Repositories {
     traffic: mockTrafficRepository(data.now),
     analytics: async () => null,
     rybbit: async () => null,
+    aeoTracker: async () => null,
     properties: {
       async search(q) {
         const pageSize = Math.min(100, Math.max(1, q.pageSize ?? 25));
