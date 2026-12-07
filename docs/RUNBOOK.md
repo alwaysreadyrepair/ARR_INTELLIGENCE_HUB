@@ -87,6 +87,10 @@ Run the refresh task definitions using the cluster, task definition and security
 
 The legacy GitHub workflows use the previous release while `REFRESH_ENABLED=true`. Turn that repository variable off when switching production schedules to AWS so the two schedulers do not duplicate provider calls.
 
+**Site performance.** The production [site performance stack](../infra/aws/site-performance.yaml) runs the PageSpeed Insights and Chrome UX Report collector on ECS daily at 5:30 a.m. Central. Supply the production cluster, public subnets, security group and versioned snapshot bucket. Supply the ARN of the Secrets Manager JSON secret with `GOOGLE_PERFORMANCE_API_KEY` restricted to the two Google APIs. Use the default Secrets Manager encryption key.
+
+When releasing a collector change, set `CollectorImage` to the new immutable Hub image digest and carry forward the deployed `ScheduleState`. Verify both provider entries in `/ecs/arr-hub-production-site-performance` and compare the updated values on **SEO → Site audit**. Providers publish independently and each uses the versioned SEO snapshot. A full legacy SEO refresh carries the performance data forward.
+
 **Manual publication.** Pull the current snapshot, run the collector, and push. The helper runs that sequence and publishes only if the file changes. A partial refresh preserves prior data for failed steps and returns a failing exit status after publishing any changed snapshot. Use separate checkouts if working on two environments at the same time.
 
 ```bash

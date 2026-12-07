@@ -1,0 +1,178 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: ARR Hub production site performance refresh using a dedicated Fargate task and an API-restricted Google key
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  SnapshotBucket:
+    Type: String
+  ClusterArn:
+    Type: String
+  Subnets:
+    Type: List<AWS::EC2::Subnet::Id>
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  CollectorImage:
+    Type: String
+    AllowedPattern: '\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9/-]+@sha256:[0-9a-f]{64}'
+  PerformanceSecretArn:
+    Type: String
+  ScheduleState:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+  ScheduleExpression:
+    Type: String
+    Default: 'cron(30 5 * * ? *)'
+  ScheduleTimezone:
+    Type: String
+    Default: America/Chicago
+
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/arr-hub-production-site-performance
+      RetentionInDays: 30
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: ReadPerformanceKey
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref PerformanceSecretArn
+  CollectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: arr-hub-production-site-performance-collector
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+      Policies:
+        - PolicyName: PublishSitePerformance
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetBucketVersioning
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SnapshotBucket}'
+              - Effect: Allow
+                Action: ['s3:GetObject', 's3:PutObject']
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SnapshotBucket}/production/seo/snapshot.json'
+  CollectorTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: arr-hub-production-site-performance-refresh
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: '256'
+      Memory: '512'
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt CollectorRole.Arn
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ContainerDefinitions:
+        - Name: site-performance-refresh
+          Image: !Ref CollectorImage
+          WorkingDirectory: /app
+          Essential: true
+          EntryPoint: [node]
+          Command: ['--disable-warning=ExperimentalWarning', '--experimental-strip-types', scripts/site-performance-refresh.ts]
+          Environment:
+            - Name: SNAPSHOT_ENVIRONMENT
+              Value: production
+            - Name: SNAPSHOT_BUCKET
+              Value: !Ref SnapshotBucket
+          Secrets:
+            - Name: GOOGLE_PERFORMANCE_API_KEY
+              ValueFrom: !Sub '${PerformanceSecretArn}:GOOGLE_PERFORMANCE_API_KEY::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref Logs
+              awslogs-region: !Ref 'AWS::Region'
+              awslogs-stream-prefix: refresh
+  ScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: arr-hub-production-site-performance
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: { Service: scheduler.amazonaws.com }
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnEquals: { 'aws:SourceArn': !GetAtt ScheduleGroup.Arn }
+      Policies:
+        - PolicyName: StartSitePerformanceCollector
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref CollectorTask
+                Condition:
+                  ArnEquals: { 'ecs:cluster': !Ref ClusterArn }
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt ExecutionRole.Arn, !GetAtt CollectorRole.Arn]
+                Condition:
+                  StringEquals: { 'iam:PassedToService': ecs-tasks.amazonaws.com }
+  DailyRefresh:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      Name: refresh-site-performance
+      State: !Ref ScheduleState
+      ScheduleExpression: !Ref ScheduleExpression
+      ScheduleExpressionTimezone: !Ref ScheduleTimezone
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !Ref ClusterArn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 1, MaximumEventAgeInSeconds: 600 }
+        EcsParameters:
+          TaskDefinitionArn: !Ref CollectorTask
+          LaunchType: FARGATE
+          PlatformVersion: LATEST
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              AssignPublicIp: ENABLED
+              Subnets: !Ref Subnets
+              SecurityGroups: [!Ref TaskSecurityGroup]
+
+Outputs:
+  ScheduleArn:
+    Value: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ScheduleGroup}/refresh-site-performance'
+  CollectorTaskArn:
+    Value: !Ref CollectorTask
+  LogGroupName:
+    Value: !Ref Logs

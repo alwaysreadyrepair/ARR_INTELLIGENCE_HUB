@@ -54,6 +54,9 @@ export function seoRepositoryFrom(kind: SeoRepository['kind'], get: () => Promis
     async searchConsole() {
       return (await need()).searchConsole ?? null;
     },
+    async performance() {
+      return (await need()).performance ?? null;
+    },
     async spend() {
       return byDate((await need()).spend);
     }
