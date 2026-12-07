@@ -65,6 +65,12 @@ Download the Village of Lombard’s public [2017–2021 permit archive](https://
 
 Upload only the manifest and permit shards to the private `<environment>/permits/lombard/` path. Import the verified parcel and primary-address rows into the existing Supabase project and refresh the existing coverage index for ZIP 60148. Check a matched HVAC permit, an empty property history and the archive’s end date before rolling out.
 
+### Refresh the municipal HVAC counts
+
+After either municipal permit release or the service-area property snapshot changes, use the same environment settings as the Cook aggregate and run `node --experimental-strip-types scripts/build-cook-hvac-coverage.ts /tmp/naperville-hvac.json naperville` and `node --experimental-strip-types scripts/build-cook-hvac-coverage.ts /tmp/lombard-hvac.json lombard` with new output paths. The count includes active DuPage parcels present in each published municipal release. Each report gives the number of parcels checked, distinct homes with a date and HVAC match, and dated permit records. For Naperville, the end date is the last dated record in the matched release. For Lombard, the source provides the archive end date.
+
+Publish each summary to `<environment>/permits/<issuer>/releases/<permitRelease>/service-area-hvac.json`, using the same conditional writes as for Cook. Verify the separate counts and date ranges on Overview and Market Intelligence, then select the DuPage and Will filters to check their scope. Will currently has public records lookups and lacks a reconciled issued-permit export for its active service area. The Hub uses an unavailable state for Will pending an issuer-level export with a defined period and matching parcel or site address.
+
 ## Cognito users
 
 Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` groups. These roles currently see the same read-only pages. Copy approved user email addresses and role assignments from the existing ARR identity source into the new pool using the `CognitoUserPoolId` output. Existing passwords and sessions are replaced with a new Cognito invitation and sign-in. Test an authorized user and an account with no ARR group before cutover. The production template requires authenticator MFA for every staff role.

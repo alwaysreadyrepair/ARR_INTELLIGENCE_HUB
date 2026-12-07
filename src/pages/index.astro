@@ -9,6 +9,7 @@ import BarList from '../components/charts/BarList.astro';
 import Share from '../components/charts/Share.astro';
 import TerritoryMap from '../components/map/TerritoryMap.astro';
 import WeatherDemand from '../components/panels/WeatherDemand.astro';
+import MunicipalHvacCoverage from '../components/panels/MunicipalHvacCoverage.astro';
 import { load, hasData } from '../lib/load.ts';
 import { freshness, newest } from '../lib/freshness.ts';
 import { href, rangeDates, readGlobalFilters } from '../lib/filters.ts';
@@ -94,11 +95,11 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
           <dl class="facts">
             <div><dt>Median home age</dt><dd>{p.medianYearBuilt ? `${now.getFullYear() - p.medianYearBuilt} yrs` : '—'}</dd><dd class="muted small">{p.medianYearBuilt ? `built ${p.medianYearBuilt}` : 'no year on record'}</dd></div>
             <div><dt>Median size</dt><dd>{p.medianSqft ? `${num(p.medianSqft)} sq ft` : '—'}</dd><dd class="muted small">above-grade living area</dd></div>
-            <div>
-              <dt>Homes with an HVAC permit</dt>
+            {(!sync || ((!g.territory || g.territory.startsWith('cook-')) && (!g.source || g.source === 'cook-assessor'))) && <div>
+              <dt>{sync ? 'Cook homes with an HVAC permit' : 'Homes with an HVAC permit'}</dt>
               <dd>{cookHvacCount ? `${num(cookHvacCount.matchedHomes)} (${pct(ratio(cookHvacCount.matchedHomes, cookHvacCount.eligibleHomes))})` : sync ? 'Unavailable' : pct(ratio(p.withHvacPermit, p.homes))}</dd>
               <dd class="muted small">{cookHvacCount && cookHvac ? `${num(cookHvacCount.datedHvacPermits)} dated permits · ${num(cookHvacCount.eligibleHomes)} Cook County homes checked · as of ${date(cookHvac.permitDataAsOf.slice(0, 10))}` : 'Cook County permit records'}</dd>
-            </div>
+            </div>}
           </dl>
           <div>
             <h3 class="h">Year built</h3>
@@ -118,6 +119,8 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
       )}
     </Panel>
   </div>
+
+  <MunicipalHvacCoverage territory={g.territory} source={g.source} />
 
   <div class="grid split">
     <WeatherDemand server:defer territory={g.territory} range={g.range} simulate={simulate} compact>

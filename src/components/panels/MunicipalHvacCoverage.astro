@@ -1,0 +1,39 @@
+---
+import Panel from '../ui/Panel.astro';
+import { date, num } from '../../lib/format.ts';
+import { MUNICIPAL_HVAC_FEEDS, municipalHvacScope, municipalHvacSelection, readMunicipalHvacCoverage } from '../../lib/municipal-hvac-coverage.ts';
+
+interface Props { territory?: string; source?: string }
+const scope = Astro.props;
+const sync = Astro.locals.repos.propertySync;
+const { feeds, showWill } = municipalHvacSelection(scope);
+const propertySnapshotAt = sync && feeds.length ? await sync.status().then((status) => status.lastRefreshedAt).catch(() => null) : null;
+const rows = await Promise.all(feeds.map(async (feed) => {
+  const report = await readMunicipalHvacCoverage(process.env, feed, propertySnapshotAt);
+  return { ...MUNICIPAL_HVAC_FEEDS[feed], report, count: municipalHvacScope(report, scope) };
+}));
+---
+{sync && (rows.length > 0 || showWill) && (
+  <Panel title="DuPage and Will HVAC permits" subtitle="Partial municipal records matched to homes in the active service area.">
+    <div class="table-wrap"><table>
+      <thead><tr><th>Permit source</th><th>ZIPs and records covered</th><th class="num">Homes with a permit</th><th class="num">Dated HVAC permits</th></tr></thead>
+      <tbody>
+        {rows.map(({ label, url, zips, report, count }) => (
+          <tr>
+            <th scope="row"><a href={url}>{label}</a><div class="muted small">DuPage County</div></th>
+            <td>ZIP {zips.join(', ')}{report && count && <div class="muted small">{date(report.issuedSince)} to {date(report.issuedThrough)} · {num(count.eligibleHomes)} homes checked</div>}</td>
+            <td class="num">{count ? num(count.matchedHomes) : 'Unavailable'}</td>
+            <td class="num">{count ? num(count.datedHvacPermits) : 'Unavailable'}</td>
+          </tr>
+        ))}
+        {showWill && (
+          <tr>
+            <th scope="row"><a href="https://co-will-il.smartgovcommunity.com/Public/Home">Will County permit portal</a></th>
+            <td>County and municipal permits are issued separately. Public lookups cover individual records.</td>
+            <td class="num" colspan="2">No verified count</td>
+          </tr>
+        )}
+      </tbody>
+    </table></div>
+  </Panel>
+)}

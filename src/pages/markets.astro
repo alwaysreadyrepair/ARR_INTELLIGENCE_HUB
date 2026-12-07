@@ -6,6 +6,7 @@ import Columns from '../components/charts/Columns.astro';
 import BarList from '../components/charts/BarList.astro';
 import Share from '../components/charts/Share.astro';
 import TerritoryMap from '../components/map/TerritoryMap.astro';
+import MunicipalHvacCoverage from '../components/panels/MunicipalHvacCoverage.astro';
 import { load, hasData } from '../lib/load.ts';
 import { newest } from '../lib/freshness.ts';
 import { href, intParam, readGlobalFilters } from '../lib/filters.ts';
@@ -93,10 +94,12 @@ const sizeTakeaway = p && topHeat ? `${pct(ratio(topHeat.homes, p.homes))} heat 
     </Panel>
   </div>
 
+  <MunicipalHvacCoverage territory={g.territory} source={g.source} />
+
   <Panel title="Territory comparison" subtitle="Townships with indexed homes. The territory filter doesn't apply here; every territory is shown." result={compare} source={sourceLabel} flush emptyText="No townships have indexed homes yet.">
     {cookHvac && <p class="muted small">HVAC permit counts cover matched Cook County homes. Permit records as of {date(cookHvac.permitDataAsOf.slice(0, 10))}.</p>}
     <div class="table-wrap"><table>
-      <thead><tr><th>Township</th><th class="num">Homes</th><th class="num">Median built</th><th class="num">Median sq ft</th><th class="num">Pre-{builtBefore}</th><th class="num">Central air</th><th class="num">Homes with HVAC permits</th><th style="width:26%">Heating mix</th></tr></thead>
+      <thead><tr><th>Township</th><th class="num">Homes</th><th class="num">Median built</th><th class="num">Median sq ft</th><th class="num">Pre-{builtBefore}</th><th class="num">Central air</th><th class="num">{sync ? 'Cook homes with HVAC permits' : 'Homes with HVAC permits'}</th><th style="width:26%">Heating mix</th></tr></thead>
       <tbody>
         {hasData(compare) && compare.data.map((t) => {
           const permits = cookHvacScope(cookHvac, { territory: t.territory, source: g.source });
