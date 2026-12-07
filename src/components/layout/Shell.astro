@@ -4,6 +4,7 @@
 import '../../styles/global.css';
 import { href, PROPERTY_SOURCES, RANGES, readGlobalFilters } from '../../lib/filters.ts';
 import { canShow } from '../../lib/access.ts';
+import { canManageLeads } from '../../lib/leads/create.ts';
 import Icon from '../ui/Icon.astro';
 import { NAV_GROUPS, SETTINGS_PAGES } from '../../data/sections.ts';
 
@@ -19,7 +20,7 @@ const { title, question, sourceLabel, filters = { territory: true, range: true, 
 const { url, locals } = Astro;
 const { user, repos } = locals;
 const kinds = { base: repos.kind, seo: repos.seo.kind, traffic: repos.traffic.kind };
-const shown = (path: string) => canShow(path, kinds, locals.hideMock);
+const shown = (path: string) => (path !== '/leads' || (!user.stub && canManageLeads(user.role))) && canShow(path, kinds, locals.hideMock);
 const g = readGlobalFilters(url);
 
 let territories: { id: string; name: string }[] = [];
@@ -35,7 +36,8 @@ const paletteGroups = [...groups, { label: 'Settings', items: SETTINGS_PAGES }];
 // The SEO and Web Traffic pages have their own data sources (SEO_DATA_SOURCE, TRAFFIC_DATA_SOURCE), so the mock
 // banner and footer follow them there.
 const under = (p: string) => url.pathname === p || url.pathname.startsWith(`${p}/`);
-const dataKind = under('/seo') ? repos.seo.kind : under('/traffic') ? repos.traffic.kind : repos.kind;
+const dataKind = under('/seo') ? repos.seo.kind : under('/traffic') ? repos.traffic.kind
+  : under('/leads') ? (process.env.LEADS_TABLE?.trim() ? 'dynamodb' : 'unavailable') : repos.kind;
 const isActive = (p: string) => (p === '/' ? url.pathname === '/' : url.pathname === p || url.pathname.startsWith(`${p}/`));
 
 // Page-specific params survive a filter change. `page` doesn't, because the result set changes.

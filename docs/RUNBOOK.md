@@ -112,3 +112,13 @@ Run `collect-cook-county-data.py` in a new staging directory. Then run `python3 
 Restore the validated database into the build context before every Docker release. The Dockerfile checks the file against `COOK_COUNTY_CATALOG_SHA256` and the deployed health endpoint tests availability at the absolute catalog path. For the 2026 release, restore the file from the pinned Cook County image or from a verified local export before building. The pinned source and expected SHA-256 are `sha256:e66d5423bed20509f3d554da3274026ca3e1557d4908a2cd5c8b2ab4bc3691bb` in `arr-hub-images` and `3bf671d3d6e3e58b5ee032216b7c683fafa85fe65efaa8ce82add0a8e92d3ebd` for `/app/src/data/geography/cook-county.sqlite`.
 
 The DuPage and Will County property tabs query each county’s existing ARR service-area property index.
+
+## ARR Hub lead delivery and GA4 reporting
+
+Supply `Ga4LeadMeasurementId` and the raw Measurement Protocol secret through `Ga4LeadApiSecretArn`. ECS injects the secret into the web container. This outbound credential is separate from the read-only GA4 reporting identity.
+
+Record website enquiries with the Website contact form source and include the Webflow submission ID when available. Saving a website submission with the same ID reuses the existing record. A Hub entry with a matching name and email or phone reuses a recorded website lead. Confirm the original source for leads that have yet to be recorded in the Hub.
+
+Health traffic starts each web task’s 30-second recovery loop. It recovers pending leads and expired reservations from `LeadDeliveryIndex`. Delivery status `attempting` or `uncertain` means GA4 may already have received the event. Reconcile these outcomes in GA4 before considering a manual resend. An accepted HTTP response alone cannot confirm ingestion.
+
+Traffic reads `<environment>/analytics/snapshot.json` from the private report bucket. Enable `EnableGa4Schedule` with the property and stream IDs and a read-only Google service account federated to the dedicated environment collector role. Use workload identity pool `arr-hub-<environment>-ga4` and provider `aws-<environment>-ecs`. Restrict the Google provider to that collector role and give its service account Viewer access to the GA4 property. Set `Ga4ImageUri` to update the collector independently of Cloudflare and Search Console jobs. Run the collector once and check the report window, sessions, and website lead count before depending on the schedule. Hub lead events are excluded from the website lead count by the public website hostname filter.

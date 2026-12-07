@@ -38,6 +38,7 @@ export const NAV_GROUPS: SectionGroup[] = [
     { path: '/inbox', label: 'Inbox', icon: 'inbox', soon: { does: 'One queue for every customer conversation, with assignment, snooze and a record of what the assistant did.', needs: 'A connected messaging channel' } }
   ] },
   { label: 'Customers', items: [
+    { path: '/leads', label: 'Leads', icon: 'users', static: true },
     { path: '/people', label: 'People', icon: 'users', soon: { does: 'A directory of customers with their homes, jobs and contact preferences, plus a queue for merging duplicates.', needs: SERA } },
     { path: '/segments', label: 'Segments', icon: 'layers', soon: { does: 'Saved groups of customers defined by filters, re-evaluated on a schedule.', needs: SERA } },
     { path: '/pipelines', label: 'Pipelines', icon: 'columns', soon: { does: 'Stages a lead or an estimate moves through, as a board.', needs: SERA } },

@@ -1,0 +1,132 @@
+---
+import Shell from '../components/layout/Shell.astro';
+import Panel from '../components/ui/Panel.astro';
+import { dateTime } from '../lib/format.ts';
+import {
+  canManageLeads, createLead, isLeadId, LEAD_SOURCES, LEADS_PER_PAGE, newLeadId, parseLeadForm, UsedLeadId,
+  type Lead, type LeadAnalytics
+} from '../lib/leads/create.ts';
+import { createGa4LeadSender } from '../lib/leads/ga4.ts';
+import { getLeadStore } from '../lib/leads/store.ts';
+
+const { request, url, locals } = Astro;
+const { user, now } = locals;
+if (user.stub || !canManageLeads(user.role)) return new Response('Operator or administrator access is required.', { status: 403 });
+const store = getLeadStore(process.env);
+
+let send: ReturnType<typeof createGa4LeadSender>;
+try { send = createGa4LeadSender(process.env); } catch { send = undefined; }
+let error = '';
+let form: FormData | undefined;
+if (request.method === 'POST') {
+  if (request.headers.get('origin') !== url.origin) return new Response('Submit the form from the Hub.', { status: 403 });
+  if (!store) return new Response('Lead storage is unavailable.', { status: 503 });
+  form = await request.formData().catch(() => undefined);
+  if (!form) return new Response('Invalid lead form.', { status: 400 });
+  const fields = parseLeadForm(form);
+  if (!fields.ok) {
+    Astro.response.status = 400;
+    error = fields.error;
+  } else {
+    try {
+      const lead = await createLead(store, fields.lead, user.id, now, send);
+      const disposition = lead.id === fields.lead.id ? 'saved' : 'existingWebsite';
+      return Astro.redirect(`/leads?${disposition}=${encodeURIComponent(lead.id)}`, 303);
+    } catch (e) {
+      Astro.response.status = e instanceof UsedLeadId ? 409 : 503;
+      error = e instanceof UsedLeadId ? e.message : 'The save could not be confirmed. Submit the same form again to check.';
+    }
+  }
+}
+
+const input = (key: string, limit: number) => String(form?.get(key) ?? '').slice(0, limit);
+const submittedId = input('id', 80);
+const formId = Astro.response.status !== 409 && isLeadId(submittedId) ? submittedId : newLeadId(now);
+const savedId = url.searchParams.get('saved');
+const existingWebsite = url.searchParams.get('existingWebsite');
+const before = url.searchParams.get('before');
+let leads: Lead[] = [];
+let listUnavailable = false;
+if (store) {
+  try { leads = await store.recent(before && isLeadId(before) ? before : undefined); }
+  catch { listUnavailable = true; }
+}
+const visible = leads.slice(0, LEADS_PER_PAGE);
+const next = leads.length > LEADS_PER_PAGE ? visible.at(-1)?.id : undefined;
+const saved = visible.find((lead) => lead.id === savedId && lead.createdBy === user.id);
+const analytics: Record<LeadAnalytics, string> = {
+  pending: send ? 'Pending' : 'Awaiting GA4 setup',
+  reserved: 'Queued for delivery',
+  attempting: 'Attempt recorded',
+  accepted: 'Request accepted',
+  uncertain: 'Delivery unconfirmed',
+  skipped: 'Tracked by website'
+};
+---
+
+<Shell title="Leads" filters={{}}>
+  {existingWebsite && isLeadId(existingWebsite) && <p class="receipt" role="status">Existing website lead found. GA4 delivery was skipped.</p>}
+  {saved && <p class="receipt" role="status">Lead saved. {saved.analytics === 'skipped' ? 'The website tracks this lead.' : `GA4 ${analytics[saved.analytics].toLowerCase()}.`}</p>}
+  <Panel title="New lead">
+    {!store ? <p>Lead storage is unavailable in this environment.</p> : (
+      <form method="post" action="/leads">
+        {error && <p class="form-error" role="alert">{error}</p>}
+        <input type="hidden" name="id" value={formId} />
+        <div class="fields">
+          <label>Contact name <input type="text" name="name" value={input('name', 120)} maxlength="120" required /></label>
+          <label>Original source <select name="source" required aria-describedby="source-help">
+            <option value="" disabled selected={!input('source', 20)}>Select a source</option>
+            <option value="hub" selected={input('source', 20) === 'hub'}>New ARR Hub lead</option>
+            <option value="website_form" selected={input('source', 20) === 'website_form'}>Existing website contact form lead</option>
+          </select></label>
+          <label>Email <input type="email" name="email" value={input('email', 254)} maxlength="254" aria-describedby="contact-help" /></label>
+          <label>Phone <input type="tel" name="phone" value={input('phone', 40)} maxlength="40" aria-describedby="contact-help" /></label>
+          <label>Website submission ID <input type="text" name="websiteSubmissionId" maxlength="128" value={input('websiteSubmissionId', 128)} aria-describedby="source-help" /></label>
+        </div>
+        <p id="source-help" class="hint">For website leads, choose the website form option and enter the submission ID when available. ARR Hub also checks recorded website leads for matching contact details.</p>
+        <p id="contact-help" class="hint">Enter an email address or phone number.</p>
+        {!send && <p class="hint">GA4 delivery is unavailable in this environment.</p>}
+        <button type="submit" class="btn primary">Save lead</button>
+      </form>
+    )}
+  </Panel>
+
+  {store && <Panel title="Recent leads" source="ARR Hub lead records">
+    {listUnavailable ? <p role="alert">Recent leads are temporarily unavailable. Reload to try again.</p> : visible.length === 0 ? (
+      <p>No leads to show.</p>
+    ) : (
+      <div class="lead-list" tabindex="0" role="region" aria-label="Recent leads table">
+        <table>
+          <thead><tr><th scope="col">Name</th><th scope="col">Contact</th><th scope="col">Source</th><th scope="col">Saved</th><th scope="col">GA4 delivery</th></tr></thead>
+          <tbody>{visible.map((lead) => <tr>
+            <th scope="row">{lead.name}</th>
+            <td>{[lead.email, lead.phone].filter(Boolean).join(' · ')}</td>
+            <td>{LEAD_SOURCES[lead.source]}</td><td>{dateTime(lead.createdAt)}</td><td>{analytics[lead.analytics]}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    )}
+    {(before || next) && <nav class="pages" aria-label="Lead pages">
+      {before && <a class="btn" href="/leads">Newest leads</a>}
+      {next && <a class="btn" href={`/leads?before=${encodeURIComponent(next)}`}>Older leads</a>}
+    </nav>}
+  </Panel>}
+</Shell>
+
+<style>
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 680px; }
+  label { display: grid; gap: 6px; font-weight: 600; }
+  input[type='email'], input[type='tel'] {
+    font: inherit; color: var(--text-1); min-width: 0; padding: 7px 9px;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  select, input { min-width: 0; }
+  .hint { margin: 8px 0; color: var(--text-2); font-size: var(--fs-sm); }
+  form button, .pages { margin-top: 10px; }
+  .form-error { margin-bottom: 10px; color: var(--critical); }
+  .receipt { color: var(--text-1); }
+  .lead-list { overflow-x: auto; }
+  tbody th { text-align: left; font-weight: 600; }
+  td { overflow-wrap: anywhere; }
+  @media (max-width: 620px) { .fields { grid-template-columns: 1fr; } }
+</style>

@@ -1,5 +1,6 @@
 ---
 import Shell from '../../components/layout/Shell.astro';
+import LeadOverview from '../../components/traffic/LeadOverview.astro';
 import TrafficTabs from '../../components/traffic/TrafficTabs.astro';
 import EdgeNotice from '../../components/traffic/EdgeNotice.astro';
 import Panel from '../../components/ui/Panel.astro';
@@ -28,14 +29,15 @@ const fresh = { ...opts, asOf, staleKind: 'traffic' as const };
 const edge = reviewEdge(await traffic.edge().catch(() => null), traffic.kind, url);
 const noEdge = edgeGap(edge) != null;
 
-const [visits, visitsPrev, days, pages, referrers, notFound, crawlers] = await Promise.all([
+const [visits, visitsPrev, days, pages, referrers, notFound, crawlers, ga4] = await Promise.all([
   load(() => traffic.visits(from, to), fresh),
   load(() => traffic.visits(prevFrom, prevTo), opts),
   load(() => traffic.days(from, to), fresh),
   load(() => traffic.pages(), { ...fresh, isEmpty: (p) => !p?.rows.length }),
   load(() => traffic.referrers(), { ...fresh, isEmpty: (r) => !r?.rows.length }),
   load(() => traffic.notFound(), { ...fresh, isEmpty: (n) => !n?.rows.length }),
-  load(() => traffic.crawlers(from, to), fresh)
+  load(() => traffic.crawlers(from, to), fresh),
+  load(() => repos.analytics(), { ...opts, asOf: (snapshot) => snapshot?.takenAt ?? null, staleKind: 'traffic' })
 ]);
 
 const v = hasData(visits) && visits.data ? visits.data : [];
@@ -69,6 +71,7 @@ const granularity = span > 31 ? 'week' : 'day';
 ---
 <Shell title="Web Traffic" question="How many people visit ARR's website, which pages they read, where they come from, and what's broken, as Cloudflare sees it." filters={{ range: true }}>
   <TrafficTabs />
+  <LeadOverview result={ga4} />
 
   <div class="grid cols-4">
     <Kpi label="Visits" value={hasData(visits) && visits.data ? num(sumVisits) : '—'} detail={hasData(visits) && visits.data ? delta(dVisits) : visits.status === 'empty' ? 'Web Analytics not set up' : undefined} error={errorOf(visits)} />

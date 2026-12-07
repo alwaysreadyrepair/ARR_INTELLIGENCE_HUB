@@ -72,6 +72,7 @@ export function createMockRepositories(data: MockDataset): Repositories {
   return {
     kind: 'mock',
     seo: mockSeoRepository(data.now),
+    analytics: async () => null,
     traffic: mockTrafficRepository(data.now),
     properties: {
       async search(q) {

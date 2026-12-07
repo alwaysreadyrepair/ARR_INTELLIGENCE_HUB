@@ -31,3 +31,18 @@ test('refresh job stops before spending when the live snapshot cannot be pulled'
     return 3;
   }, () => assert.fail('The prior snapshot was not pulled.')), 3);
 });
+
+test('GA4 first collection prepares a conditional first write', () => {
+  let data = Buffer.alloc(0);
+  const calls: string[][] = [];
+  assert.equal(publishRefresh('analytics', 'staging', '0', (script, ...args) => {
+    calls.push([script, ...args]);
+    if (script === 'analytics-refresh.ts') data = Buffer.from('aggregate GA4 data');
+    return 0;
+  }, () => data, true), 0);
+  assert.deepEqual(calls, [
+    ['snapshot.ts', 'pull', 'analytics', 'staging', '--first-run'],
+    ['analytics-refresh.ts'],
+    ['snapshot.ts', 'push', 'analytics', 'staging', '--first-run']
+  ]);
+});

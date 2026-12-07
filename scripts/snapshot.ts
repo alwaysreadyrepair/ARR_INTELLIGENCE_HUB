@@ -1,12 +1,12 @@
 /* Move reporting snapshots between the working directory and versioned S3. */
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { createSnapshotS3, decodeSnapshot, snapshotEnvironment, snapshotFile, snapshotKey } from '../src/lib/snapshots.ts';
+import { createSnapshotS3, decodeSnapshot, isSnapshotKind, snapshotEnvironment, snapshotFile, snapshotKey } from '../src/lib/snapshots.ts';
 
 const usage = [
-  'npm run snapshot -- pull seo|traffic staging|production [--first-run]',
-  'npm run snapshot -- push seo|traffic staging|production [--first-run|--rollback]',
-  'npm run snapshot -- rollback seo|traffic staging|production <version-id>'
+  'npm run snapshot -- pull seo|traffic|analytics staging|production [--first-run]',
+  'npm run snapshot -- push seo|traffic|analytics staging|production [--first-run|--rollback]',
+  'npm run snapshot -- rollback seo|traffic|analytics staging|production <version-id>'
 ].join('\n');
 
 interface PullStamp {
@@ -18,7 +18,7 @@ interface PullStamp {
 
 async function main() {
   const [action, kind, name, flag, ...extra] = process.argv.slice(2);
-  if ((kind !== 'seo' && kind !== 'traffic') || !name || extra.length ||
+  if (!isSnapshotKind(kind) || !name || extra.length ||
       !(action === 'pull' && (!flag || flag === '--first-run') ||
         action === 'push' && (!flag || flag === '--first-run' || flag === '--rollback') ||
         action === 'rollback' && flag && !flag.startsWith('--'))) {
@@ -74,7 +74,7 @@ async function main() {
       throw new Error('This snapshot was pulled from a different S3 bucket or environment. Pull the target first.');
     }
     if (first !== (stamp.etag === null)) throw new Error('Use --first-run on both pull and push when seeding a snapshot.');
-    if (!first && Buffer.byteLength(raw) < stamp.size / 2) {
+    if (!first && kind !== 'analytics' && Buffer.byteLength(raw) < stamp.size / 2) {
       throw new Error('The new snapshot is less than half the size of the version pulled. Publication stopped.');
     }
     previousEtag = stamp.etag;

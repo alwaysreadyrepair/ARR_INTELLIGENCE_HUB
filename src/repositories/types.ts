@@ -1,3 +1,4 @@
+import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 /* Repository interfaces — the only way pages and components reach data.
  *
  * Components never import mock data or a database client. Pages call `Astro.locals.repos.<repo>.<method>()`,
@@ -178,6 +179,7 @@ export interface TrafficRepository {
 }
 
 export interface Repositories {
+  analytics: () => Promise<AnalyticsSnapshot | null>;
   /** 'mock' or 'supabase' — shown in the UI so nobody mistakes demo numbers for real ones. */
   kind: 'mock' | 'supabase';
   seo: SeoRepository;

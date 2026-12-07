@@ -19,16 +19,16 @@ export interface ServiceAccount {
 }
 
 /** Parses a service-account key file's JSON. Throws with a plain reason when it isn't one. */
-export function parseServiceAccount(json: string): ServiceAccount {
+export function parseServiceAccount(json: string, keyName = 'GSC_SERVICE_ACCOUNT'): ServiceAccount {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new Error('GSC_SERVICE_ACCOUNT is not valid JSON (expected a service-account key file, or a path to one).');
+    throw new Error(`${keyName} is not valid JSON (expected a service-account key file, or a path to one).`);
   }
   const o = raw as Partial<ServiceAccount> & { type?: string };
-  if (typeof o.client_email !== 'string' || typeof o.private_key !== 'string') {
-    throw new Error('GSC_SERVICE_ACCOUNT has no client_email/private_key. Use the JSON key of a service account (Google Cloud → IAM → Service accounts → Keys).');
+  if (!o || typeof o.client_email !== 'string' || typeof o.private_key !== 'string') {
+    throw new Error(`${keyName} has no client_email/private_key. Use the JSON key of a service account (Google Cloud → IAM → Service accounts → Keys).`);
   }
   return { client_email: o.client_email, private_key: o.private_key };
 }
@@ -36,10 +36,10 @@ export function parseServiceAccount(json: string): ServiceAccount {
 const b64url = (s: string | Buffer) => Buffer.from(s).toString('base64url');
 
 /** The signed assertion swapped for an access token. Valid for an hour. */
-export function signAssertion(sa: ServiceAccount, now = new Date()): string {
+export function signAssertion(sa: ServiceAccount, now = new Date(), scope = SCOPE): string {
   const iat = Math.floor(now.getTime() / 1000);
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claims = b64url(JSON.stringify({ iss: sa.client_email, scope: SCOPE, aud: TOKEN_URL, iat, exp: iat + 3600 }));
+  const claims = b64url(JSON.stringify({ iss: sa.client_email, scope, aud: TOKEN_URL, iat, exp: iat + 3600 }));
   const signer = createSign('RSA-SHA256');
   signer.update(`${header}.${claims}`);
   return `${header}.${claims}.${b64url(signer.sign(sa.private_key))}`;
@@ -47,11 +47,11 @@ export function signAssertion(sa: ServiceAccount, now = new Date()): string {
 
 type Fetch = typeof fetch;
 
-export async function accessToken(sa: ServiceAccount, f: Fetch = fetch): Promise<string> {
+export async function accessToken(sa: ServiceAccount, f: Fetch = fetch, scope = SCOPE): Promise<string> {
   const res = await f(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signAssertion(sa) }),
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signAssertion(sa, new Date(), scope) }),
     signal: AbortSignal.timeout(20_000)
   });
   const body = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string; error_description?: string };

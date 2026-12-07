@@ -6,6 +6,7 @@ import { clearTokens, readTokens, writeTokens } from './lib/cookies.ts';
 import { ambiguousPath, canShow, cleanPath, isLocalHost, isPublic, kindOf, landing, SECURITY_HEADERS } from './lib/access.ts';
 import { googleMapsContentSecurityPolicy, isGoogleMapsPage } from './lib/google-maps-policy.ts';
 import { createSnapshotReader } from './lib/snapshots.ts';
+import { startLeadRecovery } from './lib/leads/runtime.ts';
 import type { Simulate } from './lib/load.ts';
 
 const SIMULATE = new Set(['error', 'empty', 'slow']);
@@ -42,7 +43,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // The matched route and the URL must both be public, so a path they read differently is private.
   const open = isPublic(path) && isPublic(context.routePattern);
   // The ALB target group probes the task over HTTP with an internal Host.
-  if (open && path === '/api/health') return finish(await next());
+  if (open && path === '/api/health') {
+    if (import.meta.env.PROD) startLeadRecovery(process.env);
+    return finish(await next());
+  }
   if (hubOrigin && url.origin !== hubOrigin) return finish(text(421, 'Unexpected request origin.'));
   if (!hubOrigin && !local) return finish(text(421, 'Unexpected request origin.'));
 

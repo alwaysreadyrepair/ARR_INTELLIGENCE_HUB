@@ -12,7 +12,7 @@ type HubEnv = Record<string, string | undefined>;
 /* A misconfigured live connection surfaces an error in each data panel. */
 export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): Repositories {
   const source = (env?.DATA_SOURCE ?? 'mock').toLowerCase();
-  let base: Omit<Repositories, 'seo' | 'traffic'>;
+  let base: Omit<Repositories, 'seo' | 'traffic' | 'analytics'>;
   try {
     if (source === 'mock') base = mockRepositories();
     else if (source === 'supabase') base = supabaseRepositories(env ?? {});
@@ -20,7 +20,12 @@ export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): R
   } catch (cause) {
     base = failingRepositories('supabase', cause instanceof Error ? cause.message : 'Live property data is unavailable.');
   }
-  return Object.assign(Object.create(base) as Repositories, { kind: base.kind, seo: getSeoRepository(env, read), traffic: getTrafficRepository(env, read) });
+  return Object.assign(Object.create(base) as Repositories, {
+    kind: base.kind,
+    seo: getSeoRepository(env, read),
+    traffic: getTrafficRepository(env, read),
+    analytics: () => env?.ANALYTICS_DATA_SOURCE === 'snapshot' ? loadSnapshot('analytics', read) : Promise.resolve(null)
+  });
 }
 
 /* Each reporting repository reads its snapshot independently of the property-data source. */

@@ -9,7 +9,7 @@ import { createLombardPermitReader } from '../lib/lombard-permits.ts';
 import type { ReadPermits } from '../lib/permit-snapshot.ts';
 import { ACCELA_VERIFIED_AT, accelaPermit, accelaPilot } from '../lib/dupage-accela-permits.ts';
 
-type LiveRepositories = Omit<Repositories, 'seo' | 'traffic'>;
+type LiveRepositories = Omit<Repositories, 'seo' | 'traffic' | 'analytics'>;
 type Count = 'exact' | 'planned';
 type AssessorSource = 'cook-assessor' | 'dupage-assessor' | 'will-assessor';
 

@@ -1,0 +1,55 @@
+---
+import Panel from '../ui/Panel.astro';
+import Kpi from '../ui/Kpi.astro';
+import { hasData, type Loaded } from '../../lib/load.ts';
+import { date, num, pct } from '../../lib/format.ts';
+import type { AnalyticsPeriod, AnalyticsSnapshot } from '../../domain/analytics.ts';
+
+interface Props { result: Loaded<AnalyticsSnapshot | null> }
+const { result } = Astro.props;
+const report = hasData(result) ? result.data : null;
+const period = (range: AnalyticsPeriod) => `${date(range.start)} – ${date(range.end)}`;
+const current = report?.current;
+const previous = report?.previous;
+const comparable = current && previous && current.sessions !== null && previous.sessions !== null && !current.limited && !previous.limited;
+const leadsComparable = comparable && current.leads && previous.leads &&
+  current.leads.period.start === current.period.start && previous.leads.period.start === previous.period.start;
+const comparison = (prior: number) => `${num(prior)} in the previous 30 days`;
+---
+<Panel title="Website leads and sessions" subtitle={report ? `${period(report.current.period)} · ${report.timeZone}` : 'GA4 attributes confirmed inquiries to the session landing page and channel.'} source="Google Analytics 4" {result} emptyText="GA4 data has yet to be collected for this environment.">
+  {report && current && (
+    <>
+      <div class="grid cols-4">
+        <Kpi label="Confirmed website leads" value={num(current.leads?.count)} detail={current.leads ? leadsComparable && previous?.leads ? comparison(previous.leads.count) : period(current.leads.period) : 'Confirmation measurement unavailable'} />
+        <Kpi label="Sessions" value={num(current.sessions)} detail={comparable && previous?.sessions != null ? comparison(previous.sessions) : `${num(current.engagedSessions)} engaged sessions`} />
+        <Kpi label="Lead-session rate" value={pct(current.leads?.sessionRate)} detail={current.leads?.sessionRate == null ? 'Requires a key event and full coverage' : 'Sessions with a confirmed lead'} />
+        <Kpi label="Click-to-call" value={num(current.calls?.count)} detail={current.calls ? `Phone link clicks · ${period(current.calls.period)}` : 'Phone click measurement unavailable'} />
+      </div>
+
+      {current.limited && <p class="muted small notice">GA4 reports sampling, thresholding, or truncated data for this period.</p>}
+      {current.leads && (
+        <section class="attribution" aria-labelledby="lead-attribution">
+          <h3 id="lead-attribution">Confirmed leads by landing page and channel</h3>
+          <p class="muted small">{period(current.leads.period)}. Landing page is where the session started.</p>
+          {report.attributionLimited && <p class="muted small">Some rows are limited by GA4 or omitted from this breakdown.</p>}
+          {report.attribution.length > 0 ? (
+            <div class="table-wrap">
+              <table aria-labelledby="lead-attribution">
+                <thead><tr><th scope="col">Landing page</th><th scope="col">Session channel</th><th scope="col" class="num">Confirmed leads</th></tr></thead>
+                <tbody>{report.attribution.map((row) => (
+                  <tr><td class="path">{row.landingPage === '(not set)' ? 'Unknown landing page' : row.landingPage}</td><td>{row.channel === '(not set)' ? 'Unknown channel' : row.channel}</td><td class="num">{num(row.leads)}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <p class="muted small">GA4 returned no reportable landing-page and channel rows.</p>}
+        </section>
+      )}
+    </>
+  )}
+</Panel>
+
+<style>
+  .attribution { display: grid; gap: 6px; margin-top: 20px; }
+  .path { overflow-wrap: anywhere; }
+  .notice { margin-top: 12px; }
+</style>

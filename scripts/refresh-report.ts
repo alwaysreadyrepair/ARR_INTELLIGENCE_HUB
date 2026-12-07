@@ -1,32 +1,33 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { isSnapshotKind, snapshotFile, type SnapshotEnvironment, type SnapshotKind } from '../src/lib/snapshots.ts';
 
-type Kind = 'seo' | 'traffic';
-type Environment = 'staging' | 'production';
 type Run = (script: string, ...args: string[]) => number;
 
 export function publishRefresh(
-  kind: Kind,
-  environment: Environment,
+  kind: SnapshotKind,
+  environment: SnapshotEnvironment,
   maxUsd: string,
   run: Run,
-  read: () => Buffer
+  read: () => Buffer,
+  firstRun = false
 ): number {
-  const pull = run('snapshot.ts', 'pull', kind, environment);
+  const transferArgs = firstRun ? [kind, environment, '--first-run'] : [kind, environment];
+  const pull = run('snapshot.ts', 'pull', ...transferArgs);
   if (pull !== 0) return pull;
   const previous = read();
   const refreshArgs = kind === 'seo' ? [`--max-usd=${maxUsd}`] : [];
   const refresh = run(`${kind}-refresh.ts`, ...refreshArgs);
   if (previous.equals(read())) return refresh;
-  const push = run('snapshot.ts', 'push', kind, environment);
+  const push = run('snapshot.ts', 'push', ...transferArgs);
   return push || refresh;
 }
 
 if (import.meta.main) {
-  const [kind, ...rest] = process.argv.slice(2);
+  const [kind, flag, ...rest] = process.argv.slice(2);
   const environment = process.env.SNAPSHOT_ENVIRONMENT;
-  if ((kind !== 'seo' && kind !== 'traffic') || rest.length || (environment !== 'staging' && environment !== 'production')) {
-    console.error('Usage: SNAPSHOT_ENVIRONMENT=staging|production npm run refresh:publish -- seo|traffic');
+  if (!isSnapshotKind(kind) || (flag && flag !== '--first-run') || rest.length || (environment !== 'staging' && environment !== 'production')) {
+    console.error('Usage: SNAPSHOT_ENVIRONMENT=staging|production npm run refresh:publish -- seo|traffic|analytics [--first-run]');
     process.exitCode = 1;
   } else {
     const deadline = Date.now() + 60 * 60 * 1000;
@@ -42,8 +43,10 @@ if (import.meta.main) {
       return child.status ?? 1;
     };
     try {
+      const file = snapshotFile(kind);
+      const firstRun = flag === '--first-run';
       process.exitCode = publishRefresh(kind, environment, process.env.SEO_MAX_USD || '0', run,
-        () => readFileSync(`.${kind}/snapshot.json`));
+        () => firstRun && !existsSync(file) ? Buffer.alloc(0) : readFileSync(file), firstRun);
       if (process.exitCode) console.error(`Report refresh failed: ${kind} (${process.exitCode}).`);
     } catch (error) {
       console.error(error);

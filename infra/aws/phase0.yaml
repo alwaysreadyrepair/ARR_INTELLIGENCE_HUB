@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: ARR Intelligence Hub web service, Cognito, and reporting on AWS. Supabase Postgres is managed outside this stack.
+Description: ARR Intelligence Hub web service, Cognito, lead intake, and reporting on AWS. Supabase Postgres is managed outside this stack.
 Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
@@ -54,6 +54,68 @@ Parameters:
     Type: String
     Default: ''
     Description: Secrets Manager secret ARN containing the read-only public site analytics token.
+  Ga4ImageUri:
+    Type: String
+    Default: ''
+    Description: Optional immutable image URI for the GA4 refresh task only.
+  Ga4ProviderSecretArn:
+    Type: String
+    Default: ''
+    Description: Optional ARN containing a staging GA4 service-account JSON key. Use either this or the federation settings.
+  Ga4LeadMeasurementId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^G-[A-Z0-9]{6,}$'
+    Description: Optional GA4 web Measurement ID for server-side Hub lead events.
+  Ga4LeadApiSecretArn:
+    Type: String
+    Default: ''
+    Description: Optional Secrets Manager ARN containing the raw GA4 Measurement Protocol secret for that stream.
+  Ga4FederationAudience:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^//iam\.googleapis\.com/projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+/providers/[a-z0-9-]+$'
+    Description: Google workload identity provider audience scoped to this environment’s GA4 task role.
+  Ga4FederationServiceAccount:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$'
+    Description: Google service-account email with Viewer access to the ARR Analytics property.
+  Ga4PropertyId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[0-9]+$'
+  Ga4StreamId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[0-9]+$'
+  Ga4TimeZone:
+    Type: String
+    Default: America/Chicago
+  Ga4LeadEvent:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z][A-Za-z0-9_]{0,39}$'
+  Ga4LeadFrom:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  Ga4LeadKeyEventFrom:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  Ga4CallEvent:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z][A-Za-z0-9_]{0,39}$'
+  Ga4CallFrom:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  EnableGa4Schedule:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
   EnableRefreshSchedules:
     Type: String
     AllowedValues: ['true', 'false']
@@ -64,6 +126,12 @@ Parameters:
     MinValue: 0
     Description: Optional DataForSEO budget per run. Direct AI calls are billed separately.
 Rules:
+  Ga4LeadDeliveryConfiguration:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref Ga4LeadMeasurementId, ''], !Equals [!Ref Ga4LeadApiSecretArn, '']]
+          - !And [!Not [!Equals [!Ref Ga4LeadMeasurementId, '']], !Not [!Equals [!Ref Ga4LeadApiSecretArn, '']]]
+        AssertDescription: Supply the GA4 lead Measurement ID and API secret ARN together.
   SupabaseConfiguration:
     Assertions:
       - Assert: !Or
@@ -79,19 +147,80 @@ Rules:
           - !Not [!Equals [!Ref SeoProviderSecretArn, '']]
           - !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
         AssertDescription: Both provider secret ARNs are required to enable the schedules.
-      - Assert: !Not [!Equals [!Ref SeoMaxUsd, '0']]
-        AssertDescription: Set a positive SEO budget before enabling scheduled full refreshes.
+  Ga4Configuration:
+    RuleCondition: !Or
+      - !Not [!Equals [!Ref Ga4ProviderSecretArn, '']]
+      - !Not [!Equals [!Ref Ga4FederationAudience, '']]
+      - !Not [!Equals [!Ref Ga4FederationServiceAccount, '']]
+      - !Equals [!Ref EnableGa4Schedule, 'true']
+    Assertions:
+      - Assert: !And
+          - !Not [!Equals [!Ref Ga4PropertyId, '']]
+          - !Not [!Equals [!Ref Ga4StreamId, '']]
+        AssertDescription: GA4 requires a property ID and a stream ID.
+      - Assert: !Or
+          - !And
+            - !Not [!Equals [!Ref Ga4ProviderSecretArn, '']]
+            - !Equals [!Ref Ga4FederationAudience, '']
+            - !Equals [!Ref Ga4FederationServiceAccount, '']
+          - !And
+            - !Equals [!Ref Ga4ProviderSecretArn, '']
+            - !Not [!Equals [!Ref Ga4FederationAudience, '']]
+            - !Not [!Equals [!Ref Ga4FederationServiceAccount, '']]
+        AssertDescription: Configure either both GA4 federation settings or a GA4 provider secret.
+      - Assert: !Or
+          - !And [!Equals [!Ref Ga4LeadEvent, ''], !Equals [!Ref Ga4LeadFrom, '']]
+          - !And [!Not [!Equals [!Ref Ga4LeadEvent, '']], !Not [!Equals [!Ref Ga4LeadFrom, '']]]
+        AssertDescription: Supply both the confirmed event name and its first measured date, or leave both blank.
+      - Assert: !Or
+          - !And [!Equals [!Ref Ga4CallEvent, ''], !Equals [!Ref Ga4CallFrom, '']]
+          - !And [!Not [!Equals [!Ref Ga4CallEvent, '']], !Not [!Equals [!Ref Ga4CallFrom, '']]]
+        AssertDescription: Supply both the phone click event name and its first measured date, or leave both blank.
 Conditions:
   HasWebImage: !Not [!Equals [!Ref WebImageUri, '']]
   IsProduction: !Equals [!Ref EnvironmentName, production]
   HasSeoSecret: !Not [!Equals [!Ref SeoProviderSecretArn, '']]
   HasTrafficSecret: !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
+  HasGa4Image: !Not [!Equals [!Ref Ga4ImageUri, '']]
+  HasGa4Secret: !Not [!Equals [!Ref Ga4ProviderSecretArn, '']]
+  HasGa4Federation: !Not [!Equals [!Ref Ga4FederationAudience, '']]
+  HasGa4Collector: !Or [!Condition HasGa4Secret, !Condition HasGa4Federation]
+  HasGa4Report: !Or [!Condition IsProduction, !Condition HasGa4Collector]
+  Ga4SchedulingEnabled: !Equals [!Ref EnableGa4Schedule, 'true']
   HasSupabaseSecret: !Not [!Equals [!Ref SupabaseSecretArn, '']]
   HasWeatherSecret: !Not [!Equals [!Ref WeatherProviderSecretArn, '']]
   HasGoogleMapsSecret: !Not [!Equals [!Ref GoogleMapsSecretArn, '']]
-  HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret, !Condition HasGoogleMapsSecret]
+  HasGa4LeadApiSecret: !Not [!Equals [!Ref Ga4LeadApiSecretArn, '']]
+  HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret, !Condition HasGoogleMapsSecret, !Condition HasGa4LeadApiSecret]
   SchedulingEnabled: !Equals [!Ref EnableRefreshSchedules, 'true']
 Resources:
+  LeadsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Stores Hub leads and their GA4 delivery state outside the property and reporting datasets.
+        must: Retain customer records across deployments and allow lead access only through the web role.
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: scope, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+        - { AttributeName: analytics, AttributeType: S }
+      KeySchema:
+        - { AttributeName: scope, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: LeadDeliveryIndex
+          KeySchema:
+            - { AttributeName: analytics, KeyType: HASH }
+            - { AttributeName: id, KeyType: RANGE }
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes: [leaseUntil]
+      SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
   SnapshotBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -297,7 +426,7 @@ Resources:
     Type: AWS::IAM::Role
     Metadata:
       com.aws.cloudformation.Context:
-        why: ECS injects the Supabase and Visual Crossing credentials into the web container at launch.
+        why: ECS injects configured provider credentials into the web container at launch.
         must: Limit access to the specified web secrets and keep credentials out of the image and stack parameters.
     Properties:
       AssumeRolePolicyDocument:
@@ -316,6 +445,7 @@ Resources:
                   Resource:
                     - !If [HasSupabaseSecret, !Ref SupabaseSecretArn, !Ref 'AWS::NoValue']
                     - !If [HasWeatherSecret, !Ref WeatherProviderSecretArn, !Ref 'AWS::NoValue']
+                    - !If [HasGa4LeadApiSecret, !Ref Ga4LeadApiSecretArn, !Ref 'AWS::NoValue']
                     - !If [HasGoogleMapsSecret, !Ref GoogleMapsSecretArn, !Ref 'AWS::NoValue']
         - !Ref 'AWS::NoValue'
   RefreshExecutionRole:
@@ -341,6 +471,13 @@ Resources:
               Version: '2012-10-17'
               Statement: [{ Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref TrafficProviderSecretArn }]
           - !Ref AWS::NoValue
+        - !If
+          - HasGa4Secret
+          - PolicyName: ReadGa4ProviderSecret
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement: [{ Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref Ga4ProviderSecretArn }]
+          - !Ref AWS::NoValue
   WebRole:
     Type: AWS::IAM::Role
     Properties:
@@ -348,6 +485,14 @@ Resources:
         Version: '2012-10-17'
         Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: 'sts:AssumeRole' }]
       Policies:
+        - PolicyName: ManageHubLeads
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:ConditionCheckItem', 'dynamodb:UpdateItem', 'dynamodb:Query']
+                Resource: !GetAtt LeadsTable.Arn
+              - { Effect: Allow, Action: 'dynamodb:Query', Resource: !Sub '${LeadsTable.Arn}/index/LeadDeliveryIndex' }
         - PolicyName: ReadReports
           PolicyDocument:
             Version: '2012-10-17'
@@ -358,6 +503,7 @@ Resources:
                 Resource:
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/seo/snapshot.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/traffic/snapshot.json'
+                  - !If [HasGa4Report, !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/analytics/snapshot.json', !Ref 'AWS::NoValue']
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/current.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/releases/*'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/naperville/current.json'
@@ -402,8 +548,8 @@ Resources:
     Type: AWS::ECS::TaskDefinition
     Metadata:
       com.aws.cloudformation.Context:
-        why: Connects the authenticated AWS Hub to the existing property data and weather provider.
-        must: Use the existing Supabase origin and inject provider credentials from Secrets Manager.
+        why: Connects the authenticated Hub to lead storage, event delivery, property records, and weather.
+        must: Keep all provider credentials in Secrets Manager and pass the environment-specific leads table.
     Properties:
       Family: !Sub '${AWS::StackName}-web'
       RequiresCompatibilities: [FARGATE]
@@ -426,14 +572,19 @@ Resources:
             - { Name: COGNITO_CLIENT_ID, Value: !Ref UserPoolClient }
             - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
             - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
+            - { Name: LEADS_TABLE, Value: !Ref LeadsTable }
+            - !If [HasGa4LeadApiSecret, { Name: GA4_LEAD_MEASUREMENT_ID, Value: !Ref Ga4LeadMeasurementId }, !Ref 'AWS::NoValue']
             - { Name: SEO_DATA_SOURCE, Value: snapshot }
             - { Name: TRAFFIC_DATA_SOURCE, Value: snapshot }
+            - !If [HasGa4Report, { Name: ANALYTICS_DATA_SOURCE, Value: snapshot }, !Ref 'AWS::NoValue']
+            - { Name: RYBBIT_DATA_SOURCE, Value: snapshot }
             - { Name: DATA_SOURCE, Value: !If [HasSupabaseSecret, supabase, mock] }
             - !If [HasSupabaseSecret, { Name: SUPABASE_URL, Value: !Ref SupabaseUrl }, !Ref 'AWS::NoValue']
           Secrets: !If
             - HasWebSecrets
             - - !If [HasSupabaseSecret, { Name: SUPABASE_SECRET_KEY, ValueFrom: !Ref SupabaseSecretArn }, !Ref 'AWS::NoValue']
               - !If [HasWeatherSecret, { Name: VISUAL_CROSSING_API_KEY, ValueFrom: !Ref WeatherProviderSecretArn }, !Ref 'AWS::NoValue']
+              - !If [HasGa4LeadApiSecret, { Name: GA4_LEAD_API_SECRET, ValueFrom: !Ref Ga4LeadApiSecretArn }, !Ref 'AWS::NoValue']
               - !If [HasGoogleMapsSecret, { Name: GOOGLE_MAPS_API_KEY, ValueFrom: !Ref GoogleMapsSecretArn }, !Ref 'AWS::NoValue']
             - !Ref 'AWS::NoValue'
           LogConfiguration:
@@ -517,6 +668,76 @@ Resources:
           LogConfiguration:
             LogDriver: awslogs
             Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: traffic }
+  Ga4RefreshRole:
+    Type: AWS::IAM::Role
+    Condition: HasGa4Collector
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Writes the independent aggregate GA4 report.
+        must: Keep the staging federation role name stable and allow publication only to this environment's analytics object.
+    Properties:
+      RoleName: !If [HasGa4Federation, !Sub '${AWS::StackName}-ga4-collector', !Ref 'AWS::NoValue']
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: 'sts:AssumeRole'
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+      Policies:
+        - PolicyName: PublishGa4
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetBucketVersioning, s3:ListBucket]
+                Resource: !GetAtt SnapshotBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/analytics/snapshot.json'
+  Ga4RefreshTask:
+    Type: AWS::ECS::TaskDefinition
+    Condition: HasGa4Collector
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Fetches the public web stream as a read-only Google identity and stages an aggregate snapshot.
+        must: Let only this collector authenticate to Google and limit the web process to S3 reads.
+    Properties:
+      Family: !Sub '${AWS::StackName}-ga4-refresh'
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      Cpu: '256'
+      Memory: '512'
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !GetAtt RefreshExecutionRole.Arn
+      TaskRoleArn: !GetAtt Ga4RefreshRole.Arn
+      ContainerDefinitions:
+        - Name: refresh
+          Image: !If [HasGa4Image, !Ref Ga4ImageUri, !Ref ImageUri]
+          Essential: true
+          Command: [node, --experimental-strip-types, scripts/refresh-report.ts, analytics]
+          Environment:
+            - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
+            - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
+            - { Name: GA4_PROPERTY_ID, Value: !Ref Ga4PropertyId }
+            - { Name: GA4_STREAM_ID, Value: !Ref Ga4StreamId }
+            - { Name: GA4_TIME_ZONE, Value: !Ref Ga4TimeZone }
+            - { Name: GA4_LEAD_EVENT, Value: !Ref Ga4LeadEvent }
+            - { Name: GA4_LEAD_FROM, Value: !Ref Ga4LeadFrom }
+            - { Name: GA4_LEAD_KEY_EVENT_FROM, Value: !Ref Ga4LeadKeyEventFrom }
+            - { Name: GA4_CALL_EVENT, Value: !Ref Ga4CallEvent }
+            - { Name: GA4_CALL_FROM, Value: !Ref Ga4CallFrom }
+            - !If [HasGa4Federation, { Name: GA4_FEDERATION_AUDIENCE, Value: !Ref Ga4FederationAudience }, !Ref 'AWS::NoValue']
+            - !If [HasGa4Federation, { Name: GA4_FEDERATION_SERVICE_ACCOUNT, Value: !Ref Ga4FederationServiceAccount }, !Ref 'AWS::NoValue']
+          Secrets: !If
+            - HasGa4Secret
+            - - { Name: GA4_SERVICE_ACCOUNT, ValueFrom: !Ref Ga4ProviderSecretArn }
+            - !Ref 'AWS::NoValue'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: ga4 }
   ScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
     Properties:
@@ -540,12 +761,19 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: ecs:RunTask
-                Resource: [!Ref SeoRefreshTask, !Ref TrafficRefreshTask]
+                Resource:
+                  - !Ref SeoRefreshTask
+                  - !Ref TrafficRefreshTask
+                  - !If [HasGa4Collector, !Ref Ga4RefreshTask, !Ref 'AWS::NoValue']
                 Condition:
                   ArnEquals: { 'ecs:cluster': !GetAtt Cluster.Arn }
               - Effect: Allow
                 Action: iam:PassRole
-                Resource: [!GetAtt RefreshExecutionRole.Arn, !GetAtt SeoRefreshRole.Arn, !GetAtt TrafficRefreshRole.Arn]
+                Resource:
+                  - !GetAtt RefreshExecutionRole.Arn
+                  - !GetAtt SeoRefreshRole.Arn
+                  - !GetAtt TrafficRefreshRole.Arn
+                  - !If [HasGa4Collector, !GetAtt Ga4RefreshRole.Arn, !Ref 'AWS::NoValue']
                 Condition:
                   StringEquals: { 'iam:PassedToService': ecs-tasks.amazonaws.com }
   SeoRefreshSchedule:
@@ -586,6 +814,26 @@ Resources:
           PlatformVersion: LATEST
           NetworkConfiguration:
             AwsvpcConfiguration: { AssignPublicIp: ENABLED, Subnets: !Ref PublicSubnets, SecurityGroups: [!Ref TaskGroup] }
+  Ga4RefreshSchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: HasGa4Collector
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      Name: !Sub '${AWS::StackName}-refresh-ga4'
+      State: !If [Ga4SchedulingEnabled, ENABLED, DISABLED]
+      ScheduleExpression: 'cron(30 10 * * ? *)'
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 }
+        EcsParameters:
+          TaskDefinitionArn: !Ref Ga4RefreshTask
+          LaunchType: FARGATE
+          PlatformVersion: LATEST
+          NetworkConfiguration:
+            AwsvpcConfiguration: { AssignPublicIp: ENABLED, Subnets: !Ref PublicSubnets, SecurityGroups: [!Ref TaskGroup] }
 Outputs:
   HubUrl:
     Value: !Sub 'https://${HubHostname}'
@@ -603,6 +851,12 @@ Outputs:
     Value: !Ref SeoRefreshTask
   TrafficRefreshTaskArn:
     Value: !Ref TrafficRefreshTask
+  Ga4RefreshTaskArn:
+    Condition: HasGa4Collector
+    Value: !Ref Ga4RefreshTask
+  Ga4RefreshRoleArn:
+    Condition: HasGa4Collector
+    Value: !GetAtt Ga4RefreshRole.Arn
   TaskSecurityGroupId:
     Value: !Ref TaskGroup
   RefreshLogGroup:

@@ -7,6 +7,7 @@ dist/
 *.local
 .seo/
 .traffic/
+.analytics/
 .DS_Store
 worker-configuration.d.ts
 

@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { GetBucketVersioningCommand, GetObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 import type { SeoSnapshot } from '../domain/seo.ts';
 import type { TrafficSnapshot } from '../domain/traffic.ts';
+import type { AnalyticsSnapshot, AnalyticsSummary } from '../domain/analytics.ts';
 
-type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot };
+type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot };
 export type SnapshotKind = keyof Snapshots;
 export type SnapshotEnvironment = 'staging' | 'production';
 export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
@@ -11,6 +12,8 @@ export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
 export const snapshotFile = (kind: SnapshotKind) => `.${kind}/snapshot.json`;
 export const snapshotKey = (environment: SnapshotEnvironment, kind: SnapshotKind) =>
   `${environment}/${kind}/snapshot.json`;
+export const isSnapshotKind = (value: string | undefined): value is SnapshotKind =>
+  value === 'seo' || value === 'traffic' || value === 'analytics';
 
 export function snapshotEnvironment(name: string): SnapshotEnvironment {
   if (name === 'staging' || name === 'production') return name;
@@ -34,6 +37,15 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
   if (typeof snapshot.takenAt !== 'string' || !Number.isFinite(Date.parse(snapshot.takenAt))) {
     throw new Error(`The ${kind} snapshot has an invalid takenAt timestamp.`);
   }
+  if (kind === 'analytics') {
+    const analytics = snapshot as unknown as AnalyticsSnapshot;
+    if (typeof analytics.timeZone !== 'string' || !validSummary(analytics.current) || !validSummary(analytics.previous) ||
+        typeof analytics.attributionLimited !== 'boolean' || !Array.isArray(analytics.attribution) ||
+        !analytics.attribution.every((row) => typeof row?.landingPage === 'string' && typeof row.channel === 'string' && validCount(row.leads))) {
+      throw new Error('The analytics snapshot is missing required report data.');
+    }
+    return value as Snapshots[K];
+  }
   const rows = kind === 'seo'
     ? ['rankings', 'local', 'ai', 'keywords', 'competitors', 'spend']
     : ['days', 'crawlers'];
@@ -44,6 +56,24 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     throw new Error(`The ${kind} snapshot is missing required report data.`);
   }
   return value as Snapshots[K];
+}
+
+const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
+const validOptionalCount = (value: number | null) => value === null || validCount(value);
+const datePattern = /^\d{4}-\d\d-\d\d$/;
+
+function validPeriod(period: AnalyticsSummary['period'] | undefined) {
+  return typeof period?.start === 'string' && datePattern.test(period.start) &&
+    typeof period.end === 'string' && datePattern.test(period.end) && period.start <= period.end;
+}
+
+function validSummary(summary: AnalyticsSummary | undefined) {
+  if (!summary || !validPeriod(summary.period) || !validOptionalCount(summary.sessions) || !validOptionalCount(summary.engagedSessions) ||
+      typeof summary.limited !== 'boolean') return false;
+  const { leads, calls } = summary;
+  return (leads === null || Boolean(leads && validPeriod(leads.period) && validCount(leads.count) &&
+    (leads.sessionRate === null || (Number.isFinite(leads.sessionRate) && leads.sessionRate >= 0 && leads.sessionRate <= 1)))) &&
+    (calls === null || Boolean(calls && validPeriod(calls.period) && validCount(calls.count)));
 }
 
 export function decodeSnapshot<K extends SnapshotKind>(kind: K, raw: string): Snapshots[K] {
