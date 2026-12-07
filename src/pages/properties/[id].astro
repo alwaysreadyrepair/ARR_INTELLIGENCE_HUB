@@ -18,6 +18,8 @@ const { repos, now, simulate } = Astro.locals;
 const live = repos.kind === 'supabase';
 const url = Astro.url;
 const id = propertyIdFromRoute(Astro.params.id);
+const county = id === 'dupage-county' ? 'dupage' : id === 'will-county' ? 'will' : undefined;
+if (county) return Astro.redirect(href('/properties', url, { county }), 302);
 
 const result = await load(async () => {
   const p = await repos.properties.get(id);
