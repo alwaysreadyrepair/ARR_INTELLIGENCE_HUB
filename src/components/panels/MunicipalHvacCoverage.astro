@@ -2,19 +2,21 @@
 import Panel from '../ui/Panel.astro';
 import { date, num } from '../../lib/format.ts';
 import { MUNICIPAL_HVAC_FEEDS, municipalHvacScope, municipalHvacSelection, readMunicipalHvacCoverage } from '../../lib/municipal-hvac-coverage.ts';
+import { WILL_COUNTY_HVAC_VERIFIED_ON, willCountyHvacScope } from '../../lib/will-county-hvac.ts';
 
 interface Props { territory?: string; source?: string }
 const scope = Astro.props;
 const sync = Astro.locals.repos.propertySync;
 const { feeds, showWill } = municipalHvacSelection(scope);
-const propertySnapshotAt = sync && feeds.length ? await sync.status().then((status) => status.lastRefreshedAt).catch(() => null) : null;
+const propertySnapshotAt = sync && (feeds.length || showWill) ? await sync.status().then((status) => status.lastRefreshedAt).catch(() => null) : null;
+const will = showWill ? willCountyHvacScope(scope, propertySnapshotAt) : null;
 const rows = await Promise.all(feeds.map(async (feed) => {
   const report = await readMunicipalHvacCoverage(process.env, feed, propertySnapshotAt);
   return { ...MUNICIPAL_HVAC_FEEDS[feed], report, count: municipalHvacScope(report, scope) };
 }));
 ---
 {sync && (rows.length > 0 || showWill) && (
-  <Panel title="DuPage and Will HVAC permits" subtitle="Partial municipal records matched to homes in the active service area.">
+  <Panel title="DuPage and Will HVAC permits" subtitle="Issuer records matched to homes in the active service area.">
     <div class="table-wrap"><table>
       <thead><tr><th>Permit source</th><th>ZIPs and records covered</th><th class="num">Homes with a permit</th><th class="num">Dated HVAC permits</th></tr></thead>
       <tbody>
@@ -28,9 +30,14 @@ const rows = await Promise.all(feeds.map(async (feed) => {
         ))}
         {showWill && (
           <tr>
-            <th scope="row"><a href="https://co-will-il.smartgovcommunity.com/Public/Home">Will County permit portal</a></th>
-            <td>County and municipal permits are issued separately. Public lookups cover individual records.</td>
-            <td class="num" colspan="2">No verified count</td>
+            <th scope="row"><a href="https://co-will-il.smartgovcommunity.com/ApplicationPublic/ApplicationSearchAdvanced">Will County Land Use</a><div class="muted small">County-issued subtotal</div></th>
+            <td>
+              Standalone residential HVAC permits
+              {will && <div class="muted small">ZIP {will.zips.join(', ')} · {date(will.issuedSince)} to {date(will.issuedThrough)} · verified {date(WILL_COUNTY_HVAC_VERIFIED_ON)}</div>}
+              <div class="muted small">Village permit counts are unverified.</div>
+            </td>
+            <td class="num">{will ? num(will.matchedHomes) : 'Unavailable'}</td>
+            <td class="num">{will ? num(will.datedHvacPermits) : 'Unavailable'}</td>
           </tr>
         )}
       </tbody>
