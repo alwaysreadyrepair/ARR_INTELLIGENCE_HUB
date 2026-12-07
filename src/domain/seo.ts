@@ -322,6 +322,7 @@ export type SeoDataset = (typeof SEO_DATASETS)[number];
 export interface SeoSnapshot {
   version: 1;
   takenAt: ISODateTime;
+  /** Last successful collection by dataset. Older snapshots have only takenAt. */
   collectedAt?: Partial<Record<SeoDataset, ISODateTime>>;
   targets: SeoTargets;
   rankings: RankObservation[];

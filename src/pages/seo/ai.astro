@@ -18,7 +18,7 @@ const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const seo = repos.seo;
 const opts = { simulate, now };
-const takenAt = await seo.takenAt().catch(() => null);
+const takenAt = await seo.takenAt('ai').catch(() => null);
 const asOf = () => takenAt;
 
 const [targets, ai] = await Promise.all([

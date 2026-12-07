@@ -27,7 +27,7 @@ export interface TrackingData {
 }
 
 export async function loadTracking(seo: SeoRepository, url: URL, opts: { simulate: Simulate; now: Date }): Promise<TrackingData> {
-  const takenAt = await seo.takenAt().catch(() => null);
+  const takenAt = await seo.takenAt('rankings').catch(() => null);
   const asOf = () => takenAt;
   const [targets, ranks, kws, notes] = await Promise.all([
     load(() => seo.targets(), opts),

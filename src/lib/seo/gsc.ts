@@ -19,16 +19,16 @@ export interface ServiceAccount {
 }
 
 /** Parses a service-account key file's JSON. Throws with a plain reason when it isn't one. */
-export function parseServiceAccount(json: string, keyName = 'GSC_SERVICE_ACCOUNT'): ServiceAccount {
+export function parseServiceAccount(json: string, setting = 'GSC_SERVICE_ACCOUNT'): ServiceAccount {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new Error(`${keyName} is not valid JSON (expected a service-account key file, or a path to one).`);
+    throw new Error(`${setting} is not valid JSON (expected a service-account key).`);
   }
-  const o = raw as Partial<ServiceAccount> & { type?: string };
-  if (!o || typeof o.client_email !== 'string' || typeof o.private_key !== 'string') {
-    throw new Error(`${keyName} has no client_email/private_key. Use the JSON key of a service account (Google Cloud → IAM → Service accounts → Keys).`);
+  const o = raw as Partial<ServiceAccount> | null;
+  if (typeof o?.client_email !== 'string' || typeof o.private_key !== 'string') {
+    throw new Error(`${setting} has no client_email/private_key. Use the JSON key of a Google Cloud service account.`);
   }
   return { client_email: o.client_email, private_key: o.private_key };
 }

@@ -3,7 +3,8 @@
  *   npm run seo:refresh -- --dry-run            what would run, how many paid calls, rough cost
  *   npm run seo:refresh -- --only=audit         the free site crawl only (no DataForSEO key needed)
  *   npm run seo:refresh -- --only=search-console   Google Search Console only (free; needs GSC_SERVICE_ACCOUNT)
- *   npm run seo:refresh                          everything
+ *   npm run seo:refresh                          free site audit and Search Console when configured
+ *   npm run seo:refresh -- --paid                explicitly include all paid steps
  *   npm run seo:refresh -- --sandbox            DataForSEO's free sandbox: real request shapes, fake data
  *   npm run seo:refresh -- --max-usd=5           refuse to start when the estimate is higher (an estimate, not a hard cap)
  *   SNAPSHOT_STORE=local SEO_DATA_SOURCE=snapshot npm run dev  review the snapshot locally
@@ -24,12 +25,12 @@
  *
  * Output: .seo/snapshot.json (history merged in: every refresh from the last 35 days, then one per week back to 26
  * weeks) and .seo/history/<date>.json. A step that fails is reported and skipped; the previous snapshot's data for
- * that step is kept. Run the full refresh weekly, and rankings daily if you want daily positions. */
+ * that step is kept. The default weekly run collects the free sources. */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AiAnswer, AiEngine, AuditIssue, AuditPage, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SearchConsoleData, SeoBrand, SeoSnapshot, SeoSpend, SiteAudit } from '../src/domain/seo.ts';
+import { SEO_DATASETS as STEPS, type AiAnswer, type AiEngine, type AuditIssue, type AuditPage, type CompetitorProfile, type GridResult, type KeywordMetric, type LocalPackResult, type RankObservation, type SearchConsoleData, type SeoBrand, type SeoDataset as Step, type SeoSnapshot, type SeoSpend, type SiteAudit } from '../src/domain/seo.ts';
 import { AI_DIRECT, AI_SEARCH_LOCATION, BRAND, COMPETITOR_LIMIT, DEVICES, ENGINES, GRID, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, LOCAL_KEYWORDS, MARKETS, marketsFor, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../src/data/seo/targets.ts';
 import {
   aiModeTask, API_BASE, credentialsFromEnv, createClient, ESTIMATE, LLM_SLUG, llmTask, mapsTask, MODEL_FALLBACK, organicTask, parseAiMode, parseBacklinks,
@@ -44,14 +45,14 @@ import { gridPoints } from '../src/lib/seo/grid.ts';
 import { askOpenAi, costOf } from '../src/lib/seo/openai.ts';
 import { askClaude, claudeClient, hasAnthropicCredentials } from '../src/lib/seo/claude.ts';
 import { accessToken, historyStart, parseServiceAccount, searchAnalytics, totalsOf, windows, withPrevious, type ServiceAccount } from '../src/lib/seo/gsc.ts';
+import { datasetCollectionTimes } from '../src/lib/report-freshness.ts';
 
-const STEPS = ['audit', 'search-console', 'rankings', 'local', 'grid', 'ai', 'keywords', 'competitors'] as const;
-type Step = (typeof STEPS)[number];
 const KEEP_DAYS_ALL = 35;
 const KEEP_WEEKS = 26;
 const CRAWL_LIMIT = 300;
 const KEYWORD_LOCATION = 'Chicago,Illinois,United States';
 const UA = 'ARR-Intelligence-Hub-Audit/0.1 (+https://alwaysreadyrepair.com)';
+const FREE_STEPS = ['audit', 'search-console'] as const;
 
 const HUB = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(HUB, '.seo');
@@ -67,9 +68,9 @@ if (flag('help')) {
 const only = value('only')?.split(',').map((s) => s.trim()) as Step[] | undefined;
 const bad = only?.filter((s) => !STEPS.includes(s));
 if (bad?.length) fail(`Unknown step(s): ${bad.join(', ')}. Steps: ${STEPS.join(', ')}.`);
-const steps = new Set<Step>(only ?? STEPS);
 const dryRun = flag('dry-run');
 const sandbox = flag('sandbox');
+const steps = new Set<Step>(only ?? (flag('paid') || sandbox ? STEPS : FREE_STEPS));
 
 // Search Console is free and needs its own credentials. A full refresh without them skips it; asking for it with
 // --only makes a missing key an error.
@@ -116,7 +117,7 @@ const plan = {
   keywords: { calls: 4, usd: 2 * ESTIMATE.searchVolume + ESTIMATE.searchIntent + ESTIMATE.keywordDifficulty },
   competitors: { calls: (COMPETITOR_LIMIT + 1) * 2, usd: (COMPETITOR_LIMIT + 1) * (ESTIMATE.domainRank + ESTIMATE.backlinks) }
 };
-const FREE = new Set<Step>(['audit', 'search-console']);
+const FREE = new Set<Step>(FREE_STEPS);
 const paidSteps = [...steps].filter((s) => !FREE.has(s)) as Exclude<Step, 'audit' | 'search-console'>[];
 const estimate = paidSteps.reduce((s, k) => s + plan[k].usd, 0);
 
@@ -152,6 +153,7 @@ if (prev?.targets.trackingProvider === 'serpapi' && (steps.has('rankings') || st
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 const spend: SeoSpend[] = [];
 const failures: string[] = [];
+const succeeded = new Set<Step>();
 const cost = (area: SeoSpend['area'], usd: number) => {
   const row = spend.find((s) => s.area === area) ?? (spend.push({ date: today, area, calls: 0, usd: 0 }), spend.at(-1)!);
   row.calls++;
@@ -164,6 +166,7 @@ async function step<T>(name: Step, fn: () => Promise<T>): Promise<T | null> {
   log(`\n▶ ${name}`);
   try {
     const out = await fn();
+    succeeded.add(name);
     log(`✓ ${name} (${((Date.now() - t0) / 1000).toFixed(0)}s)`);
     return out;
   } catch (err) {
@@ -477,18 +480,39 @@ const ai = await step('ai', () => runAi(competitors));
 const keywords = await step('keywords', runKeywords);
 const profiles = await step('competitors', () => runCompetitors(competitors, rankings));
 
+if (failures.length) {
+  log(`\n${failures.length} step(s) failed:\n  ${failures.join('\n  ')}`);
+  process.exitCode = 1;
+}
+if (!succeeded.size) {
+  log('\nNo SEO dataset was collected. The snapshot and history were kept unchanged.');
+  process.exit(1);
+}
+
 // ── Merge with history and write ──
 function merge<T extends { date: string }>(old: T[] | undefined, fresh: T[] | null): T[] {
-  const kept = (old ?? []).filter((r) => !fresh || r.date !== today);
-  const all = [...kept, ...(fresh ?? [])];
+  if (fresh === null) return old ?? [];
+  const kept = (old ?? []).filter((r) => r.date !== today);
+  const all = [...kept, ...fresh];
   const dates = new Set(keepDates([...new Set(all.map((r) => r.date))], today, KEEP_DAYS_ALL, KEEP_WEEKS));
   return all.filter((r) => dates.has(r.date));
 }
 const ranAreas = new Set(spend.map((s) => s.area));
 const keptSpendDates = new Set(keepDates([...new Set([...(prev?.spend ?? []), ...spend].map((s) => s.date))], today, KEEP_DAYS_ALL, KEEP_WEEKS));
+const takenAt = new Date().toISOString();
 const snapshot: SeoSnapshot = {
   version: 1,
-  takenAt: new Date().toISOString(),
+  takenAt,
+  collectedAt: datasetCollectionTimes(prev, {
+    audit: !!prev?.audit,
+    'search-console': !!prev?.searchConsole,
+    rankings: !!prev?.rankings.length,
+    local: !!prev?.local.length,
+    grid: !!prev?.grid?.length,
+    ai: !!prev?.ai.length,
+    keywords: !!prev?.keywords.length,
+    competitors: !!prev?.competitors.length
+  }, succeeded, takenAt),
   targets: prev?.targets.trackingProvider === 'serpapi' && !rankings && !local && !ai
     ? prev.targets
     : { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors, rankDepth: RANK_DEPTH, devices: DEVICES, directories: NOT_COMPETITORS },
@@ -512,8 +536,4 @@ if (sandbox) {
   writeFileSync(join(OUT, 'history', `${today}.json`), JSON.stringify(snapshot));
   log(`\nWrote .seo/snapshot.json (${(JSON.stringify(snapshot).length / 1024).toFixed(0)} KB). Spent $${spend.reduce((s, x) => s + x.usd, 0).toFixed(2)}.`);
   log('For local review, run the Hub with SNAPSHOT_STORE=local and SEO_DATA_SOURCE=snapshot.');
-}
-if (failures.length) {
-  log(`\n${failures.length} step(s) failed:\n  ${failures.join('\n  ')}`);
-  process.exitCode = 1;
 }

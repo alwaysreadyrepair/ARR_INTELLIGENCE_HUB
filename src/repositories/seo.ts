@@ -2,6 +2,7 @@
 
 import type { SeoSnapshot } from '../domain/seo.ts';
 import { NOTES } from '../data/seo/notes.ts';
+import { reportTakenAt } from '../lib/report-freshness.ts';
 import type { SeoRepository } from './types.ts';
 
 const byDate = <T extends { date: string }>(rows: T[]) => [...rows].sort((a, b) => a.date.localeCompare(b.date));
@@ -17,8 +18,8 @@ export function seoRepositoryFrom(kind: SeoRepository['kind'], get: () => Promis
   };
   return {
     kind,
-    async takenAt() {
-      return (await snap())?.takenAt ?? null;
+    async takenAt(dataset) {
+      return reportTakenAt(await snap(), dataset);
     },
     async targets() {
       return (await need()).targets;

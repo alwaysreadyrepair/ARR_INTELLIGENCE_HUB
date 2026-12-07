@@ -17,13 +17,14 @@ const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const seo = repos.seo;
 const opts = { simulate, now };
-const takenAt = await seo.takenAt().catch(() => null);
-const asOf = () => takenAt;
+const [localAt, gridAt] = await Promise.all([
+  seo.takenAt('local').catch(() => null), seo.takenAt('grid').catch(() => null)
+]);
 
 const [targets, local, grid] = await Promise.all([
   load(() => seo.targets(), opts),
-  load(() => seo.local(), { ...opts, asOf, staleKind: 'seo' }),
-  load(() => seo.grid(), { ...opts, asOf, staleKind: 'seo' })
+  load(() => seo.local(), { ...opts, asOf: () => localAt, staleKind: 'seo' }),
+  load(() => seo.grid(), { ...opts, asOf: () => gridAt, staleKind: 'seo' })
 ]);
 const t = hasData(targets) ? targets.data : null;
 const mapsSource = t?.trackingProvider === 'serpapi' ? 'SerpApi · Google Maps, city-centre coordinates' : 'DataForSEO SERP · Google Maps';

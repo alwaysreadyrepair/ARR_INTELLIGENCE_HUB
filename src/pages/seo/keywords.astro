@@ -14,7 +14,7 @@ import { peakIndex } from '../../lib/takeaway.ts';
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const seo = repos.seo;
-const takenAt = await seo.takenAt().catch(() => null);
+const takenAt = await seo.takenAt('keywords').catch(() => null);
 const [kw, targets] = await Promise.all([
   load(() => seo.keywords(), { simulate, now, asOf: () => takenAt, staleKind: 'seo' }),
   seo.targets().catch(() => null)

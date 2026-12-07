@@ -14,7 +14,7 @@ import type {
 } from '../domain/types.ts';
 import type {
   AiAnswer, AiEngine, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
-  SearchConsoleData, SitePerformance
+  SearchConsoleData, SeoDataset, SitePerformance
 } from '../domain/seo.ts';
 import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, ReferrerCount, VisitDay, Window, ZoneDay } from '../domain/traffic.ts';
 
@@ -142,8 +142,8 @@ export interface AuditRepository {
 export interface SeoRepository {
   /** 'mock' (synthetic) or 'snapshot' (the last `seo:refresh` run). Shown on every SEO page. */
   kind: 'mock' | 'snapshot';
-  /** When the data was collected; null when there is none. */
-  takenAt(): Promise<string | null>;
+  /** Last successful collection across the report or for the requested dataset. */
+  takenAt(dataset?: SeoDataset): Promise<string | null>;
   targets(): Promise<SeoTargets>;
   rankings(filter?: { marketId?: string; service?: SeoService; device?: SeoDevice }): Promise<RankObservation[]>;
   /** Dated notes for the trend charts. */

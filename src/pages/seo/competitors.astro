@@ -19,7 +19,7 @@ import type { CompetitorProfile } from '../../domain/seo.ts';
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const seo = repos.seo;
-const takenAt = await seo.takenAt().catch(() => null);
+const takenAt = await seo.takenAt('competitors').catch(() => null);
 const comp = await load(() => seo.competitors(), { simulate, now, asOf: () => takenAt, staleKind: 'seo' });
 const rows = hasData(comp) ? [...comp.data].sort((a, b) => Number(b.own) - Number(a.own) || b.trackedAppearances - a.trackedAppearances) : [];
 const bar = (key: keyof CompetitorProfile) => rows.map((r) => ({ label: r.own ? "ARR (us)" : r.name, value: Number(r[key] ?? 0), own: r.own })).sort((a, b) => b.value - a.value);
