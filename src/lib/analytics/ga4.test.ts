@@ -134,3 +134,29 @@ test('registering a key event midway through the prior period leaves the prior r
   assert.equal(snapshot.current.leads?.sessionRate, 0.2);
   assert.equal(snapshot.previous.leads?.sessionRate, null);
 });
+
+test('reports the share of public website sessions with a confirmed lead when the key-event date is unavailable', async () => {
+  const snapshot = await collectAnalytics({ ...config, leadKeyEventFrom: undefined, call: undefined }, 'fixture-token', async (url, init) => {
+    assert.match(String(url), /:runReport$/);
+    const report = JSON.parse(String(init?.body));
+    const metrics = report.metrics.map(({ name }: { name: string }) => name);
+    const filter = JSON.stringify(report.dimensionFilter);
+    const current = report.dateRanges[0].endDate === '2026-12-02';
+    const response = (rows: ReturnType<typeof row>[], metadata = {}) =>
+      Response.json({ rows, metricHeaders: report.metrics, metadata });
+    if (metrics.includes('eventCount')) {
+      assert.match(filter, /generate_lead/);
+      assert.match(filter, /alwaysreadyrepair\.com/);
+      if (report.dimensions?.length) return response([row(['/contact', 'Direct'], ['3'])]);
+      if (metrics.includes('sessions')) return response(current ? [row([], ['3', '2'])] : []);
+      return response(current ? [row([], ['3'])] : []);
+    }
+    if (filter.includes('hostName')) return response([row([], ['80', '59'])], { subjectToThresholding: !current });
+    return response([row([], ['100', '71'])]);
+  }, now);
+  assert.equal(snapshot.current.sessions, 80);
+  assert.equal(snapshot.current.leads?.count, 3);
+  assert.equal(snapshot.current.leads?.sessionRate, 2 / 80);
+  assert.equal(snapshot.previous.leads?.count, 0);
+  assert.equal(snapshot.previous.leads?.sessionRate, null);
+});

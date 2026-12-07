@@ -96,16 +96,15 @@ export async function collectAnalytics(
     return await response.json() as T;
   }
 
-  async function report(period: AnalyticsPeriod, metrics: string[], event?: string, dimensions?: string[]) {
+  async function report(period: AnalyticsPeriod, metrics: string[], event?: string, dimensions?: string[], websiteOnly = false) {
     const stream = exact('streamId', streamId);
     // Offline Hub leads use the same event name and stream but have a Hub page location.
-    const eventFilter = event && {
-      andGroup: { expressions: [stream, exact('eventName', event), ...(event === lead?.event ? [publicSite] : [])] }
-    };
+    const expressions = [stream, ...(event ? [exact('eventName', event)] : []),
+      ...(websiteOnly || (event && event === lead?.event) ? [publicSite] : [])];
     const result = await send<Report>(':runReport', {
       dateRanges: [{ startDate: period.start, endDate: period.end }],
       metrics: metrics.map((name) => ({ name })),
-      dimensionFilter: eventFilter || stream,
+      dimensionFilter: expressions.length === 1 ? stream : { andGroup: { expressions } },
       ...(dimensions && {
         dimensions: dimensions.map((name) => ({ name })),
         orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
@@ -128,29 +127,41 @@ export async function collectAnalytics(
     ? await send<{ metrics?: { apiName?: string }[] }>('/metadata')
     : null;
   const canReportRate = Boolean(rateName && metadata?.metrics?.some((m) => m.apiName === rateName));
+  const websiteSessionRate = Boolean(lead && !leadKeyEventFrom);
 
-  async function actionReport(action: MeasuredAction | undefined, window: AnalyticsPeriod) {
+  async function actionReport(action: MeasuredAction | undefined, window: AnalyticsPeriod, includeSessions = false) {
     const actionPeriod = action && measuredPeriod(window, action);
     if (!action || !actionPeriod) return null;
-    const data = await report(actionPeriod, ['eventCount'], action.event);
-    return { period: actionPeriod, count: data.rows?.[0] ? metric(data.rows[0], 0) : 0, limited: reportLimited(data) };
+    const data = await report(actionPeriod, includeSessions ? ['eventCount', 'sessions'] : ['eventCount'], action.event);
+    const row = data.rows?.[0];
+    return { period: actionPeriod, count: row ? metric(row, 0) : 0,
+      sessions: includeSessions ? (row ? metric(row, 1) : 0) : null, limited: reportLimited(data) };
   }
 
   async function summarize(window: AnalyticsPeriod) {
     const rate = rateName && canReportRate && lead && lead.from <= window.start &&
       leadKeyEventFrom && leadKeyEventFrom <= window.start ? rateName : null;
+    const countLeadSessions = websiteSessionRate && lead && lead.from <= window.start;
     const [traffic, leadData, callData] = await Promise.all([
-      report(window, ['sessions', 'engagedSessions', ...(rate ? [rate] : [])]),
-      actionReport(lead, window),
+      report(window, ['sessions', 'engagedSessions', ...(rate ? [rate] : [])], undefined, undefined, websiteSessionRate),
+      actionReport(lead, window, Boolean(countLeadSessions)),
       actionReport(call, window)
     ]);
     const row = traffic.rows?.[0];
     const sessions = row ? metric(row, 0) : null;
+    const trafficLimited = reportLimited(traffic);
+    let sessionRate = null;
+    if (row && sessions && sessions > 0) {
+      if (rate) sessionRate = metric(row, 2);
+      else if (leadData?.sessions != null && leadData.sessions <= sessions && !trafficLimited && !leadData.limited) {
+        sessionRate = leadData.sessions / sessions;
+      }
+    }
     return {
       period: window, sessions, engagedSessions: row ? metric(row, 1) : null,
-      leads: row && leadData ? { period: leadData.period, count: leadData.count, sessionRate: rate && sessions && sessions > 0 ? metric(row, 2) : null } : null,
+      leads: row && leadData ? { period: leadData.period, count: leadData.count, sessionRate } : null,
       calls: row && callData ? { period: callData.period, count: callData.count } : null,
-      limited: reportLimited(traffic) || Boolean(leadData?.limited || callData?.limited)
+      limited: trafficLimited || Boolean(leadData?.limited || callData?.limited)
     };
   }
 
