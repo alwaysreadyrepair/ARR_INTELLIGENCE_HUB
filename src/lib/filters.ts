@@ -30,7 +30,8 @@ export function readGlobalFilters(url: URL): GlobalFilters {
   const range = RANGES.find((r) => r.key === p.get('range'))?.key ?? '90d';
   const source = PROPERTY_SOURCES.find((s) => s.key === p.get('source'))?.key;
   const territory = p.get('territory') || undefined;
-  return { territory: territory?.startsWith('twp-') ? territory : undefined, range, source };
+  const liveTerritory = /^(?:cook|dupage|will)-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(territory ?? '');
+  return { territory: territory?.startsWith('twp-') || liveTerritory ? territory : undefined, range, source };
 }
 
 /** Inclusive date window ending yesterday. Observations are daily, so today isn't complete yet. */

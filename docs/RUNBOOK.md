@@ -47,6 +47,12 @@ Run `python3 scripts/build-cook-permit-snapshot.py "$ARR_HUB_PERMIT_EXPORT_DIREC
 
 Verify a property with known permits, a Cook County property with no matches, and a property outside Cook County in staging before publishing the same release to production.
 
+### Rebuild the Cook HVAC counts
+
+Rebuild the count after publishing a new Cook permit release or refreshing the service-area property snapshot. Run `node --experimental-strip-types scripts/build-cook-hvac-coverage.ts /tmp/cook-hvac-coverage.json` with the target `SNAPSHOT_ENVIRONMENT`, `SNAPSHOT_BUCKET`, `SUPABASE_URL`, and server credential configured. Give the builder a new output filename. It reads the active Cook ZIPs, matches dated HVAC permits using the same classification as the property detail, and checks that neither source changed during the join.
+
+Publish the output as `<environment>/permits/cook/releases/<permitRelease>/service-area-hvac.json`. Use `If-None-Match: *` for the first publication and `If-Match` with the current object's ETag for a rebuild. Overview and Markets show the number of homes and permit records among the eligible Cook parcels. A changed property refresh timestamp or permit release makes the old count unavailable until the matching summary is published.
+
 ## Refresh the Naperville permit pilot
 
 The City of Naperville permit feed covers issued permits for verified residential parcels in the DuPage County parts of 60540, 60563, 60564 and 60565. The permit panel reports the earliest date in the release. The public feed and this parcel pilot provide partial history. Year built, equipment details and permit completion require their own source records.

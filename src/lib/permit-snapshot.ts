@@ -39,6 +39,10 @@ interface SnapshotFormat {
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const HVAC = /\b(?:hvac|furnaces?|boilers?|heat[ -]pumps?|air[ -]condition(?:ing|ers?)|central air|a\s*\/\s*c)\b/i;
 
+export function publishedPermitKind({ kind, description }: Pick<PermitRow, 'kind' | 'description'>): Permit['kind'] {
+  return kind ?? (description ? (HVAC.test(description) ? 'hvac' : 'other') : 'unknown');
+}
+
 export function createPermitSnapshotReader(
   env: Record<string, string | undefined>,
   format: SnapshotFormat,
@@ -73,7 +77,7 @@ export function createPermitSnapshotReader(
     const permits = data.map((permit): Permit => ({
       id: permit.id, issuedOn: permit.issuedOn, number: permit.number,
       description: permit.description || 'Work description unavailable',
-      kind: permit.kind ?? (permit.description ? (HVAC.test(permit.description) ? 'hvac' : 'other') : 'unknown'), source
+      kind: publishedPermitKind(permit), source
     }));
     return format.requirePublishedParcel
       ? { permits, dataAsOf, issuedSince, ...(issuedThrough ? { issuedThrough } : {}), covered: true }

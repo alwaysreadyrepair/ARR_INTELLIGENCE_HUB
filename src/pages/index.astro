@@ -12,7 +12,8 @@ import WeatherDemand from '../components/panels/WeatherDemand.astro';
 import { load, hasData } from '../lib/load.ts';
 import { freshness, newest } from '../lib/freshness.ts';
 import { href, rangeDates, readGlobalFilters } from '../lib/filters.ts';
-import { COUNTY_LABEL, HEATING_LABEL, num, pct, relative, SOURCE_LABEL } from '../lib/format.ts';
+import { COUNTY_LABEL, date, HEATING_LABEL, num, pct, relative, SOURCE_LABEL } from '../lib/format.ts';
+import { cookHvacScope, readCookHvacCoverage } from '../lib/cook-hvac-coverage.ts';
 import { ratio } from '../lib/stats.ts';
 import { weatherAreaFor, weatherStress } from '../lib/weather.ts';
 import { normalDelta, shareBuiltBefore } from '../lib/takeaway.ts';
@@ -22,8 +23,9 @@ const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const g = readGlobalFilters(url);
 const opts = { simulate, now };
+const sync = repos.propertySync;
 
-const [coverage, profile, stress, jobs, issues, activity] = await Promise.all([
+const [coverage, profile, stress, jobs, issues, activity, cookHvac] = await Promise.all([
   load(() => repos.coverage.list(), { ...opts, asOf: (a) => newest(a.map((x) => x.lastRefreshedAt)) }),
   load(() => repos.markets.profile({ territory: g.territory, source: g.source }), { ...opts, isEmpty: (p) => p.homes === 0, asOf: (p) => p.asOf, staleKind: 'property' }),
   load(async () => {
@@ -38,8 +40,12 @@ const [coverage, profile, stress, jobs, issues, activity] = await Promise.all([
   }, { ...opts, isEmpty: (s) => s == null, asOf: (s) => s?.retrievedAt ?? null, staleKind: 'weatherObs' }),
   load(() => repos.ingestion.list(), { ...opts, asOf: (j) => newest(j.map((x) => x.finishedAt ?? x.startedAt ?? x.createdAt)) }),
   load(() => repos.quality.list({ status: 'open' }), { ...opts, asOf: (i) => newest(i.map((x) => x.detectedAt)) }),
-  load(() => repos.audit.recent(6), { ...opts, asOf: (a) => a[0]?.at ?? null })
+  load(() => repos.audit.recent(6), { ...opts, asOf: (a) => a[0]?.at ?? null }),
+  sync && (!g.source || g.source === 'cook-assessor')
+    ? readCookHvacCoverage(process.env, async () => (await sync.status()).lastRefreshedAt)
+    : null
 ]);
+const cookHvacCount = cookHvacScope(cookHvac, g);
 
 // Coverage KPIs, scoped to the territory filter.
 const zips = hasData(coverage) ? coverage.data.filter((a) => a.kind === 'zip' && (!g.territory || a.townshipId === g.territory)) : [];
@@ -88,7 +94,11 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
           <dl class="facts">
             <div><dt>Median home age</dt><dd>{p.medianYearBuilt ? `${now.getFullYear() - p.medianYearBuilt} yrs` : '—'}</dd><dd class="muted small">{p.medianYearBuilt ? `built ${p.medianYearBuilt}` : 'no year on record'}</dd></div>
             <div><dt>Median size</dt><dd>{p.medianSqft ? `${num(p.medianSqft)} sq ft` : '—'}</dd><dd class="muted small">above-grade living area</dd></div>
-            <div><dt>HVAC permit on record</dt><dd>{pct(ratio(p.withHvacPermit, p.homes))}</dd><dd class="muted small">Cook permits only</dd></div>
+            <div>
+              <dt>Homes with an HVAC permit</dt>
+              <dd>{cookHvacCount ? `${num(cookHvacCount.matchedHomes)} (${pct(ratio(cookHvacCount.matchedHomes, cookHvacCount.eligibleHomes))})` : sync ? 'Unavailable' : pct(ratio(p.withHvacPermit, p.homes))}</dd>
+              <dd class="muted small">{cookHvacCount && cookHvac ? `${num(cookHvacCount.datedHvacPermits)} dated permits · ${num(cookHvacCount.eligibleHomes)} Cook County homes checked · as of ${date(cookHvac.permitDataAsOf.slice(0, 10))}` : 'Cook County permit records'}</dd>
+            </div>
           </dl>
           <div>
             <h3 class="h">Year built</h3>
