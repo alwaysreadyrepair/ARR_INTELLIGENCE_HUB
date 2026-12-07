@@ -11,6 +11,7 @@ import type { Permit, PropertyFacts } from '../../domain/types.ts';
 import { COOK_PERMIT_CATALOG, COOK_PERMIT_SOURCE } from '../../lib/cook-permits.ts';
 import { NAPERVILLE_PERMIT_CATALOG, NAPERVILLE_PERMIT_SOURCE } from '../../lib/naperville-permits.ts';
 import { LOMBARD_PERMIT_CATALOG, LOMBARD_PERMIT_SOURCE } from '../../lib/lombard-permits.ts';
+import { ACCELA_PERMIT_SOURCE, accelaPilot } from '../../lib/dupage-accela-permits.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const live = repos.kind === 'supabase';
@@ -34,7 +35,8 @@ const sourceId = permitHistory && permitHistory.status !== 'outside-coverage' ? 
 const permitSource = sourceId && {
   'cook-permits': { label: COOK_PERMIT_SOURCE, catalog: COOK_PERMIT_CATALOG, link: 'County dataset', records: 'assessor records' },
   'naperville-permits': { label: NAPERVILLE_PERMIT_SOURCE, catalog: NAPERVILLE_PERMIT_CATALOG, link: 'City dataset', records: 'city feed' },
-  'lombard-permits': { label: LOMBARD_PERMIT_SOURCE, catalog: LOMBARD_PERMIT_CATALOG, link: 'Village archive', records: 'village archive' }
+  'lombard-permits': { label: LOMBARD_PERMIT_SOURCE, catalog: LOMBARD_PERMIT_CATALOG, link: 'Village archive', records: 'village archive' },
+  'dupage-accela-permits': { label: ACCELA_PERMIT_SOURCE, catalog: accelaPilot.find((record) => record.propertyId === id)?.sourceUrl, link: 'Accela record', records: 'verified Accela pilot' }
 }[sourceId];
 const available = permitHistory?.status === 'available' ? permitHistory : null;
 const permitStart = available?.issuedSince ? date(available.issuedSince) : null;
@@ -47,7 +49,7 @@ const permitResult: Loaded<Permit[]> = permitStatus === 'unavailable'
 const permitEmpty = permitStatus === 'outside-coverage' ? 'Permit records are unavailable for this parcel.'
   : permitSource ? `No ${sourceId === 'cook-permits' ? 'dated' : 'issued'} permits match this parcel in the ${permitSource.records}${permitRange}.`
   : 'No permits on record for this parcel.';
-const noHvacPermit = available && permitSource ? `None found in ${sourceId === 'cook-permits' ? '' : 'the '}${permitSource.records}`
+const noHvacPermit = sourceId === 'dupage-accela-permits' ? 'Unavailable in this pilot' : available && permitSource ? `None found in ${sourceId === 'cook-permits' ? '' : 'the '}${permitSource.records}`
   : live ? 'Unavailable' : 'None on record';
 const FACTS: { key: keyof PropertyFacts; label: string; fmt: (v: unknown) => string }[] = [
   { key: 'yearBuilt', label: 'Year built', fmt: (v) => (v == null ? '' : String(v)) },
@@ -128,7 +130,8 @@ const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
 
       <div class="grid cols-2">
         <Panel title="Permits" subtitle={permitStatus === 'available' || !live ? `${permits.length} reported` : undefined} source={permitSource?.label} emptyText={permitEmpty} result={permitResult}>
-          {available && permitSource && <a slot="actions" class="small" href={permitSource.catalog}>{permitSource.link}</a>}
+          {available && permitSource?.catalog && <a slot="actions" class="small" href={permitSource.catalog}>{permitSource.link}</a>}
+          {sourceId === 'dupage-accela-permits' && <p class="small muted">This pilot shows individually verified permits. Full permit history may be available from the county.</p>}
           <div class="table-wrap"><table>
             <thead><tr><th>Issued</th><th>Permit number</th><th>Work</th><th>Type</th></tr></thead>
             <tbody>{permits.map((pm) => <tr><td>{date(pm.issuedOn)}</td><td>{pm.number ?? '—'}</td><td>{pm.description}</td><td>{pm.kind === 'hvac' ? <Status value="active" label="HVAC" /> : <span class="muted">{pm.kind === 'unknown' ? '—' : 'Other'}</span>}</td></tr>)}</tbody>

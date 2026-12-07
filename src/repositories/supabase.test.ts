@@ -121,3 +121,46 @@ test('DuPage dispatches the Lombard archive only for incorporated Lombard parcel
   assert.deepEqual((await repo.properties.get('il-dupage:0610400032'))?.permitHistory, { status: 'outside-coverage' });
   assert.equal(reads, 1);
 });
+
+
+test('county tabs filter the indexed properties without depending on county letter case', async (t) => {
+  const calls = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/rest/v1/hub_service_property_snapshot');
+    return Response.json([]);
+  });
+  const repo = supabaseRepositories(env);
+  await repo.properties.search({ county: 'dupage', zip: '60540' });
+  await repo.properties.search({ county: 'will' });
+  assert.equal(calls.mock.callCount(), 2);
+  const first = new URL(String(calls.mock.calls[0]?.arguments[0]));
+  const second = new URL(String(calls.mock.calls[1]?.arguments[0]));
+  assert.equal(first.searchParams.get('county'), 'ilike.dupage');
+  assert.equal(first.searchParams.get('zip'), 'eq.60540');
+  assert.equal(second.searchParams.get('county'), 'ilike.will');
+});
+
+test('an exact Accela pilot property can display its verified permit outside active service ZIPs', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/rest/v1/properties');
+    assert.equal(url.searchParams.get('property_key'), 'eq.il-dupage:0527403013');
+    assert.equal(url.searchParams.get('county'), 'eq.DuPage');
+    assert.equal(url.searchParams.get('parcel_id'), 'eq.0527403013');
+    assert.equal(url.searchParams.get('zip'), 'eq.60137');
+    return Response.json([{
+      property_key: 'il-dupage:0527403013', parcel_id: '0527403013', county: 'DuPage', zip: '60137',
+      municipality: 'Uninc', collected_at: '2026-12-06T21:30:00Z',
+      property_addresses: [{ address_line: '23W113 SUMMERHILL PL', city: 'Glen Ellyn', zip: '60137', is_primary: true }],
+      residential_characteristics: []
+    }]);
+  });
+  const property = await getRepositories(env).properties.get('il-dupage:0527403013');
+  assert.equal(property?.permitHistory?.status, 'available');
+  assert.equal(property?.permits.length, 1);
+  assert.equal(property?.permits[0]?.number, 'RES-RRR-26-004729');
+  assert.equal(property?.permits[0]?.issuedOn, '2026-12-04');
+  assert.equal(property?.permits[0]?.source.source, 'dupage-accela-permits');
+  assert.equal(property?.lastHvacPermitOn, null);
+  assert.equal(fetch.mock.callCount(), 1);
+});

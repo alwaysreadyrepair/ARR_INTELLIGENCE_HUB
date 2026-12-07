@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { searchCookCounty } from './cook-county-search.ts';
+import { checkCookCountyCatalog, searchCookCounty } from './cook-county-search.ts';
 
 function fixture() {
   const db = new DatabaseSync(':memory:');
@@ -37,4 +40,19 @@ test('the catalog counts unique parcel IDs and clamps out-of-range pages', () =>
     assert.equal(result.page, 1);
     assert.equal(result.items.length, 3);
   } finally { db.close(); }
+});
+
+
+test('catalog readiness rejects a missing or incomplete database file', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'arr-catalog-test-'));
+  try {
+    const path = join(directory, 'catalog.sqlite');
+    assert.equal(checkCookCountyCatalog(path), false);
+    const db = new DatabaseSync(path);
+    db.exec('CREATE TABLE catalog_metadata (homes INTEGER);');
+    assert.equal(checkCookCountyCatalog(path), false);
+    db.exec('INSERT INTO catalog_metadata VALUES (853607);');
+    db.close();
+    assert.equal(checkCookCountyCatalog(path), true);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

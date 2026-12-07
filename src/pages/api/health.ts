@@ -1,3 +1,9 @@
 import type { APIRoute } from 'astro';
-/* Liveness for uptime monitors. Public, so it says nothing but "up". */
-export const GET: APIRoute = () => Response.json({ ok: true });
+import { checkCookCountyCatalog } from '../../lib/cook-county-search.ts';
+
+/* Keep a container with a missing required catalog out of the load balancer. */
+export const GET: APIRoute = () => {
+  const catalog = process.env.COOK_COUNTY_CATALOG_PATH;
+  const ok = !catalog || checkCookCountyCatalog(catalog);
+  return Response.json({ ok }, { status: ok ? 200 : 503 });
+};
