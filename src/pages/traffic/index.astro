@@ -10,7 +10,7 @@ import Lines from '../../components/charts/Lines.astro';
 import Columns from '../../components/charts/Columns.astro';
 import BarList from '../../components/charts/BarList.astro';
 import { load, hasData, errorOf } from '../../lib/load.ts';
-import { href, rangeDates, RANGES, readGlobalFilters } from '../../lib/filters.ts';
+import { enumParam, href, rangeDates, RANGES, readGlobalFilters } from '../../lib/filters.ts';
 import { date, num, pct } from '../../lib/format.ts';
 import { ratio } from '../../lib/stats.ts';
 import { shortDate } from '../../lib/seo/stats.ts';
@@ -73,65 +73,73 @@ const z = hasData(days) ? days.data : [];
 const zReq = total(z, (d) => d.requests), zCached = total(z, (d) => d.cachedRequests);
 const labelEvery = Math.ceil(buckets.length / 7);
 const granularity = span > 31 ? 'week' : 'day';
+const view = enumParam(url, 'view', ['leads', 'health'] as const) ?? 'overview';
+const title = view === 'leads' ? 'Lead attribution' : view === 'health' ? 'Site health' : 'Web Analytics';
+const trend = view === 'health' ? days : visits;
 ---
-<Shell title="Web Analytics" question="Which pages and channels drive leads, and how are traffic, Google Search, and the website performing?" filters={{ range: true }}>
-  <TrafficTabs />
+<Shell {title} question="Which pages and channels drive leads, and how are traffic, Google Search, and the website performing?" filters={{}}>
+  <TrafficTabs {view} period={view === 'leads' ? undefined : { range: g.range, from, to }} asOf={'asOf' in trend ? trend.asOf : null} />
 
-  <LeadOverview result={ga4} />
-  <RybbitLeads result={rybbit} />
+  {view === 'overview' && <section class="traffic-content" aria-label="Traffic overview">
+    <div class="traffic-kpis">
+      <Kpi label="Visits" value={hasData(visits) && visits.data ? num(sumVisits) : '—'} detail={hasData(visits) && visits.data ? delta(dVisits) : visits.status === 'empty' ? 'Web Analytics not set up' : undefined} error={errorOf(visits)} />
+      <Kpi label="Page views" value={hasData(visits) && visits.data ? num(sumViews) : '—'} detail={hasData(visits) && visits.data ? delta(dViews) : undefined} error={errorOf(visits)} />
+      <Kpi label="Visits from AI assistants" value={ref ? num(aiVisits) : '—'} detail={ref ? `${pct(ratio(aiVisits, referred))} of referred visits, ${win(ref.window)}` : undefined} href={href('/traffic/ai', url)} error={errorOf(referrers)} />
+      <Kpi label="AI crawler requests" value={noEdge ? 'n/a' : hasData(crawlers) ? num(total(aiCrawl, (c) => c.requests)) : '—'} detail={noEdge ? 'Site not proxied by Cloudflare, so crawlers aren\'t seen' : hasData(crawlers) ? `${num(aiCrawl.length)} AI bots, this range` : undefined} href={href('/traffic/ai', url)} error={errorOf(crawlers)} />
+    </div>
 
-  <Panel title="Google Search performance" source="Google Search Console" result={search}
-    subtitle={searchData ? `${date(searchData.period.start)} – ${date(searchData.period.end)}` : undefined}
-    emptyText="Search Console data has yet to be collected for this environment.">
-    <a slot="actions" href={href('/seo/search-console', url)}>Search Console report</a>
-    {searchData && (
-      <div class="grid cols-4">
-        <Kpi size="sm" label="Organic clicks" value={num(searchData.totals.current.clicks)} />
-        <Kpi size="sm" label="Impressions" value={num(searchData.totals.current.impressions)} />
-        <Kpi size="sm" label="Click rate" value={pct(searchData.totals.current.ctr)} />
-        <Kpi size="sm" label="Average position" value={searchData.totals.current.position ? searchData.totals.current.position.toFixed(1) : '—'} />
-      </div>
-    )}
-  </Panel>
+    <div class="grid split">
+      <Panel title="Visits and page views" subtitle={`Per ${granularity}. Visits count arrivals from another site or a typed address. Cloudflare counts browser traffic here.`} result={visits} source="Cloudflare Web Analytics" emptyText="Web Analytics isn't set up for this site, so there are no visitor counts. Turn it on for the site in the Cloudflare dashboard, then refresh.">
+        {v.length > 0 && (
+          <Lines title={`Visits and page views per ${granularity}`} height={280} labelEvery={labelEvery}
+            buckets={buckets.map(bucketLabel)}
+            series={[
+              { name: 'Page views', color: 'var(--series-3)', values: per(v, (d) => d.pageViews) },
+              { name: 'Visits', color: 'var(--series-1)', values: per(v, (d) => d.visits) }
+            ]} />
+        )}
+      </Panel>
+      <Panel title="Where visits come from" subtitle={`Referring sites, ${ref ? win(ref.window) : 'latest refresh'}. Visits with no referrer (typed, bookmarks, apps) aren't listed.`} result={referrers} source="Cloudflare Web Analytics" emptyText="No referrer data yet.">
+        {ref && <BarList rows={ref.rows.slice(0, 12).map((r) => {
+          const a = assistantFor(r.host);
+          return { label: a ? `${r.host} · AI` : r.host, value: r.visits, detail: a ? `Came from an answer in ${a.label}` : undefined };
+        })} shareOf={referred || undefined} />}
+      </Panel>
+    </div>
 
-  <h2 class="cloudflare-heading">Cloudflare traffic and site health</h2>
-  <div class="grid cols-4">
-    <Kpi label="Visits" value={hasData(visits) && visits.data ? num(sumVisits) : '—'} detail={hasData(visits) && visits.data ? delta(dVisits) : visits.status === 'empty' ? 'Web Analytics not set up' : undefined} error={errorOf(visits)} />
-    <Kpi label="Page views" value={hasData(visits) && visits.data ? num(sumViews) : '—'} detail={hasData(visits) && visits.data ? delta(dViews) : undefined} error={errorOf(visits)} />
-    <Kpi label="Visits from AI assistants" value={ref ? num(aiVisits) : '—'} detail={ref ? `${pct(ratio(aiVisits, referred))} of referred visits, ${win(ref.window)}` : undefined} href={href('/traffic/ai', url)} error={errorOf(referrers)} />
-    <Kpi label="AI crawler requests" value={noEdge ? 'n/a' : hasData(crawlers) ? num(total(aiCrawl, (c) => c.requests)) : '—'} detail={noEdge ? 'Site not proxied by Cloudflare, so crawlers aren\'t seen' : hasData(crawlers) ? `${num(aiCrawl.length)} AI bots, this range` : undefined} href={href('/traffic/ai', url)} error={errorOf(crawlers)} />
-  </div>
+    <div class="grid split traffic-breakdown">
+      <Panel title="Most-read pages" subtitle={`Page views and the visits that landed on each page, ${pages.status === 'ok' || pages.status === 'stale' ? win(pages.data?.window) : 'latest refresh'}.`} result={pages} source="Cloudflare Web Analytics" flush emptyText="No page data yet.">
+        {hasData(pages) && pages.data && (
+          <div class="table-wrap"><table>
+            <thead><tr><th>Page</th><th class="num">Page views</th><th class="num">Landed here</th></tr></thead>
+            <tbody>{pages.data.rows.slice(0, 15).map((p) => (
+              <tr><td class="mono path">{p.path}</td><td class="num">{num(p.pageViews)}</td><td class="num">{num(p.visits)}</td></tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </Panel>
+      <Panel title="Google Search performance" source="Google Search Console" result={search}
+        subtitle={searchData ? `${date(searchData.period.start)} – ${date(searchData.period.end)}` : undefined}
+        emptyText="Search Console data has yet to be collected for this environment.">
+        <a slot="actions" href={href('/seo/search-console', url)}>Search Console report</a>
+        {searchData && (
+          <div class="grid cols-2">
+            <Kpi size="sm" label="Organic clicks" value={num(searchData.totals.current.clicks)} />
+            <Kpi size="sm" label="Impressions" value={num(searchData.totals.current.impressions)} />
+            <Kpi size="sm" label="Click rate" value={pct(searchData.totals.current.ctr)} />
+            <Kpi size="sm" label="Average position" value={searchData.totals.current.position ? searchData.totals.current.position.toFixed(1) : '—'} />
+          </div>
+        )}
+      </Panel>
+    </div>
+  </section>}
 
-  <div class="grid split">
-    <Panel title="Visits" subtitle={`Per ${granularity}. A visit is a page view that arrived from another site or a typed address. Real browsers only: Web Analytics runs in the page, so bots aren't counted.`} result={visits} source="Cloudflare Web Analytics" emptyText="Web Analytics isn't set up for this site, so there are no visitor counts. Turn it on for the site in the Cloudflare dashboard, then refresh.">
-      {v.length > 0 && (
-        <Lines title={`Visits and page views per ${granularity}`} height={210} labelEvery={labelEvery}
-          buckets={buckets.map(bucketLabel)}
-          series={[
-            { name: 'Page views', color: 'var(--series-3)', values: per(v, (d) => d.pageViews) },
-            { name: 'Visits', color: 'var(--series-1)', values: per(v, (d) => d.visits) }
-          ]} />
-      )}
-    </Panel>
-    <Panel title="Where visits come from" subtitle={`Referring sites, ${ref ? win(ref.window) : 'latest refresh'}. Visits with no referrer (typed, bookmarks, apps) aren't listed.`} result={referrers} source="Cloudflare Web Analytics" emptyText="No referrer data yet.">
-      {ref && <BarList rows={ref.rows.slice(0, 12).map((r) => {
-        const a = assistantFor(r.host);
-        return { label: a ? `${r.host} · AI` : r.host, value: r.visits, detail: a ? `Came from an answer in ${a.label}` : undefined };
-      })} shareOf={referred || undefined} />}
-    </Panel>
-  </div>
+  {view === 'leads' && <section class="traffic-content" aria-label="Lead attribution reports">
+    <LeadOverview result={ga4} />
+    <RybbitLeads result={rybbit} />
+  </section>}
 
-  <div class="grid cols-2">
-    <Panel title="Most-read pages" subtitle={`Page views and the visits that landed on each page, ${pages.status === 'ok' || pages.status === 'stale' ? win(pages.data?.window) : 'latest refresh'}.`} result={pages} source="Cloudflare Web Analytics" flush emptyText="No page data yet.">
-      {hasData(pages) && pages.data && (
-        <div class="table-wrap"><table>
-          <thead><tr><th>Page</th><th class="num">Page views</th><th class="num">Landed here</th></tr></thead>
-          <tbody>{pages.data.rows.slice(0, 15).map((p) => (
-            <tr><td class="mono path">{p.path}</td><td class="num">{num(p.pageViews)}</td><td class="num">{num(p.visits)}</td></tr>
-          ))}</tbody>
-        </table></div>
-      )}
-    </Panel>
+  {view === 'health' && <section class="traffic-content" aria-label="Site health reports">
     <Panel title="Requests at Cloudflare's edge" subtitle={`Every request to the site per ${granularity}, people and bots, pages and images. Cached ones never reach the web host.`} result={days} source="Cloudflare zone analytics" emptyText="No zone traffic in this range.">
       <EdgeNotice edge={edge} compact />
       {z.length > 0 && (
@@ -152,29 +160,48 @@ const granularity = span > 31 ? 'week' : 'day';
         </>
       )}
     </Panel>
-  </div>
 
-  <Panel title="Pages not found (404)" subtitle={`Addresses that returned 404, most-requested first, ${notFound.status === 'ok' || notFound.status === 'stale' ? win(notFound.data?.window) : 'latest refresh'}.`} result={notFound} source="Cloudflare zone analytics" flush emptyText="No 404s recorded.">
-    <div class="pad-x"><EdgeNotice edge={edge} compact /></div>
-    {hasData(notFound) && notFound.data && (
-      <>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Address</th><th class="num">Requests</th><th>Likely</th></tr></thead>
-          <tbody>{notFound.data.rows.slice(0, 15).map((n) => {
-            const likely = /wp-|xmlrpc|\.env|\.php$|\/\.git/i.test(n.path) ? 'Bot probing for weak spots. Ignore.'
-              : /\.(png|ico|jpe?g|svg|webp|gif|css|js|map|webmanifest)$/i.test(n.path) ? 'Missing file a browser or app asked for.'
-              : 'Old or mistyped link. Redirect it if it was a real page.';
-            return <tr><td class="mono path">{n.path}</td><td class="num">{num(n.requests)}</td><td class="muted">{likely}</td></tr>;
-          })}</tbody>
-        </table></div>
-        <p class="muted small pad">Counts include bots. An old page address that still gets requests usually means a link or a search result points at it: a 301 redirect to the current page keeps that traffic.</p>
-      </>
-    )}
-  </Panel>
+    <Panel title="Pages not found (404)" subtitle={`Addresses that returned 404, most-requested first, ${notFound.status === 'ok' || notFound.status === 'stale' ? win(notFound.data?.window) : 'latest refresh'}.`} result={notFound} source="Cloudflare zone analytics" flush emptyText="No 404s recorded.">
+      <div class="pad-x"><EdgeNotice edge={edge} compact /></div>
+      {hasData(notFound) && notFound.data && (
+        <>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Address</th><th class="num">Requests</th><th>Likely</th></tr></thead>
+            <tbody>{notFound.data.rows.slice(0, 15).map((n) => {
+              const likely = /wp-|xmlrpc|\.env|\.php$|\/\.git/i.test(n.path) ? 'Bot probing for weak spots. Ignore.'
+                : /\.(png|ico|jpe?g|svg|webp|gif|css|js|map|webmanifest)$/i.test(n.path) ? 'Missing file a browser or app asked for.'
+                : 'Old or mistyped link. Redirect it if it was a real page.';
+              return <tr><td class="mono path">{n.path}</td><td class="num">{num(n.requests)}</td><td class="muted">{likely}</td></tr>;
+            })}</tbody>
+          </table></div>
+          <p class="muted small pad">Counts include bots. An old page address that still gets requests usually means a link or a search result points at it: a 301 redirect to the current page keeps that traffic.</p>
+        </>
+      )}
+    </Panel>
+  </section>}
 </Shell>
 
 <style>
-  .cloudflare-heading { margin: 0; }
+  .traffic-content { display: grid; gap: 16px; min-width: 0; }
+  .traffic-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .traffic-kpis :global(.kpi) { border: 0; border-radius: 0; padding: 16px 18px; }
+  .traffic-kpis :global(.kpi:focus-visible) { outline-offset: -3px; }
+  .traffic-breakdown { align-items: start; }
+  @media (max-width: 820px) {
+    .traffic-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 560px) {
+    .traffic-kpis :global(.kpi) { padding: 12px; }
+    .traffic-kpis :global(.value) { font-size: var(--fs-xl); }
+  }
   .path { font-size: var(--fs-sm); overflow-wrap: anywhere; }
   .pad { padding: 8px 18px 0; }
   .pad-x { padding: 0 18px; }
