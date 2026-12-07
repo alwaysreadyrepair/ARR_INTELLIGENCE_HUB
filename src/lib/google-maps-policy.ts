@@ -9,7 +9,7 @@ const AERIAL_HOSTS = ['khmdb0', 'khmdb1', 'khm', 'khm0', 'khm1', 'khms0', 'khms1
 export function isGoogleMapsPage(url: URL): boolean {
   const path = cleanPath(url.pathname);
   return path === '/' || path === '/coverage' || path === '/markets' ||
-    (path === '/properties' && url.searchParams.get('view') === 'map');
+    ((path === '/properties' || path === '/properties/cook-county') && url.searchParams.get('view') !== 'list');
 }
 
 // Google publishes the hosts used by its raster map and satellite imagery.

@@ -134,6 +134,7 @@ const carry = [...url.searchParams].filter(([k]) => !['territory', 'range', 'sou
           {shown('/properties') && <form class="search" method="get" action="/properties" role="search">
             {url.pathname === '/properties' && ['dupage', 'will'].includes(url.searchParams.get('county') ?? '') &&
               <input type="hidden" name="county" value={url.searchParams.get('county')!} />}
+            {url.pathname === '/properties' && url.searchParams.get('view') === 'list' && <input type="hidden" name="view" value="list" />}
             <label class="visually-hidden" for="hub-search">Search properties by address or PIN</label>
             <Icon name="search" size={15} />
             <input id="hub-search" type="search" name="q" placeholder="Address or PIN" value={url.pathname === '/properties' ? (url.searchParams.get('q') ?? '') : ''} />

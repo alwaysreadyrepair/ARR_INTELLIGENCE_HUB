@@ -9,7 +9,9 @@ import { freshness, newest } from '../../lib/freshness.ts';
 import { enumParam, href, intParam, readGlobalFilters } from '../../lib/filters.ts';
 import { COUNTY_LABEL, date, HEATING_LABEL, num, relative } from '../../lib/format.ts';
 import PropertyCatalogTabs from '../../components/properties/PropertyCatalogTabs.astro';
+import PropertyDetailsDrawer from '../../components/properties/PropertyDetailsDrawer.astro';
 import { accelaPilot } from '../../lib/dupage-accela-permits.ts';
+import { propertyResultsLink, servicePropertyPreview } from '../../lib/property-preview.ts';
 import { ZIP_BOUNDARY_SOURCE, zipFromCoverage } from '../../lib/zip-map.ts';
 import type { PropertyQuery } from '../../repositories/types.ts';
 import type { Basement, CentralAir, HeatingType, Stories } from '../../domain/types.ts';
@@ -29,7 +31,7 @@ const SORTS = ['address', 'yearBuilt', 'sqft', 'lastRefreshedAt'] as const;
 // links carry the same choice as one `cols` list, because href() takes one value per key.
 const COLS = [['pin', 'PIN'], ['built', 'Built'], ['sqft', 'Sq ft'], ['stories', 'Stories'], ['heating', 'Heating'], ['air', 'A/C'], ['basement', 'Basement'], ['permit', 'Last HVAC permit'], ['fresh', 'Freshness']] as const;
 const sp = Astro.url.searchParams;
-const mapView = sp.get('view') === 'map';
+const mapView = sp.get('view') !== 'list';
 const requestedZip = sp.get('zip') ?? '';
 const county = enumParam(url, 'county', ['dupage', 'will'] as const);
 const countyLabel = county && `${COUNTY_LABEL[county]} County`;
@@ -77,12 +79,16 @@ const [result, coverage] = await Promise.all([
 ]);
 const page = hasData(result) ? result.data : null;
 const pages = page ? Math.max(1, Math.ceil(page.total / page.pageSize)) : 1;
+const homes = page?.items.map((site) => {
+  const recordHref = propertyResultsLink(url, { path: `/properties/${encodeURIComponent(site.id)}` });
+  return { site, recordHref, preview: JSON.stringify(servicePropertyPreview(site, recordHref)) };
+});
 const sortHref = (key: (typeof SORTS)[number]) => href(url.pathname, url, { ...Object.fromEntries(url.searchParams), ...colState, sort: key, dir: q.sort === key && q.dir === 'asc' ? 'desc' : 'asc', page: undefined });
 const pageHref = (n: number) => href(url.pathname, url, { ...Object.fromEntries(url.searchParams), ...colState, page: n > 1 ? n : undefined });
 const active = [...url.searchParams.keys()].filter((k) => !['territory', 'range', 'source', 'simulate', 'sort', 'dir', 'page', 'view', 'county', ...COL_KEYS].includes(k) && url.searchParams.get(k)).length;
 const scopedZipOptions = countyZips && hasData(countyZips) ? countyZips.data.flatMap((area) => zipFromCoverage(area) ?? []) : f.zips;
 const zipOptions = [...new Set([...scopedZipOptions, ...(q.zip ? [q.zip] : [])])].sort();
-const viewHref = (map: boolean) => href('/properties', url, { ...Object.fromEntries(sp), ...colState, view: map ? 'map' : undefined });
+const viewHref = (map: boolean) => href('/properties', url, { ...Object.fromEntries(sp), ...colState, view: map ? 'map' : 'list' });
 const sel = (k: string, v: string) => url.searchParams.get(k) === v;
 const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' ↓') : '');
 ---
@@ -100,7 +106,7 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
   )}
   <form class="panel-lite filters" method="get" action="/properties">
     {['territory', 'range', 'source', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
-    {mapView && <input type="hidden" name="view" value="map" />}
+    <input type="hidden" name="view" value={mapView ? 'map' : 'list'} />
     {county && <input type="hidden" name="county" value={county} />}
     {colState.cols && <input type="hidden" name="cols" value={colState.cols} />}
     <label class="wide">Address or PIN<input type="search" name="q" value={q.q ?? ''} placeholder="e.g. 14320 Ravinia or 27-09-301-012" /></label>
@@ -127,22 +133,25 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
     <label>Last HVAC permit<select name="noPermitYears"><option value="">Any</option>{PERMIT_YEARS.map((y) => <option value={y} selected={permitYears === y}>None in {y}+ years</option>)}</select></label></>}
     <div class="actions">
       <button class="btn primary" type="submit">Search</button>
-      {active > 0 && <a class="btn ghost" href={href('/properties', url, { county, view: mapView ? 'map' : undefined })}>Clear ({active})</a>}
+      {active > 0 && <a class="btn ghost" href={href('/properties', url, { county, view: mapView ? 'map' : 'list' })}>Clear ({active})</a>}
     </div>
   </form>
 
   <nav class="property-views" aria-label="Property view">
-    <a class:list={['btn', { 'is-current': !mapView }]} href={viewHref(false)} aria-current={!mapView ? 'page' : undefined}><Icon name="columns" size={15} /> List</a>
     <a class:list={['btn', { 'is-current': mapView }]} href={viewHref(true)} aria-current={mapView ? 'page' : undefined}><Icon name="map" size={15} /> Map</a>
+    <a class:list={['btn', { 'is-current': !mapView }]} href={viewHref(false)} aria-current={!mapView ? 'page' : undefined}><Icon name="columns" size={15} /> List</a>
   </nav>
 
-  {coverage && <Panel feature title="Properties by ZIP" subtitle="Select a ZIP boundary to filter the property results below. Shading shows coverage across all assessor sources." result={coverage} source={`Coverage index · ${ZIP_BOUNDARY_SOURCE}`} emptyText="No ZIP codes are in scope for this territory.">
+  <div class="property-browser-frame">
+  <div class:list={['property-browser', { 'with-map': !!coverage }]}>
+  {coverage && <Panel feature title="Properties by ZIP" subtitle="Select a ZIP boundary to filter the homes. Shading shows coverage across assessor sources." result={coverage} source={`Coverage index · ${ZIP_BOUNDARY_SOURCE}`} emptyText="No ZIP codes are in scope for this territory.">
     {hasData(coverage) && <TerritoryMap areas={coverage.data} propertyBrowser />}
   </Panel>}
 
   <div id="property-results">
-  <Panel title="Results" subtitle={page ? `${num(page.total)} homes${q.zip ? ` in ZIP ${q.zip}` : ''}${territoryName ? ` · ${territoryName} Township` : countyLabel ? ` · ${countyLabel}` : ''}` : undefined} result={result} source="County assessor records · Cook County permits" emptyText="No homes match these filters. Loosen a filter or clear them." flush>
-    <details class="pop" slot="actions">
+  <Panel title={mapView ? 'Homes' : 'Results'} subtitle={page ? `${num(page.total)} ${page.total === 1 ? 'home' : 'homes'}${q.zip ? ` in ZIP ${q.zip}` : ''}${territoryName ? ` · ${territoryName} Township` : countyLabel ? ` · ${countyLabel}` : ''}` : undefined} result={result} source="County assessor records · Cook County permits" emptyText="No homes match these filters. Loosen a filter or clear them." flush>
+    <Fragment slot="actions">
+    {!mapView && <details class="pop">
       <summary class="btn"><Icon name="sliders" size={14} /> Display</summary>
       <form class="pop-body" method="get" action="/properties">
         {[...sp].filter(([k]) => !COL_KEYS.includes(k) && k !== 'page').map(([k, v]) => <input type="hidden" name={k} value={v} />)}
@@ -152,8 +161,20 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
         <hr />
         <button class="btn primary" type="submit">Apply</button>
       </form>
-    </details>
-    <div class="table-wrap">
+    </details>}
+    </Fragment>
+    {mapView ? <ul class="home-results" aria-label="Matching homes">
+      {homes?.map(({ site, recordHref, preview }) => <li>
+        <a class="home-result" href={recordHref} aria-haspopup="dialog" data-property-preview={preview}>
+          <span class="home-copy">
+            <strong>{site.address}</strong>
+            <span class="muted small">{site.city} {site.zip}</span>
+            {(site.yearBuilt || site.sqft) && <span class="home-facts small">{[site.yearBuilt && `Built ${site.yearBuilt}`, site.sqft && `${num(site.sqft)} sq ft`].filter(Boolean).join(' · ')}</span>}
+          </span>
+          <Icon name="chevron" size={18} />
+        </a>
+      </li>)}
+    </ul> : <div class="table-wrap">
       <table class="wide">
         <thead>
           <tr>
@@ -171,9 +192,9 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
           </tr>
         </thead>
         <tbody>
-          {page?.items.map((p) => (
+          {homes?.map(({ site: p, recordHref, preview }) => (
             <tr>
-              <td><a href={href(`/properties/${p.id}`, url)}>{p.address}</a><br /><span class="muted small">{p.city} {p.zip} · {p.township}</span></td>
+              <td><a href={recordHref} aria-haspopup="dialog" data-property-preview={preview}>{p.address}</a><br /><span class="muted small">{p.city} {p.zip} · {p.township}</span></td>
               {on('pin') && <td class="mono">{p.pin}</td>}
               {on('built') && <td class="num">{p.yearBuilt ?? <span class="miss">missing</span>}</td>}
               {on('sqft') && <td class="num">{p.sqft ? num(p.sqft) : <span class="miss">missing</span>}</td>}
@@ -187,7 +208,7 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
                 <details class="pop">
                   <summary class="icon-btn" aria-label={`Actions for ${p.address}`}><Icon name="more" size={16} /></summary>
                   <div class="pop-body">
-                    <a class="item" href={href(`/properties/${p.id}`, url)}>View details</a>
+                    <a class="item" href={recordHref} aria-haspopup="dialog" data-property-preview={preview}>View details</a>
                     <button class="item" type="button" disabled title="Coming soon">Add to a segment</button>
                     <hr />
                     <button class="item" type="button" disabled title="Coming soon">Flag a data problem</button>
@@ -198,7 +219,7 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
           ))}
         </tbody>
       </table>
-    </div>
+    </div>}
     {page && pages > 1 && (
       <nav class="pager" aria-label="Pagination">
         <a class:list={['btn', { dis: page.page <= 1 }]} href={pageHref(page.page - 1)} aria-disabled={page.page <= 1 ? 'true' : undefined}>← Prev</a>
@@ -208,6 +229,9 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
     )}
   </Panel>
   </div>
+  </div>
+  </div>
+  <PropertyDetailsDrawer />
 </Shell>
 
 <style>
@@ -219,6 +243,20 @@ const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' �
   .actions { display: flex; gap: 8px; }
   .property-views { display: flex; gap: 6px; }
   .property-views .is-current { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
+  .property-browser-frame { container-type: inline-size; min-width: 0; }
+  .property-browser { display: grid; gap: 16px; align-items: start; min-width: 0; }
+  .home-results { margin: 0; padding: 0; list-style: none; }
+  .home-results li { border-block-start: 1px solid var(--border); }
+  .home-results li:last-child { border-block-end: 1px solid var(--border); }
+  .home-result { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 18px; color: var(--text-1); text-decoration: none; }
+  .home-result:is(:hover, :focus-visible) { background: var(--accent-dim); }
+  .home-result:focus-visible { outline-offset: -2px; }
+  .home-copy { display: grid; gap: 2px; overflow-wrap: anywhere; }
+  .home-facts { color: var(--text-2); margin-top: 2px; }
+  @container (min-width: 740px) {
+    .with-map { grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr); }
+    .home-results { max-height: 38rem; overflow-y: auto; scrollbar-gutter: stable; }
+  }
   #property-results { min-width: 0; scroll-margin-top: 16px; }
   .miss { color: var(--serious); font-size: var(--fs-xs); }
   .pager { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px 4px; }

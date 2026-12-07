@@ -1,5 +1,6 @@
 ---
 import type { CoverageArea } from '../../domain/types.ts';
+import type { CatalogCounty, CountyZipCount } from '../../lib/cook-county-search.ts';
 import { freshness } from '../../lib/freshness.ts';
 import { href } from '../../lib/filters.ts';
 import { COUNTY_LABEL, num, pct, relative, SOURCE_LABEL } from '../../lib/format.ts';
@@ -7,31 +8,48 @@ import { buildZipMap, placeZipLabels, zipFrame, zipFromCoverage } from '../../li
 import Icon from '../ui/Icon.astro';
 
 interface Props {
-  areas: CoverageArea[];
+  areas?: CoverageArea[];
+  catalog?: {
+    county: CatalogCounty;
+    counts: CountyZipCount[];
+    selected: readonly string[];
+    linkForZip: (zip: string) => string;
+  };
   selectionParam?: 'zip' | 'area';
   propertyBrowser?: boolean;
 }
-const { areas, selectionParam = 'zip', propertyBrowser = false } = Astro.props;
+const { areas = [], catalog, selectionParam = 'zip', propertyBrowser = false } = Astro.props;
 const { now } = Astro.locals;
 const url = Astro.url;
 const carry = [...url.searchParams].filter(([key]) => key !== selectionParam && key !== 'page');
 
-const rows = areas.flatMap((area) => {
+const catalogName = catalog && COUNTY_LABEL[catalog.county] + ' County';
+const selectedCatalogZips = new Set(catalog?.selected);
+const catalogAreas = (catalog?.counts ?? []).map(({ zip, count }) => ({
+  id: zip, kind: 'zip' as const, name: zip, county: catalog?.county ?? 'cook' as const, homesIndexed: count,
+  parcelsExpected: null, lastRefreshedAt: null, source: null, sourceYear: null,
+}));
+
+const rows = (catalog ? catalogAreas : areas).flatMap((area) => {
   const zip = area.kind === 'zip' ? zipFromCoverage(area) : undefined;
   if (!zip) return [];
   const value = selectionParam === 'area' ? area.id : zip;
   const completeness = area.parcelsExpected ? area.homesIndexed / area.parcelsExpected : null;
-  const age = freshness(area.lastRefreshedAt, 'coverage', now);
-  const band = !area.homesIndexed ? 'empty' : completeness == null ? 'unknown' : completeness >= 0.95 ? 'high' : completeness >= 0.80 ? 'mid' : 'low';
+  const age = catalog ? null : freshness(area.lastRefreshedAt, 'coverage', now);
+  const band = catalog
+    ? (area.homesIndexed >= 10000 ? 'high' : area.homesIndexed >= 1000 ? 'mid' : 'low')
+    : (!area.homesIndexed ? 'empty' : completeness == null ? 'unknown' : completeness >= 0.95 ? 'high' : completeness >= 0.80 ? 'mid' : 'low');
   const params = new URLSearchParams(carry);
   params.set(selectionParam, value);
-  return [{ area, zip, value, completeness, age, band, link: `${url.pathname}?${params}#zip-map` }];
+  const isSelected = catalog ? selectedCatalogZips.has(zip) : value === url.searchParams.get(selectionParam);
+  const link = catalog?.linkForZip(zip) ?? (url.pathname + '?' + params + '#zip-map');
+  return [{ area, zip, value, completeness, age, band, link, isSelected }];
 }).sort((a, b) => a.zip.localeCompare(b.zip));
-const selected = rows.find(({ value }) => value === url.searchParams.get(selectionParam));
+const selected = rows.find((row) => row.isSelected);
 const byZip = new Map(rows.map((row) => [row.zip, row]));
 const shapes = buildZipMap([...byZip.keys()]);
 const tracked = shapes.filter(({ zip }) => byZip.has(zip));
-const selectedShape = tracked.find(({ zip }) => zip === selected?.zip);
+const selectedShapes = tracked.filter(({ zip }) => byZip.get(zip)?.isSelected);
 const frame = tracked.length ? zipFrame(tracked) : undefined;
 const googleKey = frame && process.env.GOOGLE_MAPS_API_KEY?.trim();
 const labelLayers = frame ? [
@@ -42,35 +60,41 @@ const missing = rows.length - tracked.length;
 const homes = rows.reduce((total, { area }) => total + area.homesIndexed, 0);
 const selectedArea = selected?.area;
 const selectedName = selectedArea?.name.replace(/^\d{5}\s*[·:\-–]?\s*/, '');
-const legend = [
-  ['high', '95% or more'], ['mid', '80% to <95%'], ['low', 'Under 80%'],
-  ['unknown', 'Estimate unavailable'], ['empty', 'No indexed homes'], ['context', 'Outside scope'],
-];
+const legend = catalog
+  ? [['high', '10,000 or more'], ['mid', '1,000 to 9,999'], ['low', 'Under 1,000'], ['context', 'Outside catalog ZIPs']]
+  : [
+      ['high', '95% or more'], ['mid', '80% to <95%'], ['low', 'Under 80%'],
+      ['unknown', 'Estimate unavailable'], ['empty', 'No indexed homes'], ['context', 'Outside scope'],
+    ];
 ---
 <div id="zip-map" class="zip-map" data-zip-map>
   {rows.length === 0 ? <p class="muted">No ZIP codes are in scope for this territory.</p> : (
-    <div class="map-layout">
+    <div class:list={['map-layout', { 'property-browser-map': propertyBrowser || !!catalog }]}>
       <div class="visual">
         {frame ? (
           <>
             <div class="map-stage">
-              {googleKey && <div class="map-google" data-google-map={googleKey} aria-label="Interactive Chicago-area ZIP map" role="group" inert></div>}
-              <svg viewBox={frame.join(' ')} class="geo" role="group" aria-label="Chicago-area ZIP boundaries">
+              {googleKey && <div class="map-google" data-google-map={googleKey} aria-label={catalogName ? 'Interactive ' + catalogName + ' parcel map' : 'Interactive Chicago-area ZIP map'} role="group" inert></div>}
+              <svg viewBox={frame.join(' ')} class="geo" role="group" aria-label={catalogName ? catalogName + ' catalog ZIP boundaries' : 'Chicago-area ZIP boundaries'}>
                 <g aria-hidden="true" class="context">
                   {shapes.filter(({ zip }) => !byZip.has(zip)).map(({ zip, path }) => <path d={path} data-zip={googleKey ? zip : undefined} />)}
                 </g>
                 {tracked.map(({ zip, path }) => {
                   const row = byZip.get(zip)!;
                   const name = row.area.name.startsWith(zip) ? row.area.name : `${zip} · ${row.area.name}`;
-                  const tip = `${name}\n${num(row.area.homesIndexed)} indexed homes${row.completeness == null ? '' : ` · ${pct(row.completeness)} coverage`}`;
+                  const tip = catalog ? zip + ' · ' + num(row.area.homesIndexed) + ' parcels'
+                    : `${name}\n${num(row.area.homesIndexed)} indexed homes${row.completeness == null ? '' : ` · ${pct(row.completeness)} coverage`}`;
+                  const label = catalog
+                    ? (row.isSelected ? 'Remove ZIP ' : 'Add ZIP ') + zip + ', ' + num(row.area.homesIndexed) + ' parcels'
+                    : name + ', ' + num(row.area.homesIndexed) + ' indexed homes';
                   return (
                     <a href={row.link} data-zip={googleKey ? zip : undefined} data-band={googleKey ? row.band : undefined} class:list={['boundary', row.band, { stale: row.area.homesIndexed > 0 && row.age === 'stale' }]}
-                      aria-current={row === selected ? 'true' : undefined} aria-label={`${name}, ${num(row.area.homesIndexed)} indexed homes`}>
+                      aria-current={row.isSelected ? 'true' : undefined} aria-label={label}>
                       <path d={path}><title>{tip}</title></path>
                     </a>
                   );
                 })}
-                {selectedShape && <path class="selected-outline" d={selectedShape.path} aria-hidden="true" />}
+                {selectedShapes.map((shape) => <path class="selected-outline" d={shape.path} aria-hidden="true" />)}
                 {labelLayers.map(({ className, size }) => (
                   <g class:list={['zip-labels', className]} font-size={size} data-label-size={size} aria-hidden="true">
                     {placeZipLabels(tracked, size, selected?.zip).map(({ zip, center: [x, y] }) => <text x={x} y={y}>{zip}</text>)}
@@ -78,21 +102,21 @@ const legend = [
                 ))}
               </svg>
               <span class="north mono" aria-label="North is up">↑ N</span>
-              {(selectedShape || googleKey) && <button type="button" class="btn map-zoom" data-zoom={selectedShape ? zipFrame([selectedShape]).join(' ') : ''} hidden>{selectedShape ? 'Zoom to ZIP' : 'Reset view'}</button>}
+              {(selectedShapes.length > 0 || googleKey) && <button type="button" class="btn map-zoom" data-zoom={selectedShapes.length ? zipFrame(selectedShapes).join(' ') : ''} data-zoom-label={catalog ? 'Zoom to selection' : 'Zoom to ZIP'} hidden>{selectedShapes.length ? (catalog ? 'Zoom to selection' : 'Zoom to ZIP') : 'Reset view'}</button>}
             </div>
             <div class="legend">
-              <span class="label">Coverage</span>
+              <span class="label">{catalog ? 'Parcels by ZIP' : 'Coverage'}</span>
               <ul aria-label="Map legend">
                 {legend.map(([band, label]) => <li><i class={band} aria-hidden="true"></i>{label}</li>)}
-                <li><i class="stale" aria-hidden="true"></i>Stale</li>
+                {!catalog && <li><i class="stale" aria-hidden="true"></i>Stale</li>}
               </ul>
             </div>
           </>
         ) : <p class="muted no-shapes">Census boundaries are unavailable for the ZIPs in this territory.</p>}
-        {missing > 0 && frame && <p class="muted small">{num(missing)} {missing === 1 ? 'ZIP has' : 'ZIPs have'} no Census boundary in this map. Select {missing === 1 ? 'it' : 'them'} from the ZIP list.</p>}
+        {!catalog && missing > 0 && frame && <p class="muted small">{num(missing)} {missing === 1 ? 'ZIP has' : 'ZIPs have'} no Census boundary in this map. Select {missing === 1 ? 'it' : 'them'} from the ZIP list.</p>}
       </div>
 
-      <aside class="map-details" aria-label="ZIP details">
+      {!catalog && <aside class="map-details" aria-label="ZIP details">
         <form method="get" action={`${url.pathname}#zip-map`} class="zip-picker">
           {carry.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
           <label>ZIP code
@@ -131,7 +155,7 @@ const legend = [
             <p class="muted small">Choose a ZIP to see its coverage and property records.</p>
           </div>
         )}
-      </aside>
+      </aside>}
     </div>
   )}
 </div>
@@ -143,6 +167,7 @@ const legend = [
     if (!button || !svg) continue;
     const full = svg.getAttribute('viewBox');
     const zoom = button.dataset.zoom;
+    const zoomLabel = button.dataset.zoomLabel ?? 'Zoom to ZIP';
     const canZoomSvg = !!full && !!zoom && full !== zoom;
     button.hidden = !canZoomSvg;
     const zoomSvg = () => {
@@ -153,7 +178,7 @@ const legend = [
       for (const labels of svg.querySelectorAll<SVGGElement>('[data-label-size]')) {
         labels.setAttribute('font-size', String(Number(labels.dataset.labelSize) * scale));
       }
-      button.textContent = focused ? 'Zoom to ZIP' : 'Show full map';
+      button.textContent = focused ? zoomLabel : 'Show full map';
     };
     let zoomMap = zoomSvg;
     button.addEventListener('click', () => zoomMap());
@@ -164,11 +189,11 @@ const legend = [
       mountGoogleTerritoryMap(googleMap, svg, (fitBounds) => {
         let focused = false;
         button.hidden = !fitBounds && !canZoomSvg;
-        button.textContent = zoom ? 'Zoom to ZIP' : 'Reset view';
+        button.textContent = zoom ? zoomLabel : 'Reset view';
         zoomMap = fitBounds ? () => {
           focused = !!zoom && !focused;
           fitBounds(focused);
-          button.textContent = zoom ? (focused ? 'Show full map' : 'Zoom to ZIP') : 'Reset view';
+          button.textContent = zoom ? (focused ? 'Show full map' : zoomLabel) : 'Reset view';
         } : zoomSvg;
         if (fitBounds && full) {
           svg.setAttribute('viewBox', full);
@@ -242,7 +267,7 @@ const legend = [
     .labels-compact { display: none; }
   }
   @container (min-width: 550px) {
-    .map-layout { grid-template-columns: minmax(0, 1fr) minmax(190px, 30%); }
+    .map-layout:not(.property-browser-map) { grid-template-columns: minmax(0, 1fr) minmax(190px, 30%); }
     .geo { height: clamp(280px, 50cqw, 500px); }
   }
 </style>

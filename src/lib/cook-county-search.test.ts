@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { checkCookCountyCatalog, searchCookCounty } from './cook-county-search.ts';
+import { checkCookCountyCatalog, countyZipCounts, countyZipSelection, findCountyParcel, searchCookCounty } from './cook-county-search.ts';
 
 function fixture() {
   const db = new DatabaseSync(':memory:');
@@ -42,7 +42,6 @@ test('the catalog counts unique parcel IDs and clamps out-of-range pages', () =>
   } finally { db.close(); }
 });
 
-
 test('catalog readiness rejects a missing or incomplete database file', () => {
   const directory = mkdtempSync(join(tmpdir(), 'arr-catalog-test-'));
   try {
@@ -55,4 +54,36 @@ test('catalog readiness rejects a missing or incomplete database file', () => {
     db.close();
     assert.equal(checkCookCountyCatalog(path), true);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('multiple ZIPs return a deduplicated exact union with the address filter applied', () => {
+  const db = fixture();
+  try {
+    const combined = searchCookCounty(db, { zips: ['60607', '60462', '60607'], page: 1 });
+    assert.equal(combined.total, 3);
+    assert.deepEqual(combined.items.map((home) => home.zip), ['60462', '60607', '60607']);
+    const filtered = searchCookCounty(db, { q: '100 W Van Buren', zips: ['60607', '60462'], page: 1 });
+    assert.equal(filtered.total, 2);
+    assert.deepEqual(filtered.items.map((home) => home.pin), ['02010100010000', '01010100010000']);
+    assert.equal(searchCookCounty(db, { zips: ['99999', '00000'], page: 1 }).total, 0);
+  } finally { db.close(); }
+});
+
+test('catalog ZIP counts and shared parcel links use exact ZIP and PIN keys', () => {
+  const db = fixture();
+  try {
+    assert.deepEqual(countyZipCounts(db), [{ zip: '60462', count: 1 }, { zip: '60607', count: 2 }]);
+    assert.equal(findCountyParcel(db, 'cook', '02010100010000', ['60607', '60462'])?.address, '100 W Van Buren St');
+    assert.equal(findCountyParcel(db, 'cook', '02010100010000', ['60607']), undefined);
+    assert.equal(findCountyParcel(db, 'cook', '0201010001'), undefined);
+    assert.equal(findCountyParcel(db, 'cook', '99999999999999'), undefined);
+  } finally { db.close(); }
+});
+
+test('ZIP query parameters preserve old links and distinguish invalid filters from an empty selection', () => {
+  assert.deepEqual(countyZipSelection(new URLSearchParams('zip=60607')), { zips: ['60607'], invalid: false });
+  assert.deepEqual(countyZipSelection(new URLSearchParams('zip=60607&zip=60462&zip=60607&zip=')), {
+    zips: ['60462', '60607'], invalid: false
+  });
+  assert.deepEqual(countyZipSelection(new URLSearchParams('zip=60607&zip=6060X')), { zips: ['60607'], invalid: true });
 });

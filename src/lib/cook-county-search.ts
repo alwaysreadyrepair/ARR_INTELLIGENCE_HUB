@@ -4,9 +4,13 @@ import { DatabaseSync } from 'node:sqlite';
 
 const catalogPath = process.env.COOK_COUNTY_CATALOG_PATH ?? resolve('src/data/geography/cook-county.sqlite');
 const pageSize = 25;
+const pinLength = { cook: 14 };
+export type CatalogCounty = keyof typeof pinLength;
 let catalog: DatabaseSync | undefined;
+let zipCounts: CountyZipCount[] | undefined;
 
-interface SearchQuery { q?: string; zip?: string; page: number }
+interface SearchQuery { q?: string; zip?: string; zips?: readonly string[]; page: number }
+export interface CountyZipCount { zip: string; count: number }
 interface Home {
   pin: string;
   zip: string;
@@ -31,6 +35,27 @@ export function checkCookCountyCatalog(path: string): boolean {
   }
 }
 
+export function countyZipSelection(params: URLSearchParams) {
+  const requested = params.getAll('zip').map((value) => value.trim()).filter(Boolean);
+  const zips = [...new Set(requested.filter((zip) => /^\d{5}$/.test(zip)))].sort();
+  return { zips, invalid: requested.some((zip) => !/^\d{5}$/.test(zip)) };
+}
+
+export function countyZipCounts(db: DatabaseSync): CountyZipCount[] {
+  return db.prepare('SELECT zip, COUNT(*) AS count FROM homes GROUP BY zip ORDER BY zip').all()
+    .map((row) => ({ zip: String(row.zip), count: Number(row.count) }));
+}
+
+export function findCountyParcel(db: DatabaseSync, county: CatalogCounty, pin: string, zips: readonly string[] = []) {
+  if (pin.length !== pinLength[county] || !/^\d+$/.test(pin)) return undefined;
+  const home = db.prepare('SELECT pin, zip, city, address, year_built, sqft FROM homes WHERE pin = ?').get(pin) as unknown as Home | undefined;
+  return home && (!zips.length || zips.includes(home.zip)) ? home : undefined;
+}
+
+function searchZips(query: SearchQuery) {
+  return [...new Set([...(query.zips ?? []), ...(query.zip ? [query.zip] : [])])];
+}
+
 export function searchCookCounty(db: DatabaseSync, query: SearchQuery) {
   const text = query.q?.trim().slice(0, 100) ?? '';
   const pin = /^[\d\s-]+$/.test(text) ? text.replace(/\D/g, '') : '';
@@ -47,9 +72,13 @@ export function searchCookCounty(db: DatabaseSync, query: SearchQuery) {
     conditions.push('homes_fts MATCH ?');
     params.push(tokens.map((token) => `"${token}"*`).join(' AND '));
   }
-  if (query.zip) {
+  const zips = searchZips(query);
+  if (zips.length === 1) {
     conditions.push('homes.zip = ?');
-    params.push(query.zip);
+    params.push(zips[0]!);
+  } else if (zips.length > 1) {
+    conditions.push('homes.zip IN (' + zips.map(() => '?').join(', ') + ')');
+    params.push(...zips);
   }
   const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
   const count = db.prepare(`SELECT COUNT(*) AS total FROM ${from}${where}`).get(...params);
@@ -65,13 +94,19 @@ export function searchCookCounty(db: DatabaseSync, query: SearchQuery) {
   return { total, page, pages, items };
 }
 
-export function cookCountyCatalog(query: SearchQuery) {
-  catalog ??= new DatabaseSync(catalogPath, { readOnly: true });
-  const snapshot = catalog.prepare('SELECT compiled_at, source_year FROM catalog_metadata').get();
-  if (!snapshot) throw new Error('Cook County catalog metadata is missing.');
+function readSnapshot(db: DatabaseSync, query: SearchQuery, county: CatalogCounty, counts: CountyZipCount[], parcel?: string) {
+  const snapshot = db.prepare('SELECT compiled_at, source_year FROM catalog_metadata').get();
+  if (!snapshot) throw new Error('County catalog metadata is missing.');
   return {
-    ...searchCookCounty(catalog, query),
+    ...searchCookCounty(db, query),
+    zipCounts: counts,
+    selectedParcel: parcel ? findCountyParcel(db, county, parcel, searchZips(query)) : undefined,
     asOf: String(snapshot.compiled_at),
     sourceYear: String(snapshot.source_year)
   };
+}
+
+export function countyCatalog(county: CatalogCounty, query: SearchQuery, parcel?: string) {
+  catalog ??= new DatabaseSync(catalogPath, { readOnly: true });
+  return readSnapshot(catalog, query, county, zipCounts ??= countyZipCounts(catalog), parcel);
 }

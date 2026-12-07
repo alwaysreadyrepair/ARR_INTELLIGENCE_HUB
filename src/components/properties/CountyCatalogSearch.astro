@@ -1,0 +1,180 @@
+---
+import Shell from '../layout/Shell.astro';
+import Panel from '../ui/Panel.astro';
+import Icon from '../ui/Icon.astro';
+import TerritoryMap from '../map/TerritoryMap.astro';
+import PropertyCatalogTabs from '../properties/PropertyCatalogTabs.astro';
+import PropertyDetailsDrawer from '../properties/PropertyDetailsDrawer.astro';
+import { countyCatalog, countyZipSelection, type CatalogCounty } from '../../lib/cook-county-search.ts';
+import { intParam } from '../../lib/filters.ts';
+import { COUNTY_LABEL, num } from '../../lib/format.ts';
+import { load, hasData } from '../../lib/load.ts';
+import { catalogPropertyPreview } from '../../lib/property-preview.ts';
+import { buildZipMap, ZIP_BOUNDARY_SOURCE } from '../../lib/zip-map.ts';
+
+interface Props { county: CatalogCounty }
+const { county } = Astro.props;
+const name = COUNTY_LABEL[county] + ' County';
+const sourceLabel = name + ' Assessor';
+const path = '/properties/' + county + '-county';
+const url = Astro.url;
+const q = url.searchParams.get('q')?.trim().slice(0, 100) ?? '';
+const { zips, invalid } = countyZipSelection(url.searchParams);
+const parcel = url.searchParams.get('parcel') ?? undefined;
+const map = url.searchParams.get('view') !== 'list';
+const page = intParam(url, 'page', 1, 100_000) ?? 1;
+const result = await load(async () => countyCatalog(county, { q, zips, page }, parcel), { now: Astro.locals.now });
+const data = hasData(result) ? result.data : null;
+const results = invalid || (data && !data.total)
+  ? { status: 'empty', asOf: data?.asOf ?? null } as const : result;
+const counts = data?.zipCounts ?? [];
+const zipCounts = new Map(counts.map(({ zip, count }) => [zip, count]));
+const mapped = new Set(buildZipMap(counts.map(({ zip }) => zip)).map(({ zip }) => zip));
+const withoutBoundary = counts.filter(({ zip }) => !mapped.has(zip)).length;
+const selected = new Set(zips);
+const total = data?.total ?? 0;
+const selectedHome = !invalid ? data?.selectedParcel : undefined;
+const attribution = data ? sourceLabel + ' · ' + data.sourceYear : sourceLabel;
+
+function link(options: { zips?: string[]; page?: number; parcel?: string; map?: boolean; search?: string } = {}) {
+  const params = new URLSearchParams();
+  const search = options.search ?? q;
+  if (search) params.set('q', search);
+  (options.zips ?? zips).forEach((zip) => params.append('zip', zip));
+  if (!(options.map ?? map)) params.set('view', 'list');
+  if (options.page && options.page > 1) params.set('page', String(options.page));
+  if (options.parcel) params.set('parcel', options.parcel);
+  return path + (params.size ? '?' + params : '');
+}
+
+const toggle = (zip: string) => link({ zips: selected.has(zip) ? zips.filter((item) => zip !== item) : [...zips, zip].sort() });
+const scope = !zips.length ? ' in ' + name : zips.length === 1 ? ' in ZIP ' + zips[0] : ' in ' + num(zips.length) + ' selected ZIPs';
+const summary = data && !invalid
+  ? num(total) + (q || zips.length ? ' matching ' : ' searchable ') + (total === 1 ? 'parcel' : 'parcels') + scope : undefined;
+const rowLink = (pin: string) => link({ page: data?.page, parcel: pin });
+---
+<Shell title={name + ' properties'} question="Browse the countywide assessor catalog of single-family parcels by ZIP, address or PIN." filters={{}} sourceLabel={sourceLabel}>
+  <PropertyCatalogTabs active={county} />
+  <form action={path} method="get" class="panel search-fields">
+    <label>Property address or PIN<input type="search" name="q" value={q} maxlength="100" placeholder={county === 'cook' ? 'e.g. 14320 Ravinia or 27-09-301-012-0000' : undefined} /></label>
+    {zips.map((zip) => <input type="hidden" name="zip" value={zip} />)}
+    {!map && <input type="hidden" name="view" value="list" />}
+    <button class="btn primary" type="submit">Search</button>
+    {q && <a class="btn ghost" href={link({ search: '' })}>Clear search</a>}
+  </form>
+  <nav class="property-views" aria-label="Property view">
+    <a class:list={['btn', { current: map }]} href={link({ map: true })} aria-current={map ? 'page' : undefined}><Icon name="map" size={15} /> Map</a>
+    <a class:list={['btn', { current: !map }]} href={link({ map: false })} aria-current={!map ? 'page' : undefined}><Icon name="columns" size={15} /> List</a>
+  </nav>
+
+  <div class="catalog-frame">
+    <div class:list={['catalog-browser', { 'with-map': map }]}>
+      <Panel title={name + ' ZIPs'} subtitle={map ? 'Select map areas or add ZIPs by code. Counts represent the assessor catalog.' : 'Add ZIPs to filter the catalog.'}
+        result={result} source={map ? ZIP_BOUNDARY_SOURCE : attribution} feature={map}>
+        {map && <TerritoryMap catalog={{ county, counts, selected: zips, linkForZip: toggle }} />}
+        <div class="zip-filters" aria-label={name + ' ZIP filters'}>
+          {zips.length > 0 && <div class="selected-zips">
+            <ul aria-label="Selected ZIPs">
+              {zips.map((zip) => <li>
+                <a class="btn chip" href={toggle(zip)} aria-label={'Remove ZIP ' + zip}>
+                  <span class="mono">{zip}</span> <span class="muted">{num(zipCounts.get(zip) ?? 0)}</span> <Icon name="x" size={14} />
+                </a>
+              </li>)}
+            </ul>
+            <a class="btn ghost" href={link({ zips: [] })}>Clear ZIPs</a>
+          </div>}
+          <form action={map ? path + '#zip-map' : path} method="get" class="zip-picker">
+            {q && <input type="hidden" name="q" value={q} />}
+            {!map && <input type="hidden" name="view" value="list" />}
+            {zips.map((zip) => <input type="hidden" name="zip" value={zip} />)}
+            <label>ZIP code
+              <select name="zip" required>
+                <option value="">Select a ZIP</option>
+                {counts.filter(({ zip }) => !selected.has(zip)).map(({ zip, count }) => (
+                  <option value={zip} data-parcels={count}>{zip} · {num(count)} parcels{!mapped.has(zip) ? ' · No map boundary' : ''}</option>
+                ))}
+              </select>
+            </label>
+            <button class="btn" type="submit">Add ZIP</button>
+          </form>
+          {map && withoutBoundary > 0 && <p class="muted small">{num(withoutBoundary)} catalog ZIPs without Census boundaries can be selected by ZIP code.</p>}
+        </div>
+      </Panel>
+
+      <div id="property-results">
+        <Panel title="Single-family parcels" subtitle={summary} result={results}
+          source={attribution} emptyText={invalid ? 'Enter five-digit ZIP codes to filter parcels.' : 'No parcels match these filters.'} flush>
+          {map ? <ul class="home-results" aria-label={'Matching ' + name + ' parcels'}>
+            {data?.items.map((home) => <li>
+              <a class="home-result" href={rowLink(home.pin)} aria-haspopup="dialog" data-parcel-link data-result-zip={home.zip}
+                data-property-preview={JSON.stringify(catalogPropertyPreview(home, attribution))}>
+                <span class="home-copy">
+                  <strong>{home.address}</strong>
+                  <span class="muted small">{home.city} {home.zip}</span>
+                  {(home.year_built || home.sqft) && <span class="home-facts small">{[
+                    home.year_built && 'Built ' + home.year_built, home.sqft && num(home.sqft) + ' sq ft'
+                  ].filter(Boolean).join(' · ')}</span>}
+                </span>
+                <Icon name="chevron" size={18} />
+              </a>
+            </li>)}
+          </ul> : <div class="table-wrap"><table>
+            <thead><tr><th>Property address</th><th>Parcel PIN</th><th class="num">Year built</th><th class="num">Building sq ft</th></tr></thead>
+            <tbody>
+              {data?.items.map((home) => (
+                <tr>
+                  <td><a class="parcel-address" href={rowLink(home.pin)} aria-haspopup="dialog" data-parcel-link data-result-zip={home.zip}
+                    data-property-preview={JSON.stringify(catalogPropertyPreview(home, attribution))}>{home.address}</a><br />
+                    <span class="muted small">{home.city} {home.zip}</span></td>
+                  <td class="mono">{home.pin}</td>
+                  <td class="num">{home.year_built ?? '—'}</td>
+                  <td class="num">{num(home.sqft)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>}
+          {data && data.pages > 1 && <nav class="pager" aria-label="Pagination">
+            {data.page > 1 ? <a class="btn" href={link({ page: data.page - 1 }) + '#property-results'}>Previous</a> : <span></span>}
+            <p class="muted small">Page {num(data.page)} of {num(data.pages)}</p>
+            {data.page < data.pages ? <a class="btn" href={link({ page: data.page + 1 }) + '#property-results'}>Next</a> : <span></span>}
+          </nav>}
+        </Panel>
+      </div>
+    </div>
+  </div>
+  {parcel && !selectedHome && data && !invalid && <p class="muted" role="status">No parcel matched this home link in the selected ZIPs.</p>}
+  <PropertyDetailsDrawer initial={selectedHome && catalogPropertyPreview(selectedHome, attribution)} closeHref={link({ page: data?.page })} shareHref={selectedHome && rowLink(selectedHome.pin)} />
+</Shell>
+
+<style>
+  .search-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 10px; padding: 14px 18px; }
+  .property-views { display: flex; flex-wrap: wrap; gap: 6px; }
+  .property-views .current { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
+  .catalog-frame { container-type: inline-size; min-width: 0; }
+  .catalog-browser { display: grid; gap: 16px; align-items: start; min-width: 0; }
+  .zip-filters { display: grid; gap: 10px; }
+  .zip-filters:not(:first-child) { margin-top: 14px; }
+  .zip-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+  .zip-picker select { width: 100%; }
+  .selected-zips { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+  .selected-zips ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .chip { background: var(--accent-dim); font-size: var(--fs-xs); }
+  .home-results { list-style: none; padding: 0; margin: 0; }
+  .home-results li { border-block-start: 1px solid var(--border); }
+  .home-results li:last-child { border-block-end: 1px solid var(--border); }
+  .home-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-1); padding: 12px 18px; text-decoration: none; }
+  .home-result:is(:hover, :focus-visible) { background: var(--accent-dim); }
+  .home-result:focus-visible { outline-offset: -2px; }
+  .home-copy { display: grid; gap: 2px; overflow-wrap: anywhere; }
+  .home-facts { color: var(--text-2); margin-top: 2px; }
+  .parcel-address { font-weight: 600; }
+  #property-results { min-width: 0; scroll-margin-top: 16px; }
+  .pager { padding: 10px 18px; display: flex; gap: 5px; justify-content: space-between; align-items: center; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+  table td:last-child, table th:last-child { padding-right: 18px; }
+  @container (min-width: 740px) {
+    .with-map { grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr); }
+    .home-results { max-height: 38rem; overflow-y: auto; scrollbar-gutter: stable; }
+  }
+  @media (max-width: 620px) { .search-fields { grid-template-columns: 1fr 1fr; } .search-fields label { grid-column: 1 / -1; } }
+</style>

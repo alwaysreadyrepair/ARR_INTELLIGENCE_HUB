@@ -12,11 +12,12 @@ import { COOK_PERMIT_CATALOG, COOK_PERMIT_SOURCE } from '../../lib/cook-permits.
 import { NAPERVILLE_PERMIT_CATALOG, NAPERVILLE_PERMIT_SOURCE } from '../../lib/naperville-permits.ts';
 import { LOMBARD_PERMIT_CATALOG, LOMBARD_PERMIT_SOURCE } from '../../lib/lombard-permits.ts';
 import { ACCELA_PERMIT_SOURCE, accelaPilot } from '../../lib/dupage-accela-permits.ts';
+import { propertyIdFromRoute, propertyResultsLink } from '../../lib/property-preview.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const live = repos.kind === 'supabase';
 const url = Astro.url;
-const id = Astro.params.id ?? '';
+const id = propertyIdFromRoute(Astro.params.id);
 
 const result = await load(async () => {
   const p = await repos.properties.get(id);
@@ -63,11 +64,11 @@ const override = (k: keyof PropertyFacts) => p?.overrides.find((o) => o.field ==
 const age = p?.yearBuilt ? now.getFullYear() - p.yearBuilt : null;
 ---
 <Shell title={p ? p.address : 'Property'} question={p ? `${p.city}, IL ${p.zip} · ${p.township ? `${p.township} Township, ` : ''}${COUNTY_LABEL[p.county]} County` : undefined} filters={{}}>
-  <a slot="actions" class="btn ghost" href={href('/properties', url)}><Icon name="back" size={15} /> Back to properties</a>
+  <a slot="actions" class="btn ghost" href={propertyResultsLink(url, { path: '/properties' })}><Icon name="back" size={15} /> Back to properties</a>
 
   {!p && (
     <Panel title="Property" result={result} emptyText={`No property with id "${id}". It may have been merged as a duplicate.`}>
-      <a slot="empty" href={href('/properties', url)}>Search properties →</a>
+      <a slot="empty" href={propertyResultsLink(url, { path: '/properties' })}>Search properties →</a>
     </Panel>
   )}
 

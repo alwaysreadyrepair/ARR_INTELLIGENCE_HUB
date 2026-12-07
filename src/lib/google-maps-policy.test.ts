@@ -5,10 +5,10 @@ import { googleMapsContentSecurityPolicy, isGoogleMapsPage } from './google-maps
 
 test('only routes with the ZIP map receive Google Maps permissions', () => {
   const origin = 'https://hub.example';
-  for (const path of ['/', '/coverage', '/coverage/?area=zip-60462', '/markets', '/properties?view=map&zip=60462']) {
+  for (const path of ['/', '/coverage', '/coverage/?area=zip-60462', '/markets', '/properties', '/properties?view=map&zip=60462', '/properties/cook-county', '/properties/cook-county?view=map']) {
     assert.ok(isGoogleMapsPage(new URL(path, origin)), path);
   }
-  for (const path of ['/properties', '/properties?view=list', '/properties/cook-county?view=map', '/sign-in', '/api/health']) {
+  for (const path of ['/properties?view=list', '/properties/cook-county?view=list', '/properties/parcel-123', '/sign-in', '/api/health']) {
     assert.ok(!isGoogleMapsPage(new URL(path, origin)), path);
   }
 });

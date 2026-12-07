@@ -1,0 +1,159 @@
+---
+import Icon from '../ui/Icon.astro';
+import type { PropertyPreview } from '../../lib/property-preview.ts';
+
+interface Props {
+  initial?: PropertyPreview;
+  closeHref?: string;
+  shareHref?: string;
+}
+const { initial, closeHref, shareHref } = Astro.props;
+---
+
+<dialog class="property-drawer" data-property-drawer data-close-url={initial && closeHref} data-share-url={initial && shareHref} open={!!initial}
+  aria-labelledby="property-drawer-title" aria-describedby="property-drawer-location">
+  <article class="drawer-content">
+    <header class="drawer-header">
+      <div>
+        <h2 id="property-drawer-title" data-preview-address>{initial?.address}</h2>
+        <p id="property-drawer-location" class="muted" data-preview-location>{initial?.location}</p>
+      </div>
+      <form method="dialog" data-preview-close hidden={!!initial}>
+        <button class="icon-btn" type="submit" aria-label="Close property details" autofocus><Icon name="x" size={20} /></button>
+      </form>
+      {initial && <a class="icon-btn" href={closeHref} aria-label="Close property details" data-preview-fallback-close>
+        <Icon name="x" size={20} />
+      </a>}
+    </header>
+    <section class="drawer-facts" aria-labelledby="property-facts-title">
+      <h3 id="property-facts-title">Property facts</h3>
+      <dl data-preview-facts>
+        {initial?.facts.map(([label, value]) => <div><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+    </section>
+    <footer class="drawer-footer">
+      <p class="muted small" data-preview-source>{initial?.source}</p>
+      <a class="btn" href={initial?.recordHref} data-preview-record hidden={!initial?.recordHref}>
+        Open full property record <Icon name="arrow" size={16} />
+      </a>
+      <div class="drawer-share" data-preview-share hidden={!initial || !shareHref}>
+        <button class="btn" type="button">Copy home link</button>
+        <p class="muted small" data-preview-share-status role="status"></p>
+      </div>
+    </footer>
+  </article>
+</dialog>
+
+<script>
+  import type { PropertyPreview } from '../../lib/property-preview.ts';
+
+  const drawer = document.querySelector<HTMLDialogElement>('[data-property-drawer]');
+  if (drawer && typeof drawer.showModal === 'function') {
+    const address = drawer.querySelector<HTMLElement>('[data-preview-address]')!;
+    const location = drawer.querySelector<HTMLElement>('[data-preview-location]')!;
+    const facts = drawer.querySelector<HTMLDListElement>('[data-preview-facts]')!;
+    const source = drawer.querySelector<HTMLElement>('[data-preview-source]')!;
+    const record = drawer.querySelector<HTMLAnchorElement>('[data-preview-record]')!;
+    const share = drawer.querySelector<HTMLElement>('[data-preview-share]')!;
+    const shareStatus = drawer.querySelector<HTMLElement>('[data-preview-share-status]')!;
+    let opener: HTMLAnchorElement | undefined;
+    let closeUrl = drawer.dataset.closeUrl;
+    let shareUrl = drawer.dataset.shareUrl;
+
+    if (drawer.open) {
+      drawer.querySelector<HTMLElement>('[data-preview-fallback-close]')?.remove();
+      drawer.querySelector<HTMLFormElement>('[data-preview-close]')!.hidden = false;
+      drawer.removeAttribute('open');
+      drawer.showModal();
+    }
+
+    document.addEventListener('click', (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-property-preview]') : null;
+      if (!link?.dataset.propertyPreview || drawer.open) return;
+      let preview: PropertyPreview;
+      try { preview = JSON.parse(link.dataset.propertyPreview); } catch { return; }
+
+      address.textContent = preview.address;
+      location.textContent = preview.location;
+      facts.replaceChildren(...preview.facts.map(([label, value]) => {
+        const item = document.createElement('div');
+        const name = document.createElement('dt');
+        const description = document.createElement('dd');
+        name.textContent = label;
+        description.textContent = value;
+        item.append(name, description);
+        return item;
+      }));
+      source.textContent = preview.source;
+      record.hidden = !preview.recordHref;
+      if (preview.recordHref) record.setAttribute('href', preview.recordHref);
+      else record.removeAttribute('href');
+      event.preventDefault();
+      shareUrl = link.hasAttribute('data-parcel-link') ? link.href : undefined;
+      share.hidden = !shareUrl;
+      shareStatus.textContent = '';
+      if (shareUrl) {
+        closeUrl = window.location.href;
+        history.replaceState(history.state, '', shareUrl);
+      }
+      opener = link;
+      drawer.showModal();
+      drawer.scrollTop = 0;
+    });
+
+    share.querySelector('button')!.addEventListener('click', async () => {
+      if (!shareUrl) return;
+      try {
+        await navigator.clipboard.writeText(new URL(shareUrl, window.location.href).href);
+        shareStatus.textContent = 'Home link copied.';
+      } catch {
+        shareStatus.textContent = 'Copy the address from your browser.';
+      }
+    });
+
+    drawer.addEventListener('click', (event) => { if (event.target === drawer) drawer.close(); });
+    drawer.addEventListener('close', () => {
+      if (closeUrl) {
+        history.replaceState(history.state, '', closeUrl);
+        closeUrl = undefined;
+      }
+      opener?.focus({ preventScroll: true });
+      opener = undefined;
+    });
+  }
+</script>
+
+<style>
+  .property-drawer {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(32rem, 100%);
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: var(--text-1);
+    background: var(--surface-1);
+    box-shadow: -10px 0 34px rgb(0 0 0 / 20%);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .property-drawer::backdrop { background: rgb(12 13 16 / 55%); }
+  .drawer-content { min-height: 100%; }
+  .drawer-header, .drawer-facts, .drawer-footer { padding: 20px 24px; }
+  .drawer-header { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); }
+  .drawer-header h2 { font-size: var(--fs-xl); line-height: 1.25; overflow-wrap: anywhere; }
+  .drawer-header p { margin-top: 4px; }
+  .drawer-facts h3 { margin-bottom: 10px; font-size: var(--fs-md); }
+  .drawer-facts dl { margin: 0; }
+  .drawer-facts dl :global(div) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 14px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .drawer-facts dl :global(dt) { color: var(--text-2); }
+  .drawer-facts dl :global(dd) { margin: 0; font-weight: 600; }
+  .drawer-footer { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 0; }
+  .drawer-share p:not(:empty) { margin-top: 6px; }
+  [hidden] { display: none; }
+  @media (max-width: 420px) { .drawer-header, .drawer-facts, .drawer-footer { padding-inline: 16px; } }
+</style>
