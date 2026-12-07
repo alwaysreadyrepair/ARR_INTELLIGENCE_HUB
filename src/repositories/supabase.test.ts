@@ -5,6 +5,25 @@ import { supabaseRepositories } from './supabase.ts';
 
 const env = { DATA_SOURCE: 'supabase', SUPABASE_URL: 'https://arr.example.com', SUPABASE_SECRET_KEY: 'sb_secret_fixture' };
 
+test('coverage rows with missing names still have safe display labels', async (t) => {
+  const fields = {
+    county: 'cook', township_id: null, homes_indexed: 10, parcels_expected: null,
+    last_refreshed_at: null, source_year: null, source: null, missing_sqft: 0,
+    missing_year_built: 0, missing_stories: 0, missing_heating_type: 0, tile_col: 0, tile_row: 0
+  };
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/rest/v1/hub_coverage');
+    return Response.json([
+      { ...fields, id: 'cook-unknown', kind: 'township', name: null },
+      { ...fields, id: '60462', kind: 'zip', name: null },
+      { ...fields, id: 'orland', kind: 'township', name: 'Orland Township' }
+    ]);
+  });
+  const areas = await supabaseRepositories(env).coverage.list();
+  assert.deepEqual(areas.map(({ name }) => name), ['Unknown township', '60462', 'Orland Township']);
+});
+
 test('live property search reads the existing service-area snapshot and its exact count', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));

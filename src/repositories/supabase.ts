@@ -50,7 +50,7 @@ interface DetailRow extends PropertyRow {
 interface CoverageRow {
   id: string;
   kind: CoverageArea['kind'];
-  name: string;
+  name: string | null;
   county: County;
   township_id: string | null;
   homes_indexed: number | string;
@@ -144,8 +144,9 @@ function toProperty(row: PropertyRow, address: { line?: string | null; city?: st
 }
 
 function toCoverage(row: CoverageRow): CoverageArea {
+  const name = row.name ?? (row.kind === 'zip' ? row.id : 'Unknown township');
   return {
-    id: row.id, kind: row.kind, name: row.name, county: row.county, townshipId: row.township_id,
+    id: row.id, kind: row.kind, name, county: row.county, townshipId: row.township_id,
     homesIndexed: Number(row.homes_indexed), parcelsExpected: row.parcels_expected == null ? null : Number(row.parcels_expected),
     lastRefreshedAt: row.last_refreshed_at, sourceYear: row.source_year, source: row.source,
     missing: { sqft: Number(row.missing_sqft), yearBuilt: Number(row.missing_year_built), stories: Number(row.missing_stories), heatingType: Number(row.missing_heating_type) },
