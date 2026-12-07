@@ -504,6 +504,7 @@ Resources:
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/seo/snapshot.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/traffic/snapshot.json'
                   - !If [HasGa4Report, !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/analytics/snapshot.json', !Ref 'AWS::NoValue']
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/rybbit/snapshot.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/current.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/releases/*'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/naperville/current.json'
@@ -577,6 +578,7 @@ Resources:
             - { Name: SEO_DATA_SOURCE, Value: snapshot }
             - { Name: TRAFFIC_DATA_SOURCE, Value: snapshot }
             - !If [HasGa4Report, { Name: ANALYTICS_DATA_SOURCE, Value: snapshot }, !Ref 'AWS::NoValue']
+            - { Name: RYBBIT_DATA_SOURCE, Value: snapshot }
             - { Name: RYBBIT_DATA_SOURCE, Value: snapshot }
             - { Name: DATA_SOURCE, Value: !If [HasSupabaseSecret, supabase, mock] }
             - !If [HasSupabaseSecret, { Name: SUPABASE_URL, Value: !Ref SupabaseUrl }, !Ref 'AWS::NoValue']

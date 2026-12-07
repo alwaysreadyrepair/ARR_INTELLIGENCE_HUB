@@ -1,0 +1,48 @@
+---
+import Panel from '../ui/Panel.astro';
+import Kpi from '../ui/Kpi.astro';
+import { hasData, type Loaded } from '../../lib/load.ts';
+import { num } from '../../lib/format.ts';
+import type { RybbitSnapshot } from '../../domain/rybbit.ts';
+
+interface Props { result: Loaded<RybbitSnapshot | null> }
+const { result } = Astro.props;
+const report = hasData(result) ? result.data : null;
+const stamp = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+});
+const rows = report?.attribution ?? [];
+const bookings = rows.reduce((sum, row) => sum + row.bookingSessions, 0);
+const contacts = rows.reduce((sum, row) => sum + row.contactSessions, 0);
+const coverage = report && stamp.formatRange(new Date(report.coverage.start), new Date(report.coverage.end));
+---
+<Panel title="Rybbit bookings and contact leads" source="Rybbit · ARR public website" {result}
+  subtitle={coverage || 'Confirmed outcomes during the whole-site pilot.'}
+  emptyText="The first Rybbit report has yet to be published for this environment.">
+  <a slot="actions" href="https://booking-analytics.arrhvac.dev/1/journeys">Rybbit journeys</a>
+  {report && (
+    <>
+      <div class="grid cols-2">
+        <Kpi size="sm" label="Sessions with an online booking" value={num(bookings)} />
+        <Kpi size="sm" label="Sessions with a contact inquiry" value={num(contacts)} />
+      </div>
+      <section class="attribution" aria-labelledby="rybbit-attribution">
+        <h3 id="rybbit-attribution">Confirmed outcomes by landing page and channel</h3>
+        <p class="muted small">Each outcome counts once per session and uses the first pageview recorded by Rybbit. Rybbit channels use referrers. GA4 provides campaign attribution.</p>
+        {rows.length > 0 ? (
+          <div class="table-wrap"><table aria-labelledby="rybbit-attribution">
+            <thead><tr><th scope="col">Landing page</th><th scope="col">Session channel</th><th scope="col" class="num">Booking sessions</th><th scope="col" class="num">Contact sessions</th></tr></thead>
+            <tbody>{rows.map((row) => (
+              <tr><td class="path">{row.landingPage ?? 'Unknown landing page'}</td><td>{row.channel ?? 'Unknown channel'}</td><td class="num">{num(row.bookingSessions)}</td><td class="num">{num(row.contactSessions)}</td></tr>
+            ))}</tbody>
+          </table></div>
+        ) : <p class="muted small">Rybbit recorded zero confirmed bookings and contact inquiries in this window.</p>}
+      </section>
+    </>
+  )}
+</Panel>
+
+<style>
+  .attribution { display: grid; gap: 6px; margin-top: 20px; }
+  .path { overflow-wrap: anywhere; }
+</style>

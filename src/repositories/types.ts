@@ -1,4 +1,3 @@
-import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 /* Repository interfaces — the only way pages and components reach data.
  *
  * Components never import mock data or a database client. Pages call `Astro.locals.repos.<repo>.<method>()`,
@@ -18,6 +17,9 @@ import type {
   SearchConsoleData
 } from '../domain/seo.ts';
 import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, ReferrerCount, VisitDay, Window, ZoneDay } from '../domain/traffic.ts';
+
+import type { AnalyticsSnapshot } from '../domain/analytics.ts';
+import type { RybbitSnapshot } from '../domain/rybbit.ts';
 
 export interface Page<T> {
   items: T[];
@@ -179,11 +181,12 @@ export interface TrafficRepository {
 }
 
 export interface Repositories {
-  analytics: () => Promise<AnalyticsSnapshot | null>;
   /** 'mock' or 'supabase' — shown in the UI so nobody mistakes demo numbers for real ones. */
   kind: 'mock' | 'supabase';
   seo: SeoRepository;
   traffic: TrafficRepository;
+  analytics: () => Promise<AnalyticsSnapshot | null>;
+  rybbit: () => Promise<RybbitSnapshot | null>;
   properties: PropertyRepository;
   markets: MarketRepository;
   coverage: CoverageRepository;

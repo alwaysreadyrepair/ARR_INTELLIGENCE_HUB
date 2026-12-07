@@ -1,8 +1,9 @@
 ---
 import Shell from '../../components/layout/Shell.astro';
-import LeadOverview from '../../components/traffic/LeadOverview.astro';
 import TrafficTabs from '../../components/traffic/TrafficTabs.astro';
 import EdgeNotice from '../../components/traffic/EdgeNotice.astro';
+import LeadOverview from '../../components/traffic/LeadOverview.astro';
+import RybbitLeads from '../../components/traffic/RybbitLeads.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Kpi from '../../components/ui/Kpi.astro';
 import Lines from '../../components/charts/Lines.astro';
@@ -15,7 +16,7 @@ import { ratio } from '../../lib/stats.ts';
 import { shortDate } from '../../lib/seo/stats.ts';
 import { aiReferrals, assistantFor, bucketDays, bytes, change, crawlerTotals, eachDay, edgeGap, reviewEdge, shiftDay, total } from '../../lib/traffic/stats.ts';
 
-const { repos, now, simulate } = Astro.locals;
+const { repos, now, simulate, hideMock } = Astro.locals;
 const url = Astro.url;
 const traffic = repos.traffic;
 const g = readGlobalFilters(url);
@@ -29,7 +30,7 @@ const fresh = { ...opts, asOf, staleKind: 'traffic' as const };
 const edge = reviewEdge(await traffic.edge().catch(() => null), traffic.kind, url);
 const noEdge = edgeGap(edge) != null;
 
-const [visits, visitsPrev, days, pages, referrers, notFound, crawlers, ga4] = await Promise.all([
+const [visits, visitsPrev, days, pages, referrers, notFound, crawlers, ga4, rybbit, search] = await Promise.all([
   load(() => traffic.visits(from, to), fresh),
   load(() => traffic.visits(prevFrom, prevTo), opts),
   load(() => traffic.days(from, to), fresh),
@@ -37,8 +38,12 @@ const [visits, visitsPrev, days, pages, referrers, notFound, crawlers, ga4] = aw
   load(() => traffic.referrers(), { ...fresh, isEmpty: (r) => !r?.rows.length }),
   load(() => traffic.notFound(), { ...fresh, isEmpty: (n) => !n?.rows.length }),
   load(() => traffic.crawlers(from, to), fresh),
-  load(() => repos.analytics(), { ...opts, asOf: (snapshot) => snapshot?.takenAt ?? null, staleKind: 'traffic' })
+  load(() => repos.analytics(), { now, asOf: (data) => data?.takenAt ?? null, staleKind: 'traffic' }),
+  load(() => repos.rybbit(), { now, asOf: (data) => data?.takenAt ?? null, staleKind: 'traffic' }),
+  load(() => hideMock && repos.seo.kind === 'mock' ? Promise.resolve(null) : repos.seo.searchConsole(),
+    { now, asOf: (data) => data?.fetchedAt ?? null, staleKind: 'seo' })
 ]);
+const searchData = hasData(search) ? search.data : null;
 
 const v = hasData(visits) && visits.data ? visits.data : [];
 const vp = hasData(visitsPrev) && visitsPrev.data ? visitsPrev.data : [];
@@ -69,10 +74,27 @@ const zReq = total(z, (d) => d.requests), zCached = total(z, (d) => d.cachedRequ
 const labelEvery = Math.ceil(buckets.length / 7);
 const granularity = span > 31 ? 'week' : 'day';
 ---
-<Shell title="Web Traffic" question="How many people visit ARR's website, which pages they read, where they come from, and what's broken, as Cloudflare sees it." filters={{ range: true }}>
+<Shell title="Web Analytics" question="Which pages and channels drive leads, and how are traffic, Google Search, and the website performing?" filters={{ range: true }}>
   <TrafficTabs />
-  <LeadOverview result={ga4} />
 
+  <LeadOverview result={ga4} />
+  <RybbitLeads result={rybbit} />
+
+  <Panel title="Google Search performance" source="Google Search Console" result={search}
+    subtitle={searchData ? `${date(searchData.period.start)} – ${date(searchData.period.end)}` : undefined}
+    emptyText="Search Console data has yet to be collected for this environment.">
+    <a slot="actions" href={href('/seo/search-console', url)}>Search Console report</a>
+    {searchData && (
+      <div class="grid cols-4">
+        <Kpi size="sm" label="Organic clicks" value={num(searchData.totals.current.clicks)} />
+        <Kpi size="sm" label="Impressions" value={num(searchData.totals.current.impressions)} />
+        <Kpi size="sm" label="Click rate" value={pct(searchData.totals.current.ctr)} />
+        <Kpi size="sm" label="Average position" value={searchData.totals.current.position ? searchData.totals.current.position.toFixed(1) : '—'} />
+      </div>
+    )}
+  </Panel>
+
+  <h2 class="cloudflare-heading">Cloudflare traffic and site health</h2>
   <div class="grid cols-4">
     <Kpi label="Visits" value={hasData(visits) && visits.data ? num(sumVisits) : '—'} detail={hasData(visits) && visits.data ? delta(dVisits) : visits.status === 'empty' ? 'Web Analytics not set up' : undefined} error={errorOf(visits)} />
     <Kpi label="Page views" value={hasData(visits) && visits.data ? num(sumViews) : '—'} detail={hasData(visits) && visits.data ? delta(dViews) : undefined} error={errorOf(visits)} />
@@ -152,6 +174,7 @@ const granularity = span > 31 ? 'week' : 'day';
 </Shell>
 
 <style>
+  .cloudflare-heading { margin: 0; }
   .path { font-size: var(--fs-sm); overflow-wrap: anywhere; }
   .pad { padding: 8px 18px 0; }
   .pad-x { padding: 0 18px; }

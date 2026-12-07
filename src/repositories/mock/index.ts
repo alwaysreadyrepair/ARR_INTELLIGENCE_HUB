@@ -72,8 +72,9 @@ export function createMockRepositories(data: MockDataset): Repositories {
   return {
     kind: 'mock',
     seo: mockSeoRepository(data.now),
-    analytics: async () => null,
     traffic: mockTrafficRepository(data.now),
+    analytics: async () => null,
+    rybbit: async () => null,
     properties: {
       async search(q) {
         const pageSize = Math.min(100, Math.max(1, q.pageSize ?? 25));

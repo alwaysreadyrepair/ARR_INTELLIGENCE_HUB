@@ -27,7 +27,7 @@ export const NAV_GROUPS: SectionGroup[] = [
   ] },
   { label: 'Growth', items: [
     { path: '/seo', label: 'SEO & AEO', icon: 'globe' },
-    { path: '/traffic', label: 'Web Traffic', icon: 'pulse' }
+    { path: '/traffic', label: 'Web Analytics', icon: 'pulse' }
   ] },
   { label: 'Outreach', items: [
     { path: '/campaigns', label: 'Campaigns', icon: 'megaphone', soon: { does: 'One-time sends to a group of customers, with a start and an end, a calendar that flags overlaps, and results shown as counts.', needs: SEND } },

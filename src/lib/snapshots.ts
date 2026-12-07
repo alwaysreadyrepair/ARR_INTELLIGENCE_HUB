@@ -3,8 +3,9 @@ import { GetBucketVersioningCommand, GetObjectCommand, PutObjectCommand, S3Clien
 import type { SeoSnapshot } from '../domain/seo.ts';
 import type { TrafficSnapshot } from '../domain/traffic.ts';
 import type { AnalyticsSnapshot, AnalyticsSummary } from '../domain/analytics.ts';
+import type { RybbitSnapshot } from '../domain/rybbit.ts';
 
-type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot };
+type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot };
 export type SnapshotKind = keyof Snapshots;
 export type SnapshotEnvironment = 'staging' | 'production';
 export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
@@ -13,7 +14,7 @@ export const snapshotFile = (kind: SnapshotKind) => `.${kind}/snapshot.json`;
 export const snapshotKey = (environment: SnapshotEnvironment, kind: SnapshotKind) =>
   `${environment}/${kind}/snapshot.json`;
 export const isSnapshotKind = (value: string | undefined): value is SnapshotKind =>
-  value === 'seo' || value === 'traffic' || value === 'analytics';
+  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit';
 
 export function snapshotEnvironment(name: string): SnapshotEnvironment {
   if (name === 'staging' || name === 'production') return name;
@@ -46,6 +47,12 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     }
     return value as Snapshots[K];
   }
+  if (kind === 'rybbit') {
+    if (!validRybbit(value as RybbitSnapshot)) {
+      throw new Error('The rybbit snapshot has invalid coverage or attribution data.');
+    }
+    return value as Snapshots[K];
+  }
   const rows = kind === 'seo'
     ? ['rankings', 'local', 'ai', 'keywords', 'competitors', 'spend']
     : ['days', 'crawlers'];
@@ -61,6 +68,21 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
 const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const validOptionalCount = (value: number | null) => value === null || validCount(value);
 const datePattern = /^\d{4}-\d\d-\d\d$/;
+const publicPath = /^\/(?:[a-zA-Z0-9._~-]+(?:\/[a-zA-Z0-9._~-]+)*)?$/;
+const channelName = /^[a-zA-Z0-9][a-zA-Z0-9 &/().-]{0,79}$/;
+
+function validRybbit(report: RybbitSnapshot) {
+  const { coverage } = report;
+  if (typeof coverage?.start !== 'string' || typeof coverage.end !== 'string') return false;
+  const start = Date.parse(coverage.start);
+  const end = Date.parse(coverage.end);
+  return Object.keys(report).length === 4 && Object.keys(coverage).length === 2 &&
+    start < end && end <= Date.parse(report.takenAt) && Array.isArray(report.attribution) &&
+    report.attribution.every((row) => row && Object.keys(row).length === 4 &&
+      (row.landingPage === null || (typeof row.landingPage === 'string' && publicPath.test(row.landingPage))) &&
+      (row.channel === null || (typeof row.channel === 'string' && channelName.test(row.channel))) &&
+      validCount(row.bookingSessions) && validCount(row.contactSessions) && row.bookingSessions + row.contactSessions > 0);
+}
 
 function validPeriod(period: AnalyticsSummary['period'] | undefined) {
   return typeof period?.start === 'string' && datePattern.test(period.start) &&
