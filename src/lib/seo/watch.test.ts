@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RankObservation } from '../../domain/seo.ts';
 import { mockCompetitorWatch } from '../../data/mock/competitor-watch.ts';
+import { validateSnapshot } from '../snapshots.ts';
 import { buildMonth, offerLinks, upsertMonth, visibleLines, watchedPage, whatChanged, type MonthInputs } from './watch.ts';
 
 const row = (keyword: string, arr: number | null, results: [string, number][]): RankObservation =>
@@ -78,4 +79,10 @@ test('site check: visible text, offer lines and same-site offer links', () => {
   assert.deepEqual(p.offers, ['Get $79 furnace tune-up this month', '0% financing available']);
   assert.deepEqual(offerLinks(html, 'https://www.best.com/'), ['https://www.best.com/specials', 'https://www.best.com/financing']);
   assert.notEqual(watchedPage('u', html.replace('$79', '$69')).hash, p.hash);
+});
+
+test('a watch snapshot validates on its per-month takenAt, with no file-level timestamp', () => {
+  const snapshot = mockCompetitorWatch(new Date('2026-12-08T12:00:00Z'));
+  assert.equal(validateSnapshot('watch', snapshot), snapshot);
+  assert.throws(() => validateSnapshot('watch', { version: 1, months: [{ ...snapshot.months[0], takenAt: 'not a date' }] }), /months are missing or malformed/);
 });
