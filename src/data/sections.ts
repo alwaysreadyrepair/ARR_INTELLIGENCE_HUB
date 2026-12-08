@@ -65,6 +65,7 @@ export const NAV_GROUPS: SectionGroup[] = [
 /** Reached from the Settings page, not the sidebar. */
 export const SETTINGS_PAGES: Section[] = [
   { path: '/settings/roles', label: 'Roles', icon: 'shield', static: true },
+  { path: '/settings/alerts', label: 'Alert email', icon: 'alert' },
   { path: '/settings/language', label: 'Language & region', icon: 'globe', soon: { does: 'The language and time zone the Hub and the assistant use.', needs: 'More than one language to offer' } },
   { path: '/settings/channels', label: 'Channels', icon: 'chat', soon: { does: 'Email, text and web chat connections, each with its own setup checklist.', needs: 'A messaging provider' } },
   { path: '/settings/shared-inbox', label: 'Shared inbox', icon: 'inbox', soon: { does: 'The inbox side panel, quick replies and labels.', needs: 'The inbox' } },
