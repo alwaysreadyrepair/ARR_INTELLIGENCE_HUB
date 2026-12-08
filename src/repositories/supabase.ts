@@ -1,7 +1,7 @@
 import { COUNTY_LABEL } from '../lib/format.ts';
 import type { Basement, CentralAir, County, CoverageArea, HeatingType, Property, SourceId, Stories } from '../domain/types.ts';
 import type { HousingProfile, Page, Repositories } from './types.ts';
-import { DuplicateSegment, isClientId, normalizeTag, segmentCriteria, type ClientAnalytics, type ClientDetail, type ClientLayer, type ClientNote, type ClientOverview, type ClientSegment, type ClientsByZip, type ClientSummary, type WorkItem } from '../domain/clients.ts';
+import { DuplicateSegment, isClientId, normalizeTag, segmentCriteria, type ClientAnalytics, type ClientDetail, type ClientLayer, type ClientNote, type ClientOverview, type ClientSegment, type ClientsByZip, type ClientSummary, type MembershipInput, type WorkItem } from '../domain/clients.ts';
 
 /** PostgREST returns numeric columns as JSON numbers, but be strict: a summed numeric can arrive as a string. */
 const MONEY_KEYS = new Set(['openQuoteValue', 'paidTotal']);
@@ -20,7 +20,7 @@ import { ACCELA_VERIFIED_AT, accelaPermit, accelaPilot } from '../lib/dupage-acc
 
 import { readWillCountyHvac } from '../lib/will-county-hvac.ts';
 
-type LiveRepositories = Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'listings'>;
+type LiveRepositories = Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'listings' | 'billing'>;
 type Count = 'exact' | 'planned';
 type AssessorSource = 'cook-assessor' | 'dupage-assessor' | 'will-assessor';
 
@@ -385,6 +385,9 @@ export function supabaseRepositories(
       byZip: () => rpc<ClientsByZip>('hub_clients_by_zip', {}),
       worklist: (kind) => rpc<WorkItem[]>('hub_clients_worklist', { p_kind: kind })
         .then((xs) => xs.map((x) => ({ ...x, amount: x.amount == null ? null : Number(x.amount) }))),
+      memberships: () => rpc<MembershipInput>('hub_clients_memberships', {}).then((x) => ({
+        ...x, memberships: x.memberships.map((m) => ({ ...m, price: m.price == null ? null : Number(m.price) }))
+      })),
       layer: (id) => rpc<ClientLayer>('hub_client_layer', { p_id: id }),
       addNote: (id, body, a) => rpc<ClientNote>('hub_add_client_note', { p_id: id, p_body: body, p_author_id: a.id, p_author: a.name }),
       async setTag(id, tag, on, a) { await rpc<null>('hub_set_client_tag', { p_id: id, p_tag: tag, p_on: on, p_author_id: a.id, p_author: a.name }); },

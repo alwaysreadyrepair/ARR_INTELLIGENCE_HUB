@@ -5,11 +5,12 @@ import type { TrafficSnapshot } from '../domain/traffic.ts';
 import type { AnalyticsSnapshot, AnalyticsSummary } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
 import type { ListingsSnapshot } from '../domain/listings.ts';
+import { BILLING_CATEGORIES, REPLACEMENT_STAGES, VENDOR_STATUSES, type BillingSnapshot } from '../domain/billing.ts';
 
 import { TRACKER_ENGINES, TRACKER_LANGUAGES, type AeoTrackerSnapshot, type TrackerAnswer } from '../domain/aeo.ts';
 import { trackerCitesArr, trackerSourceUrl, TRACKER_SOURCE_LIMIT } from './seo/aeo-tracker.ts';
 
-type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot; listings: ListingsSnapshot };
+type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot; listings: ListingsSnapshot; billing: BillingSnapshot };
 export type SnapshotKind = keyof Snapshots;
 export type SnapshotEnvironment = 'staging' | 'production';
 export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
@@ -18,7 +19,7 @@ export const snapshotFile = (kind: SnapshotKind) => `.${kind}/snapshot.json`;
 export const snapshotKey = (environment: SnapshotEnvironment, kind: SnapshotKind) =>
   `${environment}/${kind}/snapshot.json`;
 export const isSnapshotKind = (value: string | undefined): value is SnapshotKind =>
-  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo' || value === 'listings';
+  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo' || value === 'listings' || value === 'billing';
 
 export function snapshotEnvironment(name: string): SnapshotEnvironment {
   if (name === 'staging' || name === 'production') return name;
@@ -60,6 +61,11 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
   if (kind === 'listings') {
     const problem = listingsProblem(value as ListingsSnapshot);
     if (problem) throw new Error(`The listings snapshot is invalid: ${problem}.`);
+    return value as Snapshots[K];
+  }
+  if (kind === 'billing') {
+    const problem = billingProblem(value as BillingSnapshot);
+    if (problem) throw new Error(`The billing snapshot is invalid: ${problem}.`);
     return value as Snapshots[K];
   }
   if (kind === 'aeo') {
@@ -104,6 +110,32 @@ function validTrackerAnswer(row: TrackerAnswer): boolean {
       !Array.isArray(row.sources) || row.sources.length > TRACKER_SOURCE_LIMIT ||
       new Set(row.sources).size !== row.sources.length || !row.sources.every(trackerSourceUrl)) return false;
   return row.engine === 'gemini' ? row.cited === null && row.sources.length === 0 : row.cited === trackerCitesArr(row.sources);
+}
+
+/** The first problem in a billing snapshot, or null when it is valid. Names the record so a bad export is fixable. */
+export function billingProblem(s: BillingSnapshot): string | null {
+  const day = (v: unknown) => typeof v === 'string' && datePattern.test(v);
+  const money = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+  if (!['quickbooks-api', 'quickbooks-csv', 'mock'].includes(s.source)) return `unknown source "${String(s.source)}"`;
+  if (!day(s.coverage?.start) || !day(s.coverage?.end) || s.coverage.start > s.coverage.end) return 'invalid coverage dates';
+  if (!Array.isArray(s.register) || !Array.isArray(s.postings) || !Array.isArray(s.hubCosts)) return 'register, postings or hubCosts is not a list';
+  for (const [i, v] of s.register.entries()) {
+    const bad = !v || !text(v.name) ? 'name' : !Array.isArray(v.qbNames) || !v.qbNames.every(text) ? 'qbNames'
+      : typeof v.purpose !== 'string' ? 'purpose' : !VENDOR_STATUSES.includes(v.status) ? 'status'
+      : v.cycle !== 'monthly' && v.cycle !== 'annual' ? 'cycle' : v.expectedUsd !== null && !money(v.expectedUsd) ? 'expectedUsd'
+      : v.stage !== null && !REPLACEMENT_STAGES.includes(v.stage) ? 'stage' : v.cancelledOn !== null && !day(v.cancelledOn) ? 'cancelledOn' : null;
+    if (bad) return `register vendor ${i + 1} (${v?.name ?? '?'}) has an invalid ${bad}`;
+  }
+  const ids = new Set<string>();
+  for (const p of s.postings) {
+    const bad = !p || !text(p.id) ? 'id' : ids.has(p.id) ? 'id (duplicate)' : !day(p.date) ? 'date'
+      : p.vendor !== null && !text(p.vendor) ? 'vendor' : !BILLING_CATEGORIES.includes(p.category) ? 'category' : !money(p.usd) ? 'amount' : null;
+    if (bad) return `posting ${p?.id ?? '?'} has an invalid ${bad}`;
+    ids.add(p.id);
+  }
+  const h = s.hubCosts.find((h) => !h || !/^\d{4}-\d\d$/.test(h.month) || !text(h.provider) || !money(h.usd));
+  return h ? `Hub cost ${h?.month ?? '?'} ${h?.provider ?? '?'} is invalid` : null;
 }
 
 function validAeoTracker({ runs, access }: AeoTrackerSnapshot) {

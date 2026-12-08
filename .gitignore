@@ -10,6 +10,7 @@ dist/
 .traffic/
 .listings/
 .analytics/
+.billing/
 .DS_Store
 worker-configuration.d.ts
 

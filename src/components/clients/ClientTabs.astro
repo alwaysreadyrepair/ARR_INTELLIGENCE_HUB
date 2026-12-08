@@ -2,11 +2,12 @@
 /* Navigation between the client pages. Links keep `simulate` so mock-mode checks carry across. */
 import { href } from '../../lib/filters.ts';
 
-interface Props { active: 'list' | 'analytics' | 'work' | 'segments' }
+interface Props { active: 'list' | 'analytics' | 'members' | 'work' | 'segments' }
 const { active } = Astro.props;
 const tabs = [
   ['list', 'All clients', '/clients'],
   ['analytics', 'Analytics', '/clients/analytics'],
+  ['members', 'Members', '/clients/members'],
   ['work', 'Work lists', '/clients/work'],
   ['segments', 'Segments', '/segments'],
 ] as const;

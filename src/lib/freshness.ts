@@ -17,6 +17,8 @@ export const STALE_AFTER_DAYS = {
   listings: 8,
   /** The site crawl is monthly. */
   audit: 35,
+  /** QuickBooks billing syncs daily (7 AM CT). */
+  billing: 2,
   /** Cloudflare traffic refreshes daily. */
   traffic: 2,
   /** Sera sends webhooks all day; two days with none means the feed has stopped. */

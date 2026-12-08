@@ -8,6 +8,7 @@ import Skeleton from '../components/ui/Skeleton.astro';
 import Columns from '../components/charts/Columns.astro';
 import Lines from '../components/charts/Lines.astro';
 import WeatherDemand from '../components/panels/WeatherDemand.astro';
+import DemandAlerts from '../components/panels/DemandAlerts.astro';
 import { load, hasData } from '../lib/load.ts';
 import { bucket } from '../lib/charts.ts';
 import { href, rangeDates, RANGES, readGlobalFilters } from '../lib/filters.ts';
@@ -80,6 +81,8 @@ const alertSource = repos.kind === 'supabase' && process.env.VISUAL_CROSSING_API
 
   {area && <p class="muted small">{area.name} · ZIPs {area.zips.join(', ')}.</p>}
 
+  <DemandAlerts areaId={area?.id} areaName={area?.name} simulate={simulate} />
+
   <div class="grid cols-4">
     <Kpi label={`Heating degree days, ${rangeLabel}`} value={num(obs.length ? hddSum : null)} delta={normalDelta(hddSum, hddN)} detail={normalOf(hddN)} error={obsErr} />
     <Kpi label={`Cooling degree days, ${rangeLabel}`} value={num(obs.length ? cddSum : null)} delta={normalDelta(cddSum, cddN)} detail={normalOf(cddN)} error={obsErr} />
@@ -129,7 +132,7 @@ const alertSource = repos.kind === 'supabase' && process.env.VISUAL_CROSSING_API
       series={[{ name: 'High', color: 'var(--series-2)', values: obs.map((o) => o.tMaxF) }, { name: 'Low', color: 'var(--series-1)', values: obs.map((o) => o.tMinF) }]} />
   </Panel>
 
-  <WeatherDemand server:defer territory={g.territory} range={g.range} simulate={simulate}>
+  <WeatherDemand server:defer territory={g.territory} range={g.range} simulate={simulate} area={area?.id}>
     <Skeleton slot="fallback" title="Weather vs. demand" height={340} />
   </WeatherDemand>
   <p class="muted small">See <a href={href('/markets', url)}>Market Intelligence</a> for housing stock. Replacement sales by home age, failure rates and weather-event conversion need Sera data, so they aren't built yet.</p>

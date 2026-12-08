@@ -11,7 +11,9 @@
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "seo:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/seo-refresh.ts",
     "seo:daily": "npm run seo:refresh -- --only=rankings",
+    "gsc:login": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/gsc-login.ts",
     "aeo:refresh": "node --experimental-strip-types --env-file-if-exists=.env scripts/aeo-refresh.ts",
+    "billing:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/billing-refresh.ts",
     "traffic:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/traffic-refresh.ts",
     "snapshot": "node --experimental-strip-types --env-file-if-exists=.env scripts/snapshot.ts",
     "listings:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/listings-refresh.ts",
@@ -24,12 +26,13 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
     "@astrojs/node": "11.1.15",
+    "@aws-sdk/client-dynamodb": "3.1184.0",
     "@aws-sdk/client-s3": "3.1184.0",
+    "@aws-sdk/client-sesv2": "3.1184.0",
     "@supabase/supabase-js": "^2.119.2",
     "astro": "^7.4.13",
-    "jose": "^6.2.18",
-    "@aws-sdk/client-dynamodb": "3.1184.0",
-    "google-auth-library": "10.6.2"
+    "google-auth-library": "10.6.2",
+    "jose": "^6.2.18"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

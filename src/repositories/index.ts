@@ -6,14 +6,15 @@ import { seoRepositoryFrom } from './seo.ts';
 import { trafficRepositoryFrom } from './traffic.ts';
 import { supabaseRepositories } from './supabase.ts';
 import { validateSnapshot, type ReadSnapshot, type SnapshotKind } from '../lib/snapshots.ts';
-import type { ListingsRepository, Repositories, SeoRepository, TrafficRepository } from './types.ts';
+import { mockBillingRepository } from './mock/billing.ts';
+import type { BillingRepository, ListingsRepository, Repositories, SeoRepository, TrafficRepository } from './types.ts';
 
 type HubEnv = Record<string, string | undefined>;
 
 /* A misconfigured live connection surfaces an error in each data panel. */
 export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): Repositories {
   const source = (env?.DATA_SOURCE ?? 'mock').toLowerCase();
-  let base: Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'listings'>;
+  let base: Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'listings' | 'billing'>;
   try {
     if (source === 'mock') base = mockRepositories();
     else if (source === 'supabase') base = supabaseRepositories(env ?? {});
@@ -28,7 +29,8 @@ export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): R
     listings: getListingsRepository(env, read),
     analytics: () => env?.ANALYTICS_DATA_SOURCE === 'snapshot' ? loadSnapshot('analytics', read) : Promise.resolve(null),
     rybbit: () => env?.RYBBIT_DATA_SOURCE === 'snapshot' ? loadSnapshot('rybbit', read) : Promise.resolve(null),
-    aeoTracker: () => env?.SEO_DATA_SOURCE === 'snapshot' ? loadSnapshot('aeo', read) : Promise.resolve(null)
+    aeoTracker: () => env?.SEO_DATA_SOURCE === 'snapshot' ? loadSnapshot('aeo', read) : Promise.resolve(null),
+    billing: getBillingRepository(env, read)
   });
 }
 
@@ -52,6 +54,17 @@ export function getListingsRepository(env: HubEnv | undefined, read?: ReadSnapsh
   if (source === 'mock') return mockListingsRepository();
   if (source === 'snapshot') return { kind: 'snapshot', snapshot: () => loadSnapshot('listings', read) };
   return { kind: 'snapshot', snapshot: () => Promise.reject(new Error(`Unknown LISTINGS_DATA_SOURCE "${source}". Expected "mock" or "snapshot".`)) };
+}
+
+export function getBillingRepository(env: HubEnv | undefined, read?: ReadSnapshot): BillingRepository {
+  const source = (env?.BILLING_DATA_SOURCE ?? 'mock').toLowerCase();
+  if (source === 'mock') return mockBillingRepository();
+  // One read per repository instance (one per request), however many panels ask.
+  let pending: ReturnType<BillingRepository['snapshot']> | null = null;
+  const snapshot = source === 'snapshot'
+    ? () => (pending ??= loadSnapshot('billing', read))
+    : () => Promise.reject(new Error(`Unknown BILLING_DATA_SOURCE "${source}". Expected "mock" or "snapshot".`));
+  return { kind: 'snapshot', snapshot };
 }
 
 async function loadSnapshot<K extends SnapshotKind>(kind: K, read: ReadSnapshot | undefined) {

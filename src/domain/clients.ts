@@ -213,3 +213,56 @@ export function segmentCriteria(raw: Record<string, unknown>): SegmentCriteria {
   };
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as SegmentCriteria;
 }
+
+/* ---- Membership retention (/clients/members). Lists and monthly counts; nothing is sent from the Hub. ---- */
+
+/** One Sera membership with the member's last completed visit. Ids only: contact fields wait on the Sera contact data. */
+export interface MemberRecord {
+  customerId: string;
+  membershipId: string;
+  status: string;
+  planId: string | null;
+  price: number | null;
+  startsAt: string | null;
+  createdAt: string | null;
+  renewsAt: string | null;
+  endsAt: string | null;
+  expiredAt: string | null;
+  lastServiceAt: string | null;
+}
+
+/** What the report is built from: every membership plus the membership events in the mirror. */
+export interface MembershipInput {
+  memberships: MemberRecord[];
+  events: { type: 'membership.created' | 'membership.renewed' | 'membership.expired'; at: string }[];
+  /** First and newest Sera event in the mirror. */
+  since: string | null;
+  asOf: string | null;
+}
+
+export type TuneUpSeason = 'heating' | 'cooling';
+export interface MemberListRow extends MemberRecord {
+  /** The date the row is listed for: renewal or end date, lapse date, or last visit. */
+  at: string | null;
+  /** Why the row is on the list, in words. */
+  reason: string;
+}
+
+export interface MembershipMonth { month: string; activeAtEnd: number; created: number; renewed: number; lapsed: number }
+
+export interface MembershipReport {
+  since: string | null;
+  asOf: string | null;
+  /** Customers with at least one active membership (same rule as the client list). */
+  activeMembers: number;
+  activeMemberships: number;
+  tuneUps: { months: { month: string; season: TuneUpSeason | null }[]; rows: (MemberListRow & { season: TuneUpSeason })[] };
+  expiring30: MemberListRow[];
+  expiring60: MemberListRow[];
+  lapsed90: MemberListRow[];
+  noVisitThisSeason: { season: TuneUpSeason; opened: string; rows: MemberListRow[] };
+  months: MembershipMonth[];
+}
+
+export const MEMBER_LISTS = ['tuneUps', 'expiring30', 'expiring60', 'lapsed90', 'noVisitThisSeason'] as const;
+export type MemberList = (typeof MEMBER_LISTS)[number];
