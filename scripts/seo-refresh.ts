@@ -37,6 +37,7 @@ import {
   parseDomainRank, parseKeywordDifficulty, parseLlm, parseMaps, parseModels, parseOrganic, parseSearchIntent, parseSearchVolume, PATH, pickModel,
   SANDBOX_BASE, type Client
 } from '../src/lib/seo/dataforseo.ts';
+import { extractLinks, linkGraph, urlKey, type PageLinks } from '../src/lib/seo/links.ts';
 import { matchAnswer, ownedDomain } from '../src/lib/seo/match.ts';
 import { auditPage, parseRobots, parseSitemap } from '../src/lib/seo/audit.ts';
 import { keepDates } from '../src/lib/seo/tracking.ts';
@@ -50,6 +51,10 @@ import { datasetCollectionTimes } from '../src/lib/report-freshness.ts';
 const KEEP_DAYS_ALL = 35;
 const KEEP_WEEKS = 26;
 const CRAWL_LIMIT = 300;
+/** Paginated list URLs (`?…_page=2`) fetched for their links per crawl. */
+const PAGED_LIMIT = 200;
+/** Distinct off-site URLs checked for broken links per crawl. */
+const EXTERNAL_LINK_LIMIT = 300;
 const KEYWORD_LOCATION = 'Chicago,Illinois,United States';
 const UA = 'ARR-Intelligence-Hub-Audit/0.1 (+https://alwaysreadyrepair.com)';
 const FREE_STEPS = ['audit', 'search-console'] as const;
@@ -123,7 +128,7 @@ const estimate = paidSteps.reduce((s, k) => s + plan[k].usd, 0);
 
 log(`ARR SEO refresh · ${[...steps].join(', ')}${sandbox ? ' · SANDBOX' : ''}${dryRun ? ' · dry run' : ''}`);
 for (const s of steps) {
-  if (s === 'audit') log(`  audit        free     crawl of ${SITE_DOMAIN} (up to ${CRAWL_LIMIT} pages)`);
+  if (s === 'audit') log(`  audit        free     crawl of ${SITE_DOMAIN} (up to ${CRAWL_LIMIT} pages, following links; ${EXTERNAL_LINK_LIMIT} external link checks)`);
   else if (s === 'search-console') log(`  search-console  free  ${gscProperty}: 16 months by day, top search terms and pages`);
   else log(`  ${s.padEnd(12)} ${String(plan[s].calls).padStart(4)} calls  ~$${plan[s].usd.toFixed(2)}`);
 }
@@ -240,19 +245,82 @@ async function runAudit(): Promise<SiteAudit> {
       return false;
     }
   });
-  // One URL per page: the sitemap may use www while we start from the bare domain.
-  const key = (u: string) => u.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
-  const seen = new Set([key(origin)]);
-  const toCrawl = [`${origin}/`, ...sameSite.filter((u) => !seen.has(key(u)) && (seen.add(key(u)), true))].slice(0, CRAWL_LIMIT);
-  log(`  ${pageUrls.size} sitemap URLs · crawling ${toCrawl.length}`);
-  const pages: AuditPage[] = await pool(toCrawl, 4, async (url, i) => {
-    try {
-      const r = await fetchText(url, i === 0 ? 'follow' : 'manual');
-      return auditPage(url, r.status, /html/i.test(r.type) || !r.type ? r.text : '', { home: i === 0 });
-    } catch (err) {
-      return { url, status: 0, title: null, metaDescription: null, h1Count: 0, wordCount: 0, canonical: null, noindex: false, schemaTypes: [], issues: [issue('fetch-failed', 'high', `Couldn't fetch: ${err instanceof Error ? err.message : String(err)}`)] };
+  // Start from the homepage and the sitemap, then follow internal links, wave by wave: pages reachable only by
+  // links are found too, and every page's links are known for the link checks. urlKey() makes www and bare-domain
+  // URLs one page.
+  const seen = new Set<string>();
+  const fresh = (u: string) => !seen.has(urlKey(u)) && (seen.add(urlKey(u)), true);
+  let queue = [`${origin}/`, ...sameSite].filter(fresh);
+  const crawled: { page: AuditPage; links: PageLinks | null }[] = [];
+  // Paginated lists (`?6767375d_page=2`) are fetched for their links only and those links count as links from the
+  // page without the query, so a post listed on page 2 of the blog isn't reported as an orphan. They aren't audited
+  // as pages of their own: they'd only repeat the first page's title and findings.
+  const pagedSeen = new Set<string>();
+  let pagedFetched = 0;
+  const mergePaged = async (urls: string[]) => {
+    let next = urls.filter((u) => !pagedSeen.has(urlKey(u)) && (pagedSeen.add(urlKey(u)), true));
+    while (next.length && pagedFetched < PAGED_LIMIT) {
+      const batch = next.slice(0, PAGED_LIMIT - pagedFetched);
+      pagedFetched += batch.length;
+      const found = await pool(batch, 4, async (url) => {
+        const r = await fetchText(url, 'manual').catch(() => null);
+        return r && r.status < 300 && /html/i.test(r.type) ? { url, links: extractLinks(r.text, url, SITE_DOMAIN) } : null;
+      });
+      for (const f of found) {
+        const base = f && crawled.find((c) => urlKey(c.page.url) === urlKey(f.url.replace(/\?.*$/, '')));
+        if (!f || !base?.links) continue;
+        const merge = (a: string[], b: string[]) => [...new Map([...a, ...b].map((u) => [urlKey(u), u])).values()];
+        base.links.internal = merge(base.links.internal, f.links.internal);
+        base.links.external = [...new Set([...base.links.external, ...f.links.external])];
+      }
+      next = found.flatMap((f) => f?.links.paged ?? []).filter((u) => !pagedSeen.has(urlKey(u)) && (pagedSeen.add(urlKey(u)), true));
     }
+  };
+  log(`  ${pageUrls.size} sitemap URLs · crawling up to ${CRAWL_LIMIT} pages and following links`);
+  while (queue.length && crawled.length < CRAWL_LIMIT) {
+    const offset = crawled.length;
+    const wave = await pool(queue.slice(0, CRAWL_LIMIT - offset), 4, async (url, i) => {
+      const home = offset + i === 0;
+      try {
+        const r = await fetchText(url, home ? 'follow' : 'manual');
+        const html = /html/i.test(r.type) || !r.type ? r.text : '';
+        return { page: auditPage(url, r.status, html, { home }), links: r.status < 300 && html ? extractLinks(html, url, SITE_DOMAIN) : null };
+      } catch (err) {
+        const page: AuditPage = { url, status: 0, title: null, metaDescription: null, h1Count: 0, wordCount: 0, canonical: null, noindex: false, schemaTypes: [], issues: [issue('fetch-failed', 'high', `Couldn't fetch: ${err instanceof Error ? err.message : String(err)}`)] };
+        return { page, links: null };
+      }
+    });
+    crawled.push(...wave);
+    await mergePaged(wave.flatMap((c) => c.links?.paged ?? []));
+    queue = wave.flatMap((c) => c.links?.internal ?? []).filter(fresh);
+    if (queue.length) log(`  ${queue.length} more pages found by following links`);
+    if (pagedFetched) log(`  ${pagedFetched} paginated list pages read for their links so far`);
+  }
+  const pages = crawled.map((c) => c.page);
+
+  // Off-site links: one status check per distinct URL (HEAD, then GET where HEAD isn't allowed).
+  const externalUrls = [...new Set(crawled.flatMap((c) => c.links?.external ?? []))].slice(0, EXTERNAL_LINK_LIMIT);
+  log(`  checking ${externalUrls.length} external links`);
+  const externalStatus = new Map(await pool(externalUrls, 6, async (url) => {
+    const check = (method: string) => fetch(url, { method, redirect: 'follow', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.body?.cancel().catch(() => {}), r.status));
+    try {
+      const status = await check('HEAD');
+      return [url, status === 403 || status === 405 || status === 501 ? await check('GET') : status] as const;
+    } catch {
+      return [url, 0] as const;
+    }
+  }));
+  const graph = linkGraph(crawled.map((c) => ({ url: c.page.url, status: c.page.status, links: c.links })), {
+    home: `${origin}/`, sitemap: new Set(sameSite.map(urlKey)), external: externalStatus
   });
+  for (const p of pages) {
+    const found = graph.get(p.url);
+    if (!found) continue;
+    p.inlinks = found.inlinks;
+    p.inSitemap = found.inSitemap;
+    p.issues.push(...found.issues);
+  }
+
   // Duplicate titles across pages compete with each other.
   const byTitle = new Map<string, AuditPage[]>();
   for (const p of pages) if (p.title) byTitle.set(p.title, [...(byTitle.get(p.title) ?? []), p]);
@@ -261,7 +329,7 @@ async function runAudit(): Promise<SiteAudit> {
   return {
     crawledAt: new Date().toISOString(), pagesCrawled: pages.length, pagesInSitemap: sitemapFound ? pageUrls.size : null,
     robots: { present: robotsPresent, blockedAiBots: robots.blockedAiBots, sitemapListed: robots.sitemaps.length > 0 },
-    llmsTxt, siteIssues, pages
+    externalLinksChecked: externalUrls.length, llmsTxt, siteIssues, pages
   };
 }
 

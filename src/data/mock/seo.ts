@@ -179,8 +179,11 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
   // ── Site audit. ──
   const issue = (code: string, severity: AuditIssue['severity'], message: string, aeo = false): AuditIssue => ({ code, severity, message, aeo });
   const paths = ['/', '/furnace', '/ac', '/heat-pump', '/boiler', '/maintenance', '/about', '/about/transparent-pricing', '/reviews', '/contact', '/service-area/orland-park', '/service-area/tinley-park', '/blog/furnace-cost-2026', '/blog/heat-pump-vs-furnace', '/financing'];
-  const pages: AuditPage[] = paths.map((path) => {
+  const pages: AuditPage[] = paths.map((path, index) => {
     const issues: AuditIssue[] = [];
+    // Blog posts are linked from the blog index only; everything else is in the menu on every page.
+    const inlinks = path.startsWith('/blog') ? 1 : paths.length - 1 - (index % 3);
+    if (inlinks === 1) issues.push(issue('one-inlink', 'low', 'Only one other page links here.'));
     if (r.next() < 0.3) issues.push(issue('meta-description-missing', 'medium', 'No meta description. Google and AI engines write their own summary.'));
     if (r.next() < 0.15) issues.push(issue('title-too-long', 'low', 'Title is over 60 characters and will be cut off in results.'));
     if (r.next() < 0.12) issues.push(issue('h1-missing', 'medium', 'No H1 heading.'));
@@ -193,7 +196,7 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
       metaDescription: issues.some((i) => i.code === 'meta-description-missing') ? null : 'Upfront HVAC pricing for the south suburbs.',
       h1Count: issues.some((i) => i.code === 'h1-missing') ? 0 : 1,
       wordCount: issues.some((i) => i.code === 'thin-content') ? r.int(120, 290) : r.int(450, 1600),
-      canonical: `https://${SITE_DOMAIN}${path}`, noindex: false,
+      canonical: `https://${SITE_DOMAIN}${path}`, noindex: false, inlinks, inSitemap: true,
       schemaTypes: ['WebPage', ...(path === '/' ? ['HVACBusiness'] : []), ...(issues.some((i) => i.code === 'no-faq-schema') ? [] : path === '/' ? [] : ['FAQPage'])],
       issues
     };

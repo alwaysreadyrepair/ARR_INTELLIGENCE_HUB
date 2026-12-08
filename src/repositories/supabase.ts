@@ -18,6 +18,8 @@ import { createLombardPermitReader } from '../lib/lombard-permits.ts';
 import type { ReadPermits } from '../lib/permit-snapshot.ts';
 import { ACCELA_VERIFIED_AT, accelaPermit, accelaPilot } from '../lib/dupage-accela-permits.ts';
 
+import { readWillCountyHvac } from '../lib/will-county-hvac.ts';
+
 type LiveRepositories = Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker'>;
 type Count = 'exact' | 'planned';
 type AssessorSource = 'cook-assessor' | 'dupage-assessor' | 'will-assessor';
@@ -332,6 +334,19 @@ export function supabaseRepositories(
     demand: { async daily() { return []; } },
     ingestion: { async list() { return []; }, async get() { return null; } },
     propertySync: {
+      willCountyHvac(scope) {
+        return readWillCountyHvac(env, scope, async (propertyKeys, zips) => {
+          const params = new URLSearchParams({
+            select: 'property_key,zip', county: 'ilike.will',
+            property_key: `in.(${propertyKeys.join(',')})`, zip: `in.(${zips.join(',')})`
+          });
+          const { data, total } = await rows<Pick<SnapshotRow, 'property_key' | 'zip'>>(
+            'hub_service_property_snapshot', params, 'exact'
+          );
+          if (total !== data.length) throw new Error('Incomplete Will County parcel match.');
+          return data;
+        });
+      },
       async status() {
         const { data: [row] } = await rows<SyncStatusRow>('hub_sync_status', new URLSearchParams({ select: 'refresh_needed,snapshot_rows,last_refreshed_at', limit: '1' }));
         if (!row) throw new Error('Hub sync status is unavailable.');

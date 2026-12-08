@@ -71,6 +71,12 @@ After either municipal permit release or the service-area property snapshot chan
 
 Publish each summary to `<environment>/permits/<issuer>/releases/<permitRelease>/service-area-hvac.json`, using the same conditional writes as for Cook. Verify the separate counts and date ranges on Overview and Market Intelligence, then select the DuPage and Will filters to check their scope. Will currently has public records lookups and lacks a reconciled issued-permit export for its active service area. The Hub uses an unavailable state for Will pending an issuer-level export with a defined period and matching parcel or site address.
 
+### Refresh the Will County HVAC subtotal
+
+The Hub rematches the reviewed Will County Land Use permits against the active service-area parcel snapshot each time Overview or Market Intelligence loads. A property refresh requires no separate permit job or republication. The match requires the exact full county PIN and ZIP, including leading zeros and unit suffixes.
+
+Store reviewed county-issued standalone residential HVAC records in the private snapshot bucket at `<environment>/permits/will-county/issued-residential-hvac.json`. The object has `version: 1`, a `reviewedOn` calendar date and `records` with `permit`, `pin`, `zip` and `issuedOn` strings. Use one row per county permit with an explicit issue date, including permits that currently have no exact parcel match. A new county records review can replace the object using the previous object's ETag. Village records have separate issuers and stay outside this subtotal.
+
 ## Cognito users
 
 Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` groups. These roles currently see the same read-only pages. Copy approved user email addresses and role assignments from the existing ARR identity source into the new pool using the `CognitoUserPoolId` output. Existing passwords and sessions are replaced with a new Cognito invitation and sign-in. Test an authorized user and an account with no ARR group before cutover. The production template requires authenticator MFA for every staff role.

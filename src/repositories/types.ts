@@ -22,6 +22,7 @@ import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
 import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
 import type { ClientDetail, ClientOverview, ClientQuery, ClientSummary } from '../domain/clients.ts';
+import type { WillCountyHvacCoverage } from '../lib/will-county-hvac.ts';
 
 export interface Page<T> {
   items: T[];
@@ -121,6 +122,7 @@ export interface IngestionRepository {
 }
 
 export interface PropertySyncRepository {
+  willCountyHvac(scope: { territory?: string; source?: string }): Promise<WillCountyHvacCoverage | null>;
   status(): Promise<{ refreshNeeded: boolean; snapshotRows: number; lastRefreshedAt: string | null }>;
   runs(): Promise<{ id: string; status: string; requestedBy: string | null; startedAt: string; finishedAt: string | null; rowsAfter: number | null }[]>;
   queue(requestedBy: string): Promise<{ id: string; alreadyQueued: boolean }>;
