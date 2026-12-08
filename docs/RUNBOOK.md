@@ -83,6 +83,15 @@ Cognito is invite-only with the `viewer`, `analyst`, `operator` and `admin` grou
 
 For offboarding, disable the Cognito user and revoke their sessions. An already-issued access token can remain valid in the Hub until its 15-minute expiry. Recover a password through Cognito or an AWS administrator.
 
+## Internal alert email
+
+The Hub emails ARR staff only, through Amazon SES (`src/lib/alerts/`). The rules are in code, not config: every recipient and the sender must be plain `@arrhvac.com` addresses (one outside address refuses the whole send), and nothing is sent between 21:00 and 07:00 Chicago. Every attempt (sent, held for quiet hours, refused, failed, not set up) is written to the `AlertLogTable` DynamoDB table and shown on `/settings/alerts`, where admins can send a test.
+
+To turn it on:
+1. Verify the `arrhvac.com` domain identity in SES in the stack's Region (DKIM records in DNS) and request production access, so SES can send to unverified inboxes.
+2. Deploy the stack with `AlertFromAddress` (for example `hub-alerts@arrhvac.com`) and `AlertRecipients` (comma-separated `@arrhvac.com` addresses; decision 8 in the Dec 8 handoff). The web role may call `ses:SendEmail` only on that identity with an `@arrhvac.com` sender.
+3. Open `/settings/alerts`, send a test alert during the day, and check it arrives and is logged as Sent.
+
 ## ARR AEO tracker
 
 Under SEO & AEO, **AEO tracker** monitors `alwaysreadyrepair.com`. An administrator can run free crawler and readiness checks directly from the report. Those immediate results are shown on the current page. Published results and answer history use the independent `<environment>/aeo/snapshot.json` object.

@@ -67,6 +67,16 @@ Parameters:
     Default: ''
     AllowedPattern: '^$|^G-[A-Z0-9]{6,}$'
     Description: Optional GA4 web Measurement ID for server-side Hub lead events.
+  AlertFromAddress:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9._%+-]+@arrhvac\.com$'
+    Description: Optional sender for internal Hub alert email. Must be an @arrhvac.com address verified in SES.
+  AlertRecipients:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^([A-Za-z0-9._%+-]+@arrhvac\.com)(,[A-Za-z0-9._%+-]+@arrhvac\.com)*$'
+    Description: Optional comma-separated @arrhvac.com recipients for internal Hub alerts. The app refuses any other domain too.
   Ga4LeadApiSecretArn:
     Type: String
     Default: ''
@@ -191,6 +201,8 @@ Conditions:
   HasWeatherSecret: !Not [!Equals [!Ref WeatherProviderSecretArn, '']]
   HasGoogleMapsSecret: !Not [!Equals [!Ref GoogleMapsSecretArn, '']]
   HasGa4LeadApiSecret: !Not [!Equals [!Ref Ga4LeadApiSecretArn, '']]
+  HasAlertSender: !Not [!Equals [!Ref AlertFromAddress, '']]
+  HasAlertRecipients: !Not [!Equals [!Ref AlertRecipients, '']]
   HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret, !Condition HasGoogleMapsSecret, !Condition HasGa4LeadApiSecret]
   SchedulingEnabled: !Equals [!Ref EnableRefreshSchedules, 'true']
 Resources:
@@ -219,6 +231,24 @@ Resources:
           Projection:
             ProjectionType: INCLUDE
             NonKeyAttributes: [leaseUntil]
+      SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+  AlertLogTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Logs every internal alert email the Hub attempts (sent, held for quiet hours, refused, failed).
+        must: Keep alert history separate from leads and reporting data; written and read only by the web role.
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: scope, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: scope, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
       SSESpecification: { SSEEnabled: true }
       PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
   SnapshotBucket:
@@ -500,6 +530,16 @@ Resources:
                 Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:ConditionCheckItem', 'dynamodb:UpdateItem', 'dynamodb:Query']
                 Resource: !GetAtt LeadsTable.Arn
               - { Effect: Allow, Action: 'dynamodb:Query', Resource: !Sub '${LeadsTable.Arn}/index/LeadDeliveryIndex' }
+        - PolicyName: InternalAlertEmail
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - { Effect: Allow, Action: ['dynamodb:PutItem', 'dynamodb:Query'], Resource: !GetAtt AlertLogTable.Arn }
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/arrhvac.com'
+                Condition:
+                  StringLike: { 'ses:FromAddress': '*@arrhvac.com' }
         - PolicyName: ReadReports
           PolicyDocument:
             Version: '2012-10-17'
@@ -583,6 +623,9 @@ Resources:
             - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
             - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
             - { Name: LEADS_TABLE, Value: !Ref LeadsTable }
+            - { Name: ALERT_LOG_TABLE, Value: !Ref AlertLogTable }
+            - !If [HasAlertSender, { Name: ALERT_FROM, Value: !Ref AlertFromAddress }, !Ref 'AWS::NoValue']
+            - !If [HasAlertRecipients, { Name: ALERT_RECIPIENTS, Value: !Ref AlertRecipients }, !Ref 'AWS::NoValue']
             - !If [HasGa4LeadApiSecret, { Name: GA4_LEAD_MEASUREMENT_ID, Value: !Ref Ga4LeadMeasurementId }, !Ref 'AWS::NoValue']
             - { Name: SEO_DATA_SOURCE, Value: snapshot }
             - { Name: TRAFFIC_DATA_SOURCE, Value: snapshot }
