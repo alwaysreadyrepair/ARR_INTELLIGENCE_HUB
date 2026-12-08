@@ -32,3 +32,14 @@ test('vault: keys are per run, by day, and a tampered file is rejected', () => {
   assert.throws(() => decodeVault(encodeVault(doc as never)), /don't match its count/);
   assert.throws(() => decodeVault(Buffer.from('nope')), /not gzipped JSON/);
 });
+
+test('restore batches cover every row once, in vault table order', async () => {
+  const { restoreBatches } = await import('./vault.ts');
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ i }));
+  const doc = { version: 1 as const, takenAt: '2026-12-08T00:00:00Z', environment: 'staging', tables: {
+    'crm.sera_records': { count: 5, rows: rows(5) }, 'public.sera_events': { count: 0, rows: [] }, 'public.sera_customers': { count: 2, rows: rows(2) }
+  } };
+  const batches = [...restoreBatches(doc, 2)];
+  assert.deepEqual(batches.map(([t, r]) => `${t}:${r.length}`), ['crm.sera_records:2', 'crm.sera_records:2', 'crm.sera_records:1', 'public.sera_customers:2']);
+  assert.throws(() => [...restoreBatches(doc, 0)]);
+});

@@ -10,6 +10,8 @@ import { rng } from '../../lib/rng.ts';
 const DAY = 86_400_000;
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const MEMBERSHIP_PRICE = 199;
+/** Sera sends service categories as ids only; the mock uses readable stand-ins. */
+const CATEGORIES = ['svccat_mock_furnace_repair', 'svccat_mock_ac_repair', 'svccat_mock_tune_up', 'svccat_mock_install', 'svccat_mock_water_heater'] as const;
 
 export function buildMockClients(now: Date, count = 240): ClientDetail[] {
   const r = rng(2026);
@@ -34,7 +36,7 @@ export function buildMockClients(now: Date, count = 240): ClientDetail[] {
     for (let j = 0; j < jobs; j++) {
       const jobId = id('job');
       const windowStart = t + r.int(1, 10) * DAY;
-      const appt: ClientAppointment = { id: id('appt'), jobId, status: 'scheduled', windowStart: at(windowStart), completedAt: null, cancelledAt: null, technicians: r.int(1, 2) };
+      const appt: ClientAppointment = { id: id('appt'), jobId, category: r.pick(CATEGORIES), status: 'scheduled', windowStart: at(windowStart), completedAt: null, cancelledAt: null, technicians: r.int(1, 2) };
       appointments.push(appt);
       if (r.next() < 0.3) push(windowStart - 2 * DAY, 'appointment.rescheduled', { jobId });
       if (windowStart > now.getTime()) { t = windowStart; continue; }

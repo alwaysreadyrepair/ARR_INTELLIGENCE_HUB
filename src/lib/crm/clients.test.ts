@@ -43,3 +43,22 @@ test('contact details are dropped for roles that may not see them', async () => 
   assert.deepEqual(forRole(c, 'operator').contact, c.contact);
   assert.deepEqual(forRole(c, 'admin').contact, c.contact);
 });
+
+test('weeks start on Monday in Chicago, and cohort returns stay null until observable', async () => {
+  const { weekOf, monthOf } = await import('./clients.ts');
+  assert.equal(weekOf('2026-11-20T06:00:00Z'), '2026-11-16'); // Friday 00:00 CST
+  assert.equal(weekOf('2026-11-23T05:59:00Z'), '2026-11-16'); // Sunday 23:59 CST
+  assert.equal(weekOf('2026-11-23T06:00:00Z'), '2026-11-23'); // Monday 00:00 CST
+  assert.equal(monthOf('2026-12-01T05:00:00Z'), '2026-11-01'); // still Nov 30 in Chicago
+
+  const { clients } = mockRepositories(now);
+  const a = await clients.analytics();
+  const o = await clients.overview();
+  assert.equal(a.revenue.paidTotal, o.paidTotal);
+  assert.equal(a.weeks.reduce((n, w) => n + w.newClients, 0), o.clients);
+  const last = a.cohorts.at(-1)!;
+  assert.equal(last.returned.m1, null, 'the newest cohort cannot have a 1-month return rate yet');
+  assert.ok(a.cohorts.every((c) => c.returned.soFar <= c.clients));
+  const zip = await clients.byZip();
+  assert.equal(zip.zips.reduce((n, z) => n + z.clients, 0), o.clients);
+});

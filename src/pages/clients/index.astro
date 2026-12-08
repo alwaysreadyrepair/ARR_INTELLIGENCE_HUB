@@ -4,11 +4,12 @@
 import Shell from '../../components/layout/Shell.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Kpi from '../../components/ui/Kpi.astro';
+import ClientTabs from '../../components/clients/ClientTabs.astro';
 import { load, hasData } from '../../lib/load.ts';
 import { enumParam, href, intParam } from '../../lib/filters.ts';
 import { date, num, relative, usd } from '../../lib/format.ts';
-import { forRole, share } from '../../lib/crm/clients.ts';
-import { CLIENT_FLAGS, CLIENT_SORTS, type ClientQuery } from '../../domain/clients.ts';
+import { canEditLayer, forRole, share } from '../../lib/crm/clients.ts';
+import { CLIENT_FLAGS, CLIENT_SORTS, normalizeTag, type ClientQuery } from '../../domain/clients.ts';
 
 const { repos, now, simulate, user } = Astro.locals;
 const url = Astro.url;
@@ -20,18 +21,21 @@ const q: ClientQuery = {
   q: url.searchParams.get('q')?.trim().slice(0, 80) || undefined,
   membership: enumParam(url, 'membership', MEMBERSHIPS),
   flag: enumParam(url, 'flag', CLIENT_FLAGS),
+  tag: normalizeTag(url.searchParams.get('tag')) ?? undefined,
   sort: enumParam(url, 'sort', CLIENT_SORTS) ?? 'lastSeen',
   dir: url.searchParams.get('dir') === 'asc' ? 'asc' : 'desc',
   page: intParam(url, 'page', 1, 10000) ?? 1,
   pageSize: 50
 };
 
-const [overview, result] = await Promise.all([
+const canWrite = canEditLayer(user, repos.kind);
+const [overview, result, tagCounts] = await Promise.all([
   load(() => repos.clients.overview(), { simulate, now, asOf: (o) => o.asOf, staleKind: 'clients', isEmpty: (o) => o.clients === 0 }),
   load(async () => {
     const p = await repos.clients.search(q);
     return { ...p, items: p.items.map((c) => forRole(c, user.role)) };
-  }, { simulate, now, isEmpty: (p) => p.total === 0 })
+  }, { simulate, now, isEmpty: (p) => p.total === 0 }),
+  repos.clients.tagCounts().catch(() => [])
 ]);
 const o = hasData(overview) ? overview.data : null;
 const err = overview.status === 'error' ? overview.message : undefined;
@@ -40,12 +44,13 @@ const pages = page ? Math.max(1, Math.ceil(page.total / page.pageSize)) : 1;
 const keep = Object.fromEntries(url.searchParams);
 const sortHref = (key: (typeof CLIENT_SORTS)[number]) => href('/clients', url, { ...keep, sort: key, dir: q.sort === key && q.dir === 'desc' ? 'asc' : 'desc', page: undefined });
 const pageHref = (n: number) => href('/clients', url, { ...keep, page: n > 1 ? n : undefined });
-const chipHref = (k: 'membership' | 'flag', v?: string) => href('/clients', url, { ...keep, [k]: v, page: undefined });
+const chipHref = (k: 'membership' | 'flag' | 'tag', v?: string) => href('/clients', url, { ...keep, [k]: v, page: undefined });
 const arrow = (key: string) => (q.sort === key ? (q.dir === 'asc' ? ' ↑' : ' ↓') : '');
 const span = o?.since ? `since ${date(o.since)}` : '';
 const memberShare = o ? share(o.activeMembers, o.clients) : null;
 ---
 <Shell title="Clients" question="Every ARR client Sera has told us about: who's a member, who has an open quote, and what they've paid." filters={{}}>
+  <ClientTabs active="list" />
   <p class="muted small">Read-only copy of Sera, which stays the system of record. Counts cover what Sera has sent {span || 'so far'}, not earlier history. Amounts are ARR-internal.</p>
 
   <div class="grid cols-4">
@@ -56,7 +61,7 @@ const memberShare = o ? share(o.activeMembers, o.clients) : null;
   </div>
 
   <form class="panel-lite filters" method="get" action="/clients">
-    {['membership', 'flag', 'sort', 'dir', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
+    {['membership', 'flag', 'tag', 'sort', 'dir', 'simulate'].map((k) => url.searchParams.get(k) && <input type="hidden" name={k} value={url.searchParams.get(k)!} />)}
     <label class="grow">Sera customer ID
       <input type="search" name="q" value={q.q ?? ''} placeholder="cust_…" autocomplete="off" spellcheck="false" />
     </label>
@@ -70,9 +75,27 @@ const memberShare = o ? share(o.activeMembers, o.clients) : null;
         <a href={chipHref('flag')} class:list={{ on: !q.flag }}>Any activity</a>
         {CLIENT_FLAGS.map((f) => <a href={chipHref('flag', f)} class:list={{ on: q.flag === f }}>{FLAG_LABEL[f]}</a>)}
       </div>
+      {(tagCounts.length > 0 || q.tag) && (
+        <div class="chips" aria-label="Hub tags">
+          <a href={chipHref('tag')} class:list={{ on: !q.tag }}>Any tag</a>
+          {q.tag && !tagCounts.some((t) => t.tag === q.tag) && <a href={chipHref('tag', q.tag)} class="on">{q.tag} · 0</a>}
+          {tagCounts.map((t) => <a href={chipHref('tag', t.tag)} class:list={{ on: q.tag === t.tag }}>{t.tag} · {num(t.clients)}</a>)}
+        </div>
+      )}
     </div>
-    {(q.q || q.membership || q.flag) && <a class="btn ghost" href={href('/clients', url, {})}>Clear filters</a>}
+    {(q.q || q.membership || q.flag || q.tag) && <a class="btn ghost" href={href('/clients', url, {})}>Clear filters</a>}
   </form>
+
+  {canWrite && (q.q || q.membership || q.flag || q.tag) && (
+    <form class="panel-lite save-seg" method="post" action="/segments">
+      <input type="hidden" name="action" value="save" />
+      {(['q', 'membership', 'flag', 'tag', 'sort', 'dir'] as const).map((k) => q[k] && <input type="hidden" name={k} value={String(q[k])} />)}
+      <label class="grow">Save these filters as a segment
+        <input name="name" required maxlength="80" placeholder="e.g. Members with an open quote" autocomplete="off" />
+      </label>
+      <button class="btn" type="submit">Save segment</button>
+    </form>
+  )}
 
   <Panel title="Client list" subtitle={page ? `${num(page.total)} ${page.total === 1 ? 'client' : 'clients'}` : undefined} result={result} source={SOURCE} emptyText="No clients match these filters." flush>
     <div class="table-wrap">
@@ -127,6 +150,7 @@ const memberShare = o ? share(o.activeMembers, o.clients) : null;
   .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
   .grow { flex: 1 1 260px; }
   .chip-rows { display: grid; gap: 8px; flex-basis: 100%; }
+  .save-seg { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
   .tag { margin-left: 6px; }
   .tag.warn { color: var(--serious); }
   .pager { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px 4px; }

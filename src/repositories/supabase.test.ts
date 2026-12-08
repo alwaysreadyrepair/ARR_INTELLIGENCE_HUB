@@ -189,7 +189,7 @@ test('client search posts its filters to the clients RPC and a malformed id neve
     const url = new URL(String(input));
     assert.equal(url.pathname, '/rest/v1/rpc/hub_clients_search');
     assert.deepEqual(JSON.parse(String(init?.body)), {
-      p_q: 'cust_ab', p_membership: 'active', p_flag: 'openQuote', p_sort: 'paid', p_dir: 'desc', p_page: 2, p_page_size: 25
+      p_q: 'cust_ab', p_membership: 'active', p_flag: 'openQuote', p_sort: 'paid', p_dir: 'desc', p_page: 2, p_page_size: 25, p_tag: null
     });
     return Response.json({ items: [{ id: 'cust_abcdefgh12', paidTotal: '120.50', openQuoteValue: 0 }], total: 26, page: 2, pageSize: 25 });
   });

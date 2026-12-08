@@ -1,0 +1,105 @@
+---
+/* Saved segments: named sets of client-list filters. A segment stores the filters, not a member list, so each
+ * count below is re-run against the mirror on every visit. Hub-owned; nothing here is sent to Sera. */
+import Shell from '../components/layout/Shell.astro';
+import Panel from '../components/ui/Panel.astro';
+import ClientTabs from '../components/clients/ClientTabs.astro';
+import { load } from '../lib/load.ts';
+import { href } from '../lib/filters.ts';
+import { date, num } from '../lib/format.ts';
+import { canEditLayer } from '../lib/crm/clients.ts';
+import { DuplicateSegment, segmentCriteria, type ClientSegment, type SegmentCriteria } from '../domain/clients.ts';
+
+const { repos, now, simulate, user } = Astro.locals;
+const url = Astro.url;
+const request = Astro.request;
+const SOURCE = repos.kind === 'supabase' ? 'Hub segments · Supabase client mirror' : 'Mock segments (in memory)';
+const canWrite = canEditLayer(user, repos.kind);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+let formError = '';
+if (request.method === 'POST') {
+  if (request.headers.get('origin') !== url.origin) return new Response('Submit the form from the Hub.', { status: 403 });
+  if (!canWrite) return new Response('Segments are saved by operators and administrators.', { status: 403 });
+  const form = await request.formData().catch(() => undefined);
+  const action = String(form?.get('action') ?? '');
+  const author = { id: user.id, name: user.name };
+  try {
+    if (action === 'save') {
+      const name = String(form?.get('name') ?? '').trim();
+      if (!name || name.length > 80) throw new RangeError('Give the segment a name of 1 to 80 characters.');
+      const criteria = segmentCriteria(Object.fromEntries([...(form?.entries() ?? [])].map(([k, v]) => [k, String(v)])));
+      if (Object.keys(criteria).filter((k) => k !== 'sort' && k !== 'dir').length === 0) throw new RangeError('Pick at least one filter on the client list before saving a segment.');
+      const seg = await repos.clients.saveSegment(name, criteria, author);
+      return Astro.redirect(`/segments?saved=${encodeURIComponent(seg.id)}`, 303);
+    }
+    if (action === 'delete') {
+      const id = String(form?.get('id') ?? '');
+      if (!UUID.test(id)) throw new RangeError('Unknown segment.');
+      await repos.clients.deleteSegment(id, author);
+      return Astro.redirect('/segments?deleted=1', 303);
+    }
+    return new Response('Unknown action.', { status: 400 });
+  } catch (e) {
+    const known = e instanceof RangeError || e instanceof DuplicateSegment;
+    Astro.response.status = e instanceof DuplicateSegment ? 409 : known ? 400 : 503;
+    formError = known ? (e as Error).message : 'The change could not be saved. Try again.';
+  }
+}
+
+const FLAG = { openQuote: 'open quote', failedPayment: 'failed payment', renewingSoon: 'renews in 30 days' } as const;
+const MEMBER = { active: 'members', expired: 'expired members', none: 'no membership' } as const;
+const describe = (c: SegmentCriteria) => [
+  c.membership && MEMBER[c.membership],
+  c.flag && FLAG[c.flag],
+  c.tag && `tagged “${c.tag}”`,
+  c.q && `ID contains “${c.q}”`
+].filter(Boolean).join(' · ') || 'all clients';
+const listHref = (c: SegmentCriteria) => href('/clients', url, { q: c.q, membership: c.membership, flag: c.flag, tag: c.tag, sort: c.sort, dir: c.dir });
+
+const result = await load(async () => {
+  const segments = await repos.clients.segments();
+  const counts = await Promise.all(segments.map((s) => repos.clients.search({ ...s.criteria, page: 1, pageSize: 1 }).then((p) => p.total, () => null)));
+  return segments.map((s, i) => ({ ...s, clients: counts[i] ?? null }));
+}, { simulate, now, isEmpty: (xs) => xs.length === 0 });
+const rows: (ClientSegment & { clients: number | null })[] = result.status === 'ok' || result.status === 'stale' ? result.data : [];
+const saved = url.searchParams.get('saved');
+---
+<Shell title="Segments" question="Which saved groups of clients do we keep coming back to, and how many are in each today?" filters={{}}>
+  <ClientTabs active="segments" />
+  {formError && <p class="error" role="alert">{formError}</p>}
+  {saved && !formError && <p class="ok" role="status">Segment saved.</p>}
+  {url.searchParams.get('deleted') && !formError && <p class="ok" role="status">Segment deleted.</p>}
+
+  <Panel title="Saved segments" subtitle={rows.length ? `${num(rows.length)} ${rows.length === 1 ? 'segment' : 'segments'}` : undefined} result={result} source={SOURCE}
+    emptyText={canWrite ? 'No segments yet. Filter the client list, then use “Save these filters as a segment”.' : 'No segments yet. Operators and administrators can save one from the client list.'} flush>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Segment</th><th>Filters</th><th class="num">Clients now</th><th>Saved</th>{canWrite && <th><span class="visually-hidden">Actions</span></th>}</tr></thead>
+        <tbody>
+          {rows.map((s) => (
+            <tr class:list={{ fresh: s.id === saved }}>
+              <td><a href={listHref(s.criteria)}>{s.name}</a></td>
+              <td class="small">{describe(s.criteria)}</td>
+              <td class="num">{s.clients == null ? <span class="muted" title="The count could not be run">—</span> : num(s.clients)}</td>
+              <td class="small"><span class="muted">{s.author} · {date(s.createdAt)}</span></td>
+              {canWrite && <td class="num">
+                <form method="post" action="/segments"><input type="hidden" name="action" value="delete" /><input type="hidden" name="id" value={s.id} />
+                  <button class="btn ghost" type="submit" aria-label={`Delete segment ${s.name}`}>Delete</button></form>
+              </td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </Panel>
+  <p class="muted small">A segment keeps its filters, not a list of members, so the count changes as Sera sends new events. Deleting a segment doesn't touch any client. Tags and segments live in the Hub only; Sera never sees them.</p>
+</Shell>
+
+<style>
+  .error { color: var(--serious); }
+  .ok { color: var(--text-2); }
+  .fresh td { background: var(--surface-2); }
+  form { margin: 0; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+</style>

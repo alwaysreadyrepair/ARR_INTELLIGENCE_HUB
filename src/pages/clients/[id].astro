@@ -1,18 +1,51 @@
 ---
-/* One client: what Sera has told us about them, newest first. Read-only; changes happen in Sera. */
+/* One client: what Sera has told us about them, newest first. Sera's data is read-only here; changes happen in Sera.
+ * Notes and tags are the Hub's own layer, stored apart from the mirror and never sent to Sera. */
 import Shell from '../../components/layout/Shell.astro';
 import Panel from '../../components/ui/Panel.astro';
 import Kpi from '../../components/ui/Kpi.astro';
 import { load, hasData, type Loaded } from '../../lib/load.ts';
 import { href } from '../../lib/filters.ts';
 import { date, dateTime, num, relative, usd } from '../../lib/format.ts';
-import { canSeeClientContact, forRole } from '../../lib/crm/clients.ts';
-import { EVENT_LABEL, isClientId } from '../../domain/clients.ts';
+import { canEditLayer, canSeeClientContact, forRole } from '../../lib/crm/clients.ts';
+import { EVENT_LABEL, NOTE_MAX, isClientId, normalizeTag, type ClientLayer } from '../../domain/clients.ts';
 
 const { repos, now, simulate, user } = Astro.locals;
 const url = Astro.url;
+const request = Astro.request;
 const id = Astro.params.id ?? '';
 const SOURCE = repos.kind === 'supabase' ? 'Sera webhooks · Supabase client mirror' : 'Mock clients (demo data)';
+const LAYER_SOURCE = repos.kind === 'supabase' ? 'Hub notes and tags · Supabase (not sent to Sera)' : 'Mock notes and tags (in memory)';
+const canWrite = canEditLayer(user, repos.kind);
+const self = `/clients/${encodeURIComponent(id)}`;
+
+let formError = '';
+if (request.method === 'POST') {
+  if (request.headers.get('origin') !== url.origin) return new Response('Submit the form from the Hub.', { status: 403 });
+  if (!canWrite) return new Response('Notes and tags are for operators and administrators.', { status: 403 });
+  if (!isClientId(id)) return new Response('Unknown client.', { status: 404 });
+  const form = await request.formData().catch(() => undefined);
+  const action = String(form?.get('action') ?? '');
+  const author = { id: user.id, name: user.name };
+  try {
+    if (action === 'note') {
+      const body = String(form?.get('body') ?? '').trim();
+      if (!body || body.length > NOTE_MAX) throw new RangeError(`Write a note of 1 to ${num(NOTE_MAX)} characters.`);
+      await repos.clients.addNote(id, body, author);
+      return Astro.redirect(`${self}?saved=note#layer`, 303);
+    }
+    if (action === 'tag' || action === 'untag') {
+      const tag = normalizeTag(String(form?.get('tag') ?? ''));
+      if (!tag) throw new RangeError('A tag is 1 to 32 lower-case letters, digits, spaces or hyphens.');
+      await repos.clients.setTag(id, tag, action === 'tag', author);
+      return Astro.redirect(`${self}?saved=tag#layer`, 303);
+    }
+    return new Response('Unknown action.', { status: 400 });
+  } catch (e) {
+    Astro.response.status = e instanceof RangeError ? 400 : 503;
+    formError = e instanceof RangeError ? e.message : 'The change could not be saved. Try again.';
+  }
+}
 
 const result = await load(async () => {
   if (!isClientId(id)) return null;
@@ -20,6 +53,10 @@ const result = await load(async () => {
   return d && { ...d, summary: forRole(d.summary, user.role) };
 }, { simulate, now, isEmpty: (d) => d == null, asOf: (d) => d?.summary.lastSeenAt ?? null });
 if (result.status === 'empty') Astro.response.status = 404;
+const layer = await load<ClientLayer>(() => repos.clients.layer(id), { simulate, now, isEmpty: () => false });
+const notes = layer.status === 'ok' || layer.status === 'stale' ? layer.data.notes : [];
+const tags = layer.status === 'ok' || layer.status === 'stale' ? layer.data.tags : [];
+const layerError = layer.status === 'error' ? layer.message : '';
 
 const d = hasData(result) ? result.data : null;
 const s = d?.summary;
@@ -61,6 +98,41 @@ const actor = (a: string | null, via: string | null) => [a, via?.replace('_', ' 
       </Panel>
 
       <div class="stack">
+        <Panel title="Tags and notes" subtitle="The Hub's own layer; Sera never sees it" source={LAYER_SOURCE}>
+          <div id="layer"></div>
+          {formError && <p class="error small" role="alert">{formError}</p>}
+          {layerError && <p class="error small" role="alert">Tags and notes didn't load: {layerError}</p>}
+          <ul class="tags" aria-label="Tags">
+            {tags.length === 0 && <li class="muted small">No tags.</li>}
+            {tags.map((t) => (
+              <li class="tagchip">
+                <a href={href('/clients', url, { tag: t.tag })} title={`Added by ${t.author}, ${date(t.at)}`}>{t.tag}</a>
+                {canWrite && <form method="post" action={self}><input type="hidden" name="action" value="untag" /><input type="hidden" name="tag" value={t.tag} /><button class="x" type="submit" aria-label={`Remove tag ${t.tag}`}>×</button></form>}
+              </li>
+            ))}
+          </ul>
+          {canWrite && (
+            <form class="inline" method="post" action={self}>
+              <input type="hidden" name="action" value="tag" />
+              <input name="tag" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9 \-]{0,31}" placeholder="Add a tag, e.g. vip" aria-label="New tag" autocomplete="off" />
+              <button class="btn" type="submit">Add tag</button>
+            </form>
+          )}
+          {contactRole ? <>
+            {canWrite && (
+              <form class="note-form" method="post" action={self}>
+                <input type="hidden" name="action" value="note" />
+                <label class="small">Add a note<textarea name="body" rows="3" required maxlength={NOTE_MAX}></textarea></label>
+                <button class="btn primary" type="submit">Save note</button>
+              </form>
+            )}
+            <ol class="notes">
+              {notes.length === 0 && <li class="muted small">No notes yet.</li>}
+              {notes.map((n) => <li><p>{n.body}</p><span class="muted small">{n.author} · <span title={dateTime(n.at)}>{relative(n.at, now)}</span></span></li>)}
+            </ol>
+          </> : <p class="muted small">Notes are visible to operators and administrators.</p>}
+        </Panel>
+
         <Panel title="Contact" source={SOURCE}>
           {contactRole
             ? s.contact
@@ -84,8 +156,8 @@ const actor = (a: string | null, via: string | null) => [a, via?.replace('_', ' 
 
     <Panel title="Appointments" result={part(d!.appointments)} source={SOURCE} emptyText="No appointment events." flush>
       <div class="table-wrap"><table>
-        <thead><tr><th>Window</th><th>Status</th><th>Job</th><th class="num">Technicians</th></tr></thead>
-        <tbody>{d!.appointments.map((a) => <tr><td>{dateTime(a.windowStart)}</td><td>{a.status}{a.completedAt && <span class="muted small"> · {dateTime(a.completedAt)}</span>}</td><td class="mono small">{a.jobId ?? '—'}</td><td class="num">{num(a.technicians)}</td></tr>)}</tbody>
+        <thead><tr><th>Window</th><th>Status</th><th>Service category</th><th>Job</th><th class="num">Technicians</th></tr></thead>
+        <tbody>{d!.appointments.map((a) => <tr><td>{dateTime(a.windowStart)}</td><td>{a.status}{a.completedAt && <span class="muted small"> · {dateTime(a.completedAt)}</span>}</td><td class="mono small" title={a.category ?? undefined}>{a.category ? `…${a.category.slice(-6)}` : '—'}</td><td class="mono small">{a.jobId ?? '—'}</td><td class="num">{num(a.technicians)}</td></tr>)}</tbody>
       </table></div>
     </Panel>
 
@@ -119,4 +191,18 @@ const actor = (a: string | null, via: string | null) => [a, via?.replace('_', ' 
   .facts dd { margin: 0; }
   .tag.warn { color: var(--serious); margin-left: 6px; }
   table td:first-child, table th:first-child { padding-left: 18px; }
+  .tags { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .tagchip { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 4px 2px 8px; background: var(--surface-2); font-size: var(--fs-sm); }
+  .tagchip form { display: inline; margin: 0; }
+  .x { background: none; border: 0; color: var(--text-2); cursor: pointer; padding: 0 4px; font-size: var(--fs-sm); }
+  .x:hover { color: var(--text); }
+  .inline { display: flex; gap: 8px; margin-bottom: 14px; }
+  .inline input { flex: 1; min-width: 0; }
+  .note-form { display: grid; gap: 8px; margin-bottom: 12px; justify-items: start; }
+  .note-form label { display: grid; gap: 4px; width: 100%; }
+  .note-form textarea { width: 100%; resize: vertical; font: inherit; }
+  .notes { list-style: none; margin: 0; padding: 0; max-height: 20rem; overflow-y: auto; }
+  .notes li { border-top: 1px solid var(--border); padding: 8px 0; }
+  .notes p { margin: 0 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .error { color: var(--serious); }
 </style>

@@ -39,6 +39,8 @@ export interface ClientQuery {
   q?: string;
   membership?: MembershipState;
   flag?: ClientFlag;
+  /** A Hub tag (Hub-owned, never sent to Sera). */
+  tag?: string;
   sort?: ClientSort;
   dir?: 'asc' | 'desc';
   page?: number;
@@ -76,7 +78,7 @@ export interface ClientTimelineEvent {
   detail: string | null;
 }
 
-export interface ClientAppointment { id: string; jobId: string | null; status: string; windowStart: string | null; completedAt: string | null; cancelledAt: string | null; technicians: number }
+export interface ClientAppointment { id: string; jobId: string | null; category: string | null; status: string; windowStart: string | null; completedAt: string | null; cancelledAt: string | null; technicians: number }
 export interface ClientQuote { id: string; jobId: string | null; status: string; total: number | null; proposedAt: string | null; acceptedAt: string | null }
 export interface ClientInvoice { id: string; jobId: string | null; status: string | null; total: number | null; paidAt: string | null; membershipId: string | null; lastPaymentFailedAt: string | null }
 export interface ClientMembership { id: string; status: string; price: number | null; startsAt: string | null; renewsAt: string | null; endsAt: string | null; expiredAt: string | null }
@@ -108,3 +110,106 @@ export const EVENT_LABEL: Record<string, string> = {
   'customer.updated': 'Customer record updated',
   'customer.merged': 'Merged into another record'
 };
+
+/* ---- Analytics (/clients/analytics). Counts and sums with their inputs; no scores. ---- */
+
+export interface ClientWeek {
+  /** Monday of the week, America/Chicago. */
+  week: string;
+  /** Clients first seen in the mirror that week (not necessarily new to ARR). */
+  newClients: number;
+  visits: number;
+  quotesProposed: number;
+  quotesProposedValue: number;
+  quotesAccepted: number;
+  quotesAcceptedValue: number;
+  invoicesPaid: number;
+  paidTotal: number;
+  membershipsCreated: number;
+  membershipsRenewed: number;
+  membershipsExpired: number;
+  failedPayments: number;
+}
+
+export interface ClientCohort {
+  /** First day of the month of the client's first completed visit in the mirror. */
+  month: string;
+  clients: number;
+  /** Clients back for a different job within N months of that first visit; null until N months have passed for the
+   *  whole cohort. `soFar` counts any return seen up to now. */
+  returned: { m1: number | null; m3: number | null; m6: number | null; m12: number | null; soFar: number };
+}
+
+export interface ClientCategory { id: string; visits: number; clients: number; paidInvoices: number; paidTotal: number }
+
+export interface ClientAnalytics {
+  since: string | null;
+  asOf: string | null;
+  weeks: ClientWeek[];
+  cohorts: ClientCohort[];
+  categories: ClientCategory[];
+  revenue: {
+    paidTotal: number; paidInvoices: number; payingClients: number; repeatPayingClients: number;
+    /** Paid by clients who are active members now. */
+    memberClientsPaidTotal: number;
+    /** Invoices Sera links to a membership. */
+    membershipInvoicesPaid: number; membershipInvoicesPaidTotal: number;
+  };
+  quotes: { proposed: number; proposedValue: number; accepted: number; acceptedValue: number; medianDaysToAccept: number | null };
+}
+
+/** From the Sera contact export, matched to the county property snapshot by street line and ZIP. */
+export interface ClientsByZip {
+  exportAsOf: string | null;
+  locations: number;
+  matched: number;
+  zips: { zip: string; label: string | null; clients: number; members: number; matchedHomes: number; homes: number | null }[];
+  decades: { decade: number; clients: number }[];
+}
+
+/* ---- The Hub layer: notes, tags, segments and work lists. Hub-owned; Sera is never written to. ---- */
+
+export interface ClientNote { id: string; body: string; author: string; at: string }
+export interface ClientTag { tag: string; author: string; at: string }
+export interface ClientLayer { notes: ClientNote[]; tags: ClientTag[] }
+
+/** What a segment saves: the client-list filters, re-run every time the segment is opened. */
+export type SegmentCriteria = Pick<ClientQuery, 'q' | 'membership' | 'flag' | 'tag' | 'sort' | 'dir'>;
+export interface ClientSegment { id: string; name: string; criteria: SegmentCriteria; author: string; createdAt: string }
+
+export const WORKLISTS = ['failedPayment', 'staleQuote', 'renewing', 'membersNoVisit'] as const;
+export type Worklist = (typeof WORKLISTS)[number];
+export interface WorkItem {
+  customerId: string;
+  /** The Sera record to open: membership, invoice, quote, or the customer for membersNoVisit. */
+  itemId: string;
+  at: string | null;
+  amount: number | null;
+  detail: string | null;
+}
+
+export const NOTE_MAX = 4000;
+/** Lower-case letters, digits, spaces and hyphens; 1–32 characters. Returns null for anything else. */
+export function normalizeTag(raw: string | null | undefined): string | null {
+  const t = (raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return /^[a-z0-9][a-z0-9 -]{0,31}$/.test(t) ? t : null;
+}
+
+export class DuplicateSegment extends Error {
+  constructor(name: string) { super(`A segment called “${name}” already exists.`); this.name = 'DuplicateSegment'; }
+}
+
+/** The client-list filters a segment keeps; anything else in the object is dropped. */
+export function segmentCriteria(raw: Record<string, unknown>): SegmentCriteria {
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined);
+  const pick = <T extends string>(v: unknown, allowed: readonly T[]) => (allowed as readonly unknown[]).includes(v) ? (v as T) : undefined;
+  const out: SegmentCriteria = {
+    q: str(raw.q),
+    membership: pick(raw.membership, ['active', 'expired', 'none'] as const),
+    flag: pick(raw.flag, CLIENT_FLAGS),
+    tag: normalizeTag(str(raw.tag)) ?? undefined,
+    sort: pick(raw.sort, CLIENT_SORTS),
+    dir: pick(raw.dir, ['asc', 'desc'] as const)
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as SegmentCriteria;
+}

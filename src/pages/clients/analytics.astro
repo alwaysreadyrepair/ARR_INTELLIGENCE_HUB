@@ -1,0 +1,120 @@
+---
+/* Client analytics over the Sera mirror: weekly activity, return cohorts, service categories, revenue mix and the
+ * client base by ZIP. Counts and sums with their denominators; no scores. Amounts are ARR-internal. */
+import Shell from '../../components/layout/Shell.astro';
+import Panel from '../../components/ui/Panel.astro';
+import Kpi from '../../components/ui/Kpi.astro';
+import Lines from '../../components/charts/Lines.astro';
+import Columns from '../../components/charts/Columns.astro';
+import BarList from '../../components/charts/BarList.astro';
+import ClientTabs from '../../components/clients/ClientTabs.astro';
+import { load, hasData } from '../../lib/load.ts';
+import { date, num, usd } from '../../lib/format.ts';
+import { share } from '../../lib/crm/clients.ts';
+
+const { repos, now, simulate } = Astro.locals;
+const live = repos.kind === 'supabase';
+const SOURCE = live ? 'Sera webhooks · Supabase client mirror' : 'Mock clients (demo data)';
+const ZIP_SOURCE = live ? 'Sera contact export · county assessor snapshot' : 'Mock contact export (demo data)';
+
+const [analytics, byZip] = await Promise.all([
+  load(() => repos.clients.analytics(), { simulate, now, asOf: (a) => a.asOf, staleKind: 'clients', isEmpty: (a) => a.weeks.length === 0 }),
+  load(() => repos.clients.byZip(), { simulate, now, asOf: (z) => z.exportAsOf, isEmpty: (z) => z.zips.length === 0 })
+]);
+const a = hasData(analytics) ? analytics.data : null;
+const z = hasData(byZip) ? byZip.data : null;
+const err = analytics.status === 'error' ? analytics.message : undefined;
+
+const weeks = a?.weeks ?? [];
+// The mirror starts mid-week; say so instead of letting a short first week look like a slump.
+const partialFirst = !!a?.since && weeks[0] && date(a.since) !== date(`${weeks[0].week}T12:00:00Z`);
+const buckets = weeks.map((w, i) => ({ label: date(`${w.week}T12:00:00Z`).replace(/, \d{4}$/, ''), tip: `Week of ${date(`${w.week}T12:00:00Z`)}${i === 0 && partialFirst ? ' (partial: mirror starts mid-week)' : ''}${i === weeks.length - 1 ? ' (to date)' : ''}` }));
+const r = a?.revenue;
+const q = a?.quotes;
+const pctOf = (n: number, of: number) => { const p = share(n, of); return p == null ? '—' : `${p}%`; };
+const catLabel = (id: string) => (live ? `Category …${id.slice(-6)}` : id.replace('svccat_mock_', '').replaceAll('_', ' '));
+const cell = (n: number | null, of: number) => (n == null ? null : `${num(n)} (${pctOf(n, of)})`);
+const perThousand = (n: number, homes: number | null) => (homes ? (n / homes) * 1000 : null);
+---
+<Shell title="Client analytics" question="How ARR's client base is moving week to week: visits, quotes, payments, memberships and who comes back." filters={{}}>
+  <ClientTabs active="analytics" />
+  <p class="muted small">Built from Sera's webhooks {a?.since ? `since ${date(a.since)}` : ''}; earlier history isn't in the mirror yet. Amounts are ARR-internal. Every figure shows what it's counted from.</p>
+
+  <div class="grid cols-4">
+    <Kpi label="Paid" value={usd(r?.paidTotal)} detail={r ? `${num(r.paidInvoices)} invoices · average ${r.paidInvoices ? usd(r.paidTotal / r.paidInvoices) : '—'} per invoice` : undefined} error={err} />
+    <Kpi label="Paying clients back again" value={r ? `${num(r.repeatPayingClients)} of ${num(r.payingClients)}` : '—'} detail="Clients with 2+ paid invoices, of clients with any" error={err} />
+    <Kpi label="Quotes accepted" value={q ? `${num(q.accepted)} of ${num(q.proposed)}` : '—'} detail={q ? `${usd(q.acceptedValue)} of ${usd(q.proposedValue)} proposed${q.medianDaysToAccept != null ? ` · median ${q.medianDaysToAccept < 1 ? 'same day' : `${num(Math.round(q.medianDaysToAccept))} days`} to accept` : ''}` : undefined} error={err} />
+    <Kpi label="Paid by current members" value={r ? pctOf(r.memberClientsPaidTotal, r.paidTotal) : '—'} detail={r ? `${usd(r.memberClientsPaidTotal)} of ${usd(r.paidTotal)} · ${num(r.membershipInvoicesPaid)} invoices Sera links to a membership` : undefined} error={err} />
+  </div>
+
+  <div class="grid cols-2">
+    <Panel title="Paid invoices by week" subtitle="Invoice totals Sera reported paid, by week (Mon–Sun, Chicago)" result={analytics} source={SOURCE}>
+      {a && <Columns title="Paid invoices by week" buckets={buckets} unit="USD" height={200} series={[{ name: 'Paid', color: 'var(--series-1)', values: weeks.map((w) => w.paidTotal) }]} />}
+    </Panel>
+    <Panel title="Visits and clients by week" subtitle="Completed appointments, and clients the mirror saw for the first time" result={analytics} source={SOURCE}>
+      {a && <Lines title="Visits and first-seen clients by week" buckets={buckets} height={200} series={[
+        { name: 'Completed visits', color: 'var(--series-1)', values: weeks.map((w) => w.visits) },
+        { name: 'First seen', color: 'var(--series-2)', values: weeks.map((w) => w.newClients) }]} />}
+    </Panel>
+    <Panel title="Quotes by week" subtitle="Value proposed and value accepted" result={analytics} source={SOURCE}>
+      {a && <Lines title="Quote value proposed and accepted by week" buckets={buckets} unit="USD" height={200} series={[
+        { name: 'Proposed', color: 'var(--series-2)', values: weeks.map((w) => w.quotesProposedValue) },
+        { name: 'Accepted', color: 'var(--series-1)', values: weeks.map((w) => w.quotesAcceptedValue) }]} />}
+    </Panel>
+    <Panel title="Membership flow by week" subtitle="Memberships started, renewed and expired, plus failed payments" result={analytics} source={SOURCE}>
+      {a && <Lines title="Membership flow by week" buckets={buckets} height={200} series={[
+        { name: 'Started', color: 'var(--series-1)', values: weeks.map((w) => w.membershipsCreated) },
+        { name: 'Renewed', color: 'var(--series-2)', values: weeks.map((w) => w.membershipsRenewed) },
+        { name: 'Expired', color: 'var(--series-3)', values: weeks.map((w) => w.membershipsExpired) },
+        { name: 'Failed payments', color: 'var(--series-4)', values: weeks.map((w) => w.failedPayments) }]} />}
+    </Panel>
+  </div>
+
+  <Panel title="Do clients come back?" subtitle="Clients grouped by the month of their first completed visit in the mirror; a return is a completed visit on a different job" result={analytics} source={SOURCE} emptyText="No completed visits yet." flush>
+    {a && <div class="table-wrap"><table>
+      <thead><tr><th>First visit</th><th class="num">Clients</th><th class="num">Back within 1 month</th><th class="num">3 months</th><th class="num">6 months</th><th class="num">12 months</th><th class="num">Back so far</th></tr></thead>
+      <tbody>{a.cohorts.map((c) => (
+        <tr>
+          <td>{new Date(`${c.month}T12:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</td>
+          <td class="num">{num(c.clients)}</td>
+          {[c.returned.m1, c.returned.m3, c.returned.m6, c.returned.m12].map((v) => <td class="num">{cell(v, c.clients) ?? <span class="muted small">not yet</span>}</td>)}
+          <td class="num">{cell(c.returned.soFar, c.clients)}</td>
+        </tr>
+      ))}</tbody>
+    </table></div>}
+    <p class="muted small pad">"Not yet" means that much time hasn't passed for every client in the group, so a rate would undercount.</p>
+  </Panel>
+
+  <Panel title="Service categories" subtitle="Completed visits per Sera service category" result={analytics} source={SOURCE} emptyText="No categorized visits yet.">
+    {a && <BarList rows={a.categories.slice(0, 15).map((c) => ({ label: catLabel(c.id), value: c.visits, detail: `${num(c.clients)} clients · ${num(c.paidInvoices)} paid invoices · ${usd(c.paidTotal)}` }))} />}
+    {live && <p class="muted small">Sera's webhooks send category ids, not names; names arrive with the Sera API.</p>}
+  </Panel>
+
+  <div class="grid split">
+    <Panel title="Clients by ZIP" subtitle={z ? `${num(z.locations)} service addresses from the contact export · ${num(z.matched)} matched to a county home record` : 'From the Sera contact export, against homes the Hub indexes'} result={byZip} source={ZIP_SOURCE}
+      emptyText="No contact export loaded yet. Load Sera's CustomerContactReport into public.sera_customers; addresses are matched to county homes nightly." flush>
+      {z && <div class="table-wrap"><table>
+        <thead><tr><th>ZIP</th><th class="num">Clients</th><th class="num">Members</th><th class="num">Homes indexed</th><th class="num">Clients per 1,000 homes</th></tr></thead>
+        <tbody>{z.zips.map((row) => (
+          <tr>
+            <td>{row.label ?? row.zip}</td>
+            <td class="num">{num(row.clients)}</td>
+            <td class="num">{num(row.members)}</td>
+            <td class="num">{row.homes != null ? num(row.homes) : <span class="muted small">outside coverage</span>}</td>
+            <td class="num">{perThousand(row.clients, row.homes) != null ? <span title={`${num(row.clients)} of ${num(row.homes)} homes`}>{perThousand(row.clients, row.homes)!.toFixed(1)}</span> : '—'}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>}
+    </Panel>
+    <Panel title="Client homes by decade built" subtitle={z ? `${num(z.matched)} clients matched to a county record` : undefined} result={byZip} source={ZIP_SOURCE} emptyText="Needs a contact export matched to county homes.">
+      {z && <BarList rows={z.decades.map((d) => ({ label: `${d.decade}s`, value: d.clients }))} />}
+    </Panel>
+  </div>
+</Shell>
+
+<style>
+  .split { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); } }
+  .pad { padding: 8px 18px 4px; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+</style>

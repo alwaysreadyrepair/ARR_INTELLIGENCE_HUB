@@ -1,4 +1,5 @@
 -- Read API for the Hub's /clients pages, over the crm mirror (infra/supabase/crm-sera-mirror.sql).
+-- Apply after crm-hub-layer.sql (search filters by crm.hub_tags).
 -- Re-appliable. Every function is SECURITY DEFINER, executable only by service_role (the Hub server),
 -- and read-only. Amounts are ARR-internal. Counts cover only what Sera's webhooks have delivered.
 
@@ -74,9 +75,12 @@ language sql stable security definer set search_path = '' as $$
   from crm.client_summary s
 $$;
 
+-- Signature changed (p_tag added); drop the old one so the two can't be confused.
+drop function if exists public.hub_clients_search(text, text, text, text, text, int, int);
 create or replace function public.hub_clients_search(
   p_q text default null, p_membership text default null, p_flag text default null,
-  p_sort text default 'lastSeen', p_dir text default 'desc', p_page int default 1, p_page_size int default 50
+  p_sort text default 'lastSeen', p_dir text default 'desc', p_page int default 1, p_page_size int default 50,
+  p_tag text default null
 ) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -95,6 +99,7 @@ begin
     select s.* from crm.client_summary s
     where (v_q is null or s.id ilike '%' || replace(replace(v_q, '%', ''), '_', '\_') || '%')
       and (p_membership is null or s.membership = p_membership)
+      and (p_tag is null or exists (select 1 from crm.hub_tags t where t.customer_id = s.id and t.tag = lower(btrim(p_tag))))
       and (p_flag is null
         or (p_flag = 'openQuote' and s.open_quotes > 0)
         or (p_flag = 'failedPayment' and s.failed_payments > 0)
@@ -130,7 +135,7 @@ language sql stable security definer set search_path = '' as $$
                               'startsAt', m.starts_at, 'renewsAt', m.renews_at, 'endsAt', m.ends_at, 'expiredAt', m.expired_at)
                               order by m.starts_at desc nulls last) from crm.memberships m where m.customer_id = s.id), '[]'::jsonb),
     'appointments', coalesce((select jsonb_agg(jsonb_build_object('id', a.appointment_id, 'jobId', a.job_id, 'status', a.status,
-                              'windowStart', a.arrival_window_start, 'completedAt', a.completed_at, 'cancelledAt', a.cancelled_at,
+                              'category', a.service_category_id, 'windowStart', a.arrival_window_start, 'completedAt', a.completed_at, 'cancelledAt', a.cancelled_at,
                               'technicians', coalesce(cardinality(a.technician_ids), 0))
                               order by a.arrival_window_start desc nulls last) from crm.appointments a where a.customer_id = s.id), '[]'::jsonb),
     'quotes', coalesce((select jsonb_agg(jsonb_build_object('id', q.quote_id, 'jobId', q.job_id, 'status', q.status, 'total', q.total,
@@ -152,9 +157,9 @@ $$;
 
 revoke all on function crm.client_json(crm.client_summary) from public, anon, authenticated;
 revoke all on function public.hub_clients_overview() from public, anon, authenticated;
-revoke all on function public.hub_clients_search(text, text, text, text, text, int, int) from public, anon, authenticated;
+revoke all on function public.hub_clients_search(text, text, text, text, text, int, int, text) from public, anon, authenticated;
 revoke all on function public.hub_client_detail(text) from public, anon, authenticated;
 grant execute on function public.hub_clients_overview() to service_role;
-grant execute on function public.hub_clients_search(text, text, text, text, text, int, int) to service_role;
+grant execute on function public.hub_clients_search(text, text, text, text, text, int, int, text) to service_role;
 grant execute on function public.hub_client_detail(text) to service_role;
 revoke all on crm.client_summary from public, anon, authenticated;

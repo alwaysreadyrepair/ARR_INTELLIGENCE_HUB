@@ -17,7 +17,8 @@
     "start": "node --env-file-if-exists=.env ./dist/server/entry.mjs",
     "refresh:publish": "node --experimental-strip-types --env-file-if-exists=.env scripts/refresh-report.ts",
     "analytics:refresh": "node --experimental-strip-types --env-file-if-exists=.env scripts/analytics-refresh.ts",
-    "crm:vault": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/crm-vault.ts"
+    "crm:vault": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/crm-vault.ts",
+    "crm:restore": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/crm-restore.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

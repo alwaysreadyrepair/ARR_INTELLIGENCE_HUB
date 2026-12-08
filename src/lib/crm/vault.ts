@@ -72,3 +72,12 @@ export function decodeVault(raw: Buffer): VaultDocument {
 }
 
 export const vaultRowCount = (doc: VaultDocument): number => VAULT_TABLES.reduce((n, t) => n + doc.tables[t].count, 0);
+
+/** Split a vault into restore batches, table by table in vault order, so no single request carries a whole table. */
+export function* restoreBatches(doc: VaultDocument, size = 500): Generator<[VaultTable, VaultRow[]]> {
+  if (!Number.isInteger(size) || size < 1) throw new Error('Restore batch size must be a positive integer.');
+  for (const table of VAULT_TABLES) {
+    const rows = doc.tables[table].rows;
+    for (let i = 0; i < rows.length; i += size) yield [table, rows.slice(i, i + size)];
+  }
+}

@@ -1,0 +1,61 @@
+---
+/* Work lists: Sera records that need someone to act on them. Each row links to the client in the Hub; the change
+ * itself is made in Sera. Read-only toward Sera. Amounts are ARR-internal. */
+import Shell from '../../components/layout/Shell.astro';
+import Panel from '../../components/ui/Panel.astro';
+import ClientTabs from '../../components/clients/ClientTabs.astro';
+import { load } from '../../lib/load.ts';
+import { enumParam, href } from '../../lib/filters.ts';
+import { date, num, relative, usd } from '../../lib/format.ts';
+import { WORKLISTS, type Worklist } from '../../domain/clients.ts';
+
+const { repos, now, simulate } = Astro.locals;
+const url = Astro.url;
+const SOURCE = repos.kind === 'supabase' ? 'Sera webhooks · Supabase client mirror' : 'Mock clients (demo data)';
+
+const LISTS: Record<Worklist, { label: string; does: string; at: string; item: string; empty: string }> = {
+  failedPayment: { label: 'Failed payments', does: 'Invoices whose last payment attempt failed and that aren’t paid yet. Newest failure first.', at: 'Payment failed', item: 'Invoice', empty: 'No unpaid invoices with a failed payment.' },
+  staleQuote: { label: 'Quotes waiting 14+ days', does: 'Quotes proposed more than 14 days ago with no acceptance received. Sera doesn’t send declines, so some may already be closed. Oldest first.', at: 'Proposed', item: 'Quote', empty: 'No quotes have waited more than 14 days.' },
+  renewing: { label: 'Renewing in 30 days', does: 'Active memberships that renew in the next 30 days. Soonest first.', at: 'Renews', item: 'Membership', empty: 'No memberships renew in the next 30 days.' },
+  membersNoVisit: { label: 'Members with no visit in 12 months', does: 'Active members with no completed visit in the last 12 months. Visit history only starts when the mirror did (2026-11-20), so a member listed here may have been seen before that.', at: 'Last visit', item: 'Client', empty: 'Every active member has a completed visit in the last 12 months.' }
+};
+
+const kind = enumParam(url, 'list', WORKLISTS) ?? 'failedPayment';
+const list = LISTS[kind];
+const result = await load(() => repos.clients.worklist(kind), { simulate, now, isEmpty: (xs) => xs.length === 0 });
+const items = result.status === 'ok' || result.status === 'stale' ? result.data : [];
+const total = items.reduce((n, x) => n + (x.amount ?? 0), 0);
+const hasAmounts = items.some((x) => x.amount != null);
+---
+<Shell title="Client work lists" question="Which client records need someone to act on them in Sera?" filters={{}}>
+  <ClientTabs active="work" />
+  <nav class="chips" aria-label="Work list">
+    {WORKLISTS.map((k) => <a href={href('/clients/work', url, { list: k })} class:list={{ on: k === kind }} aria-current={k === kind ? 'page' : undefined}>{LISTS[k].label}</a>)}
+  </nav>
+
+  <Panel title={list.label} subtitle={items.length ? `${num(items.length)} ${items.length === 1 ? 'record' : 'records'}${hasAmounts ? ` · ${usd(total)} total, ARR-internal` : ''}` : undefined} result={result} source={SOURCE} emptyText={list.empty} flush>
+    <p class="muted small lede">{list.does} Open the client, then make the change in Sera.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Client</th><th>{list.at}</th>{kind !== 'membersNoVisit' && <th>{list.item}</th>}{hasAmounts && <th class="num">Amount</th>}{kind === 'staleQuote' && <th>Job</th>}</tr></thead>
+        <tbody>
+          {items.map((x) => (
+            <tr>
+              <td><a class="mono" href={href(`/clients/${encodeURIComponent(x.customerId)}`, url)}>{x.customerId}</a></td>
+              <td>{x.at ? <>{date(x.at)} <span class="muted small">· {relative(x.at, now)}</span></> : <span class="muted">none since 2026-11-20</span>}</td>
+              {kind !== 'membersNoVisit' && <td class="mono small">{x.itemId}</td>}
+              {hasAmounts && <td class="num">{x.amount != null ? usd(x.amount) : '—'}</td>}
+              {kind === 'staleQuote' && <td class="mono small">{x.detail ?? '—'}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </Panel>
+</Shell>
+
+<style>
+  .chips { margin: 4px 0; }
+  .lede { padding: 0 18px 8px; margin: 0; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+</style>

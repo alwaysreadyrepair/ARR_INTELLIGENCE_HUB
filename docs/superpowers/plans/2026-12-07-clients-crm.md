@@ -67,9 +67,9 @@ Phase 1 runs on webhooks only, because no Sera API key is available yet. `api.se
   - All 1,538 stored webhooks processed with 0 errors: 298 customers, 229 addresses, 242 jobs, 245 appointments, 341 quotes, 167 invoices, 176 payments and 88 memberships.
   - Before going live, a rolled-back dry run against the real events checked that replaying every event gives identical results.
 - **Done, in code but not deployed:** `npm run crm:vault`, plus `CrmVaultTask` and its daily schedule in `infra/aws/phase0.yaml`.
+- **Restore test, done 2026-12-08:** `crm-vault-restore.sql` (live) and `npm run crm:restore` load a vault into the separate `crm_restore` schema and compare row counts with the file. A rolled-back run against the live data produced identical counts and hashes for all three tables.
 - **Still open for Phase 1:**
-  - The vault has not run against S3 yet. It needs a stack deploy, or a run with the server key and bucket set.
-  - The restore test has not been done.
+  - The vault has not run against S3 yet. The deployed staging stack predates `CrmVaultTask` and the `SupabaseSecretArn` parameter, and no Supabase server key is in Secrets Manager. It needs a stack deploy with that secret.
   - The mirror only knows customers seen since 2026-11-20. Earlier history and contact details need the Sera API key, or a CustomerContactReport export loaded into `public.sera_customers`.
 
 ## Phase 2 status (2026-12-07)
@@ -77,6 +77,18 @@ Phase 1 runs on webhooks only, because no Sera API key is available yet. `api.se
 - **Done, live in Supabase:** `crm.client_summary` and the read functions `hub_clients_overview`, `hub_clients_search` and `hub_client_detail` ([crm-clients-api.sql](../../../infra/supabase/crm-clients-api.sql)), executable only by `service_role`. A rolled-back dry run against the live mirror returned 295 clients (4 merged), 69 active members, 163 paid invoices and 143 open quotes.
 - **Done, in code:** `ClientRepository` (mock and Supabase), `/clients` and `/clients/[id]`, and the Clients entry in the sidebar in place of the `/people` coming-soon entry. Every signed-in role can open the pages; contact fields are stripped for viewers and analysts (`forRole` in `src/lib/crm/clients.ts`).
 - **Known limits:** clients show by Sera ID because webhooks carry no names. "Open quotes" means proposed with no acceptance event; Sera sends no decline event, so some are closed in Sera. Search matches Sera IDs only until contact data is loaded.
+
+## Phase 3 status (2026-12-08)
+
+- **Done, live in Supabase:** [crm-clients-analytics.sql](../../../infra/supabase/crm-clients-analytics.sql) with `hub_clients_analytics` (weekly activity, return cohorts by first-visit month, service categories, revenue and quote mix) and `hub_clients_by_zip`. Property matching (`crm.match_export_locations`, daily cron) joins contact-export addresses to the property snapshot by ZIP and normalized street; a dry run matched 2 of 3 test addresses, the third being deliberately fake.
+- **Done, in code:** `/clients/analytics`. Cohort cells stay "not yet" until the window can be observed; the first, partial week is marked.
+- **Known limits:** by-ZIP and home-decade views stay empty until a CustomerContactReport is loaded. Service categories show as Sera IDs until the Sera API provides names.
+
+## Phase 4 status (2026-12-08)
+
+- **Done, live in Supabase:** [crm-hub-layer.sql](../../../infra/supabase/crm-hub-layer.sql): notes, tags, segments, an append-only activity log and `hub_clients_worklist`; `hub_clients_search` filters by tag. A rolled-back dry run checked trimming, tag normalization, duplicate-name rejection and the work-list counts (4 failed payments, 26 quotes over 14 days, 28 members with no visit since the mirror began).
+- **Done, in code:** tags and notes on `/clients/[id]` (operators and admins write; notes hidden from viewers and analysts), tag chips and "Save as segment" on `/clients`, `/segments` (now a real sidebar entry), and `/clients/work`.
+- **Known limits:** "members with no visit in 12 months" counts only visits since 2026-11-20. Notes, tags and segments are not in the vault file yet.
 
 ## Open questions
 
