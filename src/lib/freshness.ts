@@ -15,6 +15,8 @@ export const STALE_AFTER_DAYS = {
   seo: 8,
   /** Directory listings and reviews refresh weekly. */
   listings: 8,
+  /** The competitor watch is monthly. */
+  watch: 35,
   /** The site crawl is monthly. */
   audit: 35,
   /** Cloudflare traffic refreshes daily. */

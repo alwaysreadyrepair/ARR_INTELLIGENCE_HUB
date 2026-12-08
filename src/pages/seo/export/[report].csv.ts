@@ -19,6 +19,17 @@ const csvDownload = (name: string, csv: string) => new Response(csv, {
 });
 
 export const GET: APIRoute = async ({ params, url, locals }) => {
+  if (params.report === 'competitor-watch') {
+    const watch = await locals.repos.competitorWatch().catch(() => null);
+    const wanted = [url.searchParams.get('wa'), url.searchParams.get('wb')];
+    const months = (watch?.months ?? []).filter((m) => wanted.includes(m.month));
+    if (!months.length) return new Response('No competitor watch for those months.', { status: 404 });
+    return csvDownload(`arr-competitor-watch-${months.map((m) => m.month).join('-vs-')}`, toCsv(
+      ['Month', 'Competitor', 'Domain', 'Named rival', 'Tracked searches in top 10', 'Tracked searches checked', 'Alongside ARR', 'AI answers naming it', 'AI answers in month', 'Google rating', 'Google reviews', 'Site pages read', 'Offer lines', 'Ad Library'],
+      months.flatMap((m) => m.competitors.map((c) => [m.month, c.name, c.domain, c.named ? 'yes' : 'no', c.searches, c.trackedSearches, c.overlap, c.aiMentions, c.aiAnswered,
+        c.rating, c.reviews, c.pages?.filter((p) => !p.error).length ?? null, c.pages?.flatMap((p) => p.offers).join(' | ') ?? null, c.adLibraryUrl]))
+    ));
+  }
   if (params.report === 'aeo-tracker') {
     const snapshot = await locals.repos.aeoTracker().catch(() => null);
     const run = snapshot?.runs.find((item) => item.date === url.searchParams.get('run') && hasTrackerAnswers(item));

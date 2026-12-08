@@ -2,6 +2,7 @@ import { mockRepositories } from './mock/index.ts';
 import { mockSeoRepository } from './mock/seo.ts';
 import { mockTrafficRepository } from './mock/traffic.ts';
 import { mockListingsRepository } from './mock/listings.ts';
+import { mockCompetitorWatch } from '../data/mock/competitor-watch.ts';
 import { seoRepositoryFrom } from './seo.ts';
 import { trafficRepositoryFrom } from './traffic.ts';
 import { supabaseRepositories } from './supabase.ts';
@@ -13,7 +14,7 @@ type HubEnv = Record<string, string | undefined>;
 /* A misconfigured live connection surfaces an error in each data panel. */
 export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): Repositories {
   const source = (env?.DATA_SOURCE ?? 'mock').toLowerCase();
-  let base: Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'listings'>;
+  let base: Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'listings' | 'competitorWatch'>;
   try {
     if (source === 'mock') base = mockRepositories();
     else if (source === 'supabase') base = supabaseRepositories(env ?? {});
@@ -28,7 +29,8 @@ export function getRepositories(env: HubEnv | undefined, read?: ReadSnapshot): R
     listings: getListingsRepository(env, read),
     analytics: () => env?.ANALYTICS_DATA_SOURCE === 'snapshot' ? loadSnapshot('analytics', read) : Promise.resolve(null),
     rybbit: () => env?.RYBBIT_DATA_SOURCE === 'snapshot' ? loadSnapshot('rybbit', read) : Promise.resolve(null),
-    aeoTracker: () => env?.SEO_DATA_SOURCE === 'snapshot' ? loadSnapshot('aeo', read) : Promise.resolve(null)
+    aeoTracker: () => env?.SEO_DATA_SOURCE === 'snapshot' ? loadSnapshot('aeo', read) : Promise.resolve(null),
+    competitorWatch: () => (env?.SEO_DATA_SOURCE ?? 'mock').toLowerCase() === 'snapshot' ? loadSnapshot('watch', read) : Promise.resolve(mockCompetitorWatch(new Date()))
   });
 }
 

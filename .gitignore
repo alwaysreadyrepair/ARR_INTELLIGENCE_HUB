@@ -9,6 +9,7 @@ dist/
 .aeo/
 .traffic/
 .listings/
+.watch/
 .analytics/
 .DS_Store
 worker-configuration.d.ts

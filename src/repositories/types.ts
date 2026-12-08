@@ -17,6 +17,7 @@ import type {
   SearchConsoleData, SeoDataset, SitePerformance
 } from '../domain/seo.ts';
 import type { ListingsSnapshot } from '../domain/listings.ts';
+import type { CompetitorWatchSnapshot } from '../domain/competitor-watch.ts';
 import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, ReferrerCount, VisitDay, Window, ZoneDay } from '../domain/traffic.ts';
 
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
@@ -227,6 +228,8 @@ export interface Repositories {
   rybbit: () => Promise<RybbitSnapshot | null>;
   aeoTracker: () => Promise<AeoTrackerSnapshot | null>;
   listings: ListingsRepository;
+  /** Monthly competitor watch (`npm run competitors:watch`); follows SEO_DATA_SOURCE. */
+  competitorWatch(): Promise<CompetitorWatchSnapshot | null>;
   properties: PropertyRepository;
   markets: MarketRepository;
   coverage: CoverageRepository;

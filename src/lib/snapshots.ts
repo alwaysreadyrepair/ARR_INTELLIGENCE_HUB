@@ -5,11 +5,12 @@ import type { TrafficSnapshot } from '../domain/traffic.ts';
 import type { AnalyticsSnapshot, AnalyticsSummary } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
 import type { ListingsSnapshot } from '../domain/listings.ts';
+import type { CompetitorWatchSnapshot } from '../domain/competitor-watch.ts';
 
 import { TRACKER_ENGINES, TRACKER_LANGUAGES, type AeoTrackerSnapshot, type TrackerAnswer } from '../domain/aeo.ts';
 import { trackerCitesArr, trackerSourceUrl, TRACKER_SOURCE_LIMIT } from './seo/aeo-tracker.ts';
 
-type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot; listings: ListingsSnapshot };
+type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot; listings: ListingsSnapshot; watch: CompetitorWatchSnapshot };
 export type SnapshotKind = keyof Snapshots;
 export type SnapshotEnvironment = 'staging' | 'production';
 export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
@@ -18,7 +19,7 @@ export const snapshotFile = (kind: SnapshotKind) => `.${kind}/snapshot.json`;
 export const snapshotKey = (environment: SnapshotEnvironment, kind: SnapshotKind) =>
   `${environment}/${kind}/snapshot.json`;
 export const isSnapshotKind = (value: string | undefined): value is SnapshotKind =>
-  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo' || value === 'listings';
+  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo' || value === 'listings' || value === 'watch';
 
 export function snapshotEnvironment(name: string): SnapshotEnvironment {
   if (name === 'staging' || name === 'production') return name;
@@ -56,6 +57,11 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
       throw new Error('The rybbit snapshot has invalid coverage or attribution data.');
     }
     return value as Snapshots[K];
+  }
+  if (kind === 'watch') {
+    const months = (value as CompetitorWatchSnapshot).months;
+    if (!Array.isArray(months) || months.some((m) => typeof m?.month !== 'string' || !/^\d{4}-\d{2}$/.test(m.month) || !Array.isArray(m.competitors)))
+      throw new Error('The watch snapshot is invalid: months are missing or malformed.');
   }
   if (kind === 'listings') {
     const problem = listingsProblem(value as ListingsSnapshot);
