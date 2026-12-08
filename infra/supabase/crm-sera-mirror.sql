@@ -246,6 +246,8 @@ SELECT id AS membership_id, customer_id, attrs ->> 'status' AS status, attrs ->>
 FROM crm.sera_records WHERE kind = 'membership';
 
 -- Vault export: one page of one table, as JSON, for scripts/crm-vault.ts. Server key only.
+-- Keys sort byte by byte (COLLATE "C") to match the script's ordering check; the default collation
+-- orders mixed-case Sera ids differently.
 CREATE OR REPLACE FUNCTION public.crm_vault_page(p_table text, p_after text DEFAULT '', p_limit integer DEFAULT 1000)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -258,11 +260,11 @@ DECLARE
 BEGIN
   CASE p_table
     WHEN 'crm.sera_records' THEN
-      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', t.kind || ':' || t.id) ORDER BY t.kind || ':' || t.id), '[]'::jsonb) INTO out
-      FROM (SELECT * FROM crm.sera_records WHERE kind || ':' || id > after ORDER BY kind || ':' || id LIMIT lim) t;
+      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', t.kind || ':' || t.id) ORDER BY (t.kind || ':' || t.id) COLLATE "C"), '[]'::jsonb) INTO out
+      FROM (SELECT * FROM crm.sera_records WHERE (kind || ':' || id) COLLATE "C" > after COLLATE "C" ORDER BY (kind || ':' || id) COLLATE "C" LIMIT lim) t;
     WHEN 'public.sera_events' THEN
-      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', t.webhook_id) ORDER BY t.webhook_id), '[]'::jsonb) INTO out
-      FROM (SELECT * FROM public.sera_events WHERE webhook_id > after ORDER BY webhook_id LIMIT lim) t;
+      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', t.webhook_id) ORDER BY t.webhook_id COLLATE "C"), '[]'::jsonb) INTO out
+      FROM (SELECT * FROM public.sera_events WHERE webhook_id COLLATE "C" > after COLLATE "C" ORDER BY webhook_id COLLATE "C" LIMIT lim) t;
     WHEN 'public.sera_customers' THEN
       SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', lpad(t.sera_customer_id::text, 20, '0')) ORDER BY t.sera_customer_id), '[]'::jsonb) INTO out
       FROM (SELECT * FROM public.sera_customers WHERE lpad(sera_customer_id::text, 20, '0') > after ORDER BY sera_customer_id LIMIT lim) t;
