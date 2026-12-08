@@ -8,6 +8,7 @@ import { decadeOf, median, SQFT_BANDS, sqftBand } from '../../lib/stats.ts';
 import type { HousingProfile, Page, PropertyQuery, Repositories, TerritoryFilter } from '../types.ts';
 import { mockSeoRepository } from './seo.ts';
 import { mockTrafficRepository } from './traffic.ts';
+import { mockListingsRepository } from './listings.ts';
 import { mockBillingRepository } from './billing.ts';
 import { buildMockClients } from '../../data/mock/clients.ts';
 import { analyticsOf, matchesClient, overviewOf, sortClients, worklistOf } from '../../lib/crm/clients.ts';
@@ -83,6 +84,7 @@ export function createMockRepositories(data: MockDataset): Repositories {
     analytics: async () => null,
     rybbit: async () => null,
     aeoTracker: async () => null,
+    listings: mockListingsRepository(data.now),
     billing: mockBillingRepository(data.now),
     properties: {
       async search(q) {

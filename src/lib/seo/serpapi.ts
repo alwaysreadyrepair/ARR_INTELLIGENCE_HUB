@@ -94,6 +94,12 @@ export function serpApi(secret: string, request = fetch) {
       const response = await get<SearchResponse>('/search.json', { ...params, engine });
       if (response.error || response.search_metadata?.status !== 'Success') throw new Error(`SerpApi ${engine} did not return a successful search.`);
       return response;
+    },
+    /** Any engine, as untyped JSON; for the listings refresh, whose parsers check every field themselves. */
+    async raw(engine: 'google_maps' | 'google_maps_reviews' | 'yelp' | 'bing_maps', params: Record<string, string>) {
+      const response = await get<Record<string, unknown> & { error?: string; search_metadata?: { status?: string } }>('/search.json', { ...params, engine });
+      if (response.error || response.search_metadata?.status !== 'Success') throw new Error(`SerpApi ${engine} did not return a successful search.`);
+      return response;
     }
   };
 }

@@ -16,6 +16,7 @@ import type {
   AiAnswer, AiEngine, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
   SearchConsoleData, SeoDataset, SitePerformance
 } from '../domain/seo.ts';
+import type { ListingsSnapshot } from '../domain/listings.ts';
 import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, ReferrerCount, VisitDay, Window, ZoneDay } from '../domain/traffic.ts';
 
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
@@ -210,6 +211,14 @@ export interface ClientRepository {
   deleteSegment(id: string, author: LayerAuthor): Promise<boolean>;
 }
 
+/** Reviews and listings health. Its own source switch (LISTINGS_DATA_SOURCE): the data comes from
+ *  `npm run listings:refresh`, never from the request path. */
+export interface ListingsRepository {
+  /** 'mock' (synthetic) or 'snapshot' (the last `listings:refresh` run). */
+  kind: 'mock' | 'snapshot';
+  snapshot(): Promise<ListingsSnapshot | null>;
+}
+
 export interface LayerAuthor { id: string; name: string }
 
 /** Subscription and renewal watch: QuickBooks postings and the vendor register, read from one snapshot. */
@@ -226,6 +235,7 @@ export interface Repositories {
   analytics: () => Promise<AnalyticsSnapshot | null>;
   rybbit: () => Promise<RybbitSnapshot | null>;
   aeoTracker: () => Promise<AeoTrackerSnapshot | null>;
+  listings: ListingsRepository;
   billing: BillingRepository;
   properties: PropertyRepository;
   markets: MarketRepository;

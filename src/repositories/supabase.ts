@@ -20,7 +20,7 @@ import { ACCELA_VERIFIED_AT, accelaPermit, accelaPilot } from '../lib/dupage-acc
 
 import { readWillCountyHvac } from '../lib/will-county-hvac.ts';
 
-type LiveRepositories = Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'billing'>;
+type LiveRepositories = Omit<Repositories, 'seo' | 'traffic' | 'analytics' | 'rybbit' | 'aeoTracker' | 'listings' | 'billing'>;
 type Count = 'exact' | 'planned';
 type AssessorSource = 'cook-assessor' | 'dupage-assessor' | 'will-assessor';
 

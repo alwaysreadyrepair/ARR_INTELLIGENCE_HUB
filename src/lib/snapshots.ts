@@ -4,12 +4,13 @@ import type { SeoSnapshot } from '../domain/seo.ts';
 import type { TrafficSnapshot } from '../domain/traffic.ts';
 import type { AnalyticsSnapshot, AnalyticsSummary } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
+import type { ListingsSnapshot } from '../domain/listings.ts';
 import { BILLING_CATEGORIES, REPLACEMENT_STAGES, VENDOR_STATUSES, type BillingSnapshot } from '../domain/billing.ts';
 
 import { TRACKER_ENGINES, TRACKER_LANGUAGES, type AeoTrackerSnapshot, type TrackerAnswer } from '../domain/aeo.ts';
 import { trackerCitesArr, trackerSourceUrl, TRACKER_SOURCE_LIMIT } from './seo/aeo-tracker.ts';
 
-type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot; billing: BillingSnapshot };
+type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot; listings: ListingsSnapshot; billing: BillingSnapshot };
 export type SnapshotKind = keyof Snapshots;
 export type SnapshotEnvironment = 'staging' | 'production';
 export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
@@ -18,7 +19,7 @@ export const snapshotFile = (kind: SnapshotKind) => `.${kind}/snapshot.json`;
 export const snapshotKey = (environment: SnapshotEnvironment, kind: SnapshotKind) =>
   `${environment}/${kind}/snapshot.json`;
 export const isSnapshotKind = (value: string | undefined): value is SnapshotKind =>
-  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo' || value === 'billing';
+  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo' || value === 'listings' || value === 'billing';
 
 export function snapshotEnvironment(name: string): SnapshotEnvironment {
   if (name === 'staging' || name === 'production') return name;
@@ -57,6 +58,11 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     }
     return value as Snapshots[K];
   }
+  if (kind === 'listings') {
+    const problem = listingsProblem(value as ListingsSnapshot);
+    if (problem) throw new Error(`The listings snapshot is invalid: ${problem}.`);
+    return value as Snapshots[K];
+  }
   if (kind === 'billing') {
     const problem = billingProblem(value as BillingSnapshot);
     if (problem) throw new Error(`The billing snapshot is invalid: ${problem}.`);
@@ -76,6 +82,17 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     throw new Error(`The ${kind} snapshot is missing required report data.`);
   }
   return value as Snapshots[K];
+}
+
+const DIRECTORY_IDS = new Set(['google', 'yelp', 'bing', 'apple']);
+function listingsProblem(s: ListingsSnapshot): string | null {
+  for (const key of ['listings', 'reviews', 'history', 'competitors'] as const) if (!Array.isArray(s[key])) return `${key} is missing`;
+  const bad = s.listings.findIndex((l) => typeof l?.locationId !== 'string' || !DIRECTORY_IDS.has(l.directory));
+  if (bad >= 0) return `listing ${bad} has no location or an unknown directory`;
+  const review = s.reviews.findIndex((r) => typeof r?.id !== 'string' || !Number.isFinite(r.rating) || !Number.isFinite(Date.parse(r.publishedAt)));
+  if (review >= 0) return `review ${review} has no id, rating or date`;
+  if (typeof s.cost?.searches !== 'number') return 'cost is missing';
+  return null;
 }
 
 const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;

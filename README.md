@@ -68,6 +68,7 @@ months old, and Will County has never been ingested.
 | `/seo/ai` | AEO: each prompt × engine (ChatGPT, Perplexity, Gemini, Google AI Overview, Google AI Mode): named / cited / not named, the answers, weekly history, who gets named instead, which sites AI cites |
 | `/seo/search-console` | Google Search Console: real clicks, impressions, click rate and position for the last 28 days vs the 28 before; weekly clicks over 16 months; brand vs non-brand vs hidden; tracked keywords measured; closest wins (position 4–20); top search terms and pages |
 | `/seo/local` | Map-pack grid: a heatmap of ARR's Google Maps position from evenly spaced points over the whole service area, who is listed first, top-3 points per refresh and per city; plus position from each city centre and the three businesses holding the map pack |
+| `/seo/listings` | Listings & reviews (replaces Yext): each directory's name, address, phone, website, hours and category against the canonical record, duplicates, Google review count trend, reviews unanswered after 48 hours, rating vs. the top 5 Maps competitors; CSV at `/seo/listings/export.csv` |
 | `/seo/keywords` | Search volume (Chicago or US), intent, difficulty, tags, CPC, competition and 12-month seasonality for the tracked keywords |
 | `/seo/competitors` | Visibility leaderboard of every domain on the tracked results pages (depth top 3/10/20, directories flagged, potential competitors called out), competition map, rankings distribution, head-to-head per search, and the discovered competitors' US footprint and backlinks |
 | `/seo/aeo-tracker` | ARR crawler access, English and Spanish prompt previews, ChatGPT, Claude and Grok citation history, Gemini mentions, answers and CSV |
@@ -251,6 +252,26 @@ because a prompt that names ARR only tests whether the engine can repeat it.
 [OpenSEO](https://github.com/every-app/open-seo) (MIT). See `THIRD_PARTY_NOTICES.md`. OpenSEO's app itself (React,
 D1, Workflows, accounts, billing, MCP) is not part of the Hub.
 
+## Listings & reviews
+
+`/seo/listings` checks every public listing for ARR's two locations against the canonical record in
+`src/data/seo/business-locations.ts` (Orland Park's name and phone, and both locations' hours and category, are marked
+unconfirmed until Jason confirms them). It has its own source switch, `LISTINGS_DATA_SOURCE=mock|snapshot`, so mock
+listings never show in a deployed build even when SEO data is real.
+
+```
+npm run listings:refresh -- --dry-run      # plan and search count (10 searches: 5 per location), no calls
+npm run listings:refresh                   # needs SERPAPI_API_KEY; writes .listings/snapshot.json
+npm run snapshot -- push listings production
+```
+
+The refresh reads public data through SerpApi (Google Maps place and reviews, Yelp, Bing Maps, and a Google Maps HVAC
+search for competitors), checks the Free plan before the first search, and records the searches used. Reviews keep the
+date, stars and whether ARR replied, never the reviewer's name or text. Directories without an API (Apple Business
+Connect, Bing Places when SerpApi finds nothing) are checked by hand monthly and recorded in `MANUAL_LISTING_CHECKS`.
+The Hub never edits a listing or replies to a review; Podium still sends review requests. The Google Business Profile
+API replaces the SerpApi Google readings once access is granted.
+
 ## Subscriptions and cost (QuickBooks)
 
 `/settings/billing` watches what ARR pays for software and marketing tools: spend by vendor and month, flags (a payee
@@ -324,6 +345,8 @@ Weather uses NOAA NCEI station observations and 1991–2020 climate normals for 
 
 ## Known placeholders
 
+- Listings: the Google Business Profile API isn't connected (needs access), so Google readings come from SerpApi's
+  public data and the first live refresh hasn't run. Orland Park's canonical name and phone await Jason.
 - `weatherAreas` station and grid ids in `src/data/mock/dataset.ts` are unverified. Resolve the real NWS grid with
   `api.weather.gov/points/{lat},{lon}` before wiring the NWS repository.
 - Trends need a monthly snapshot job. The panel shows its empty state until two snapshots exist.
