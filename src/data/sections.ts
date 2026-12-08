@@ -43,7 +43,7 @@ export const NAV_GROUPS: SectionGroup[] = [
     { path: '/segments', label: 'Segments', icon: 'layers' },
     { path: '/pipelines', label: 'Pipelines', icon: 'columns', soon: { does: 'Stages a lead or an estimate moves through, as a board.', needs: SERA } },
     { path: '/events', label: 'Events', icon: 'bolt', soon: { does: 'A timeline of what customers did: booked, paid, cancelled, called back.', needs: SERA } },
-    { path: '/objects', label: 'Objects', icon: 'box', soon: { does: 'Records tied to a customer, such as equipment, memberships and estimates.', needs: SERA } }
+    { path: '/objects', label: 'Objects', icon: 'box', soon: { does: 'Records tied to a customer, such as equipment and estimates.', needs: SERA } }
   ] },
   { label: 'Self-service', items: [
     { path: '/help-centers', label: 'Help centers', icon: 'help', soon: { does: 'A public site of answers customers ask for most, with a live preview while you style it.', needs: 'A place to publish and an article editor' } },

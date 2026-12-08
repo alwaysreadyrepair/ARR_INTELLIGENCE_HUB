@@ -1,0 +1,118 @@
+---
+/* Membership retention: who is due a tune-up, who is about to expire or has lapsed, and who hasn't been seen this
+ * season, plus active, renewed and lapsed counts per month. Lists show Sera ids only until the Sera contact data is
+ * loaded; the change itself (a call, a renewal) happens outside the Hub. Nothing here sends anything. */
+import Shell from '../../components/layout/Shell.astro';
+import Panel from '../../components/ui/Panel.astro';
+import Kpi from '../../components/ui/Kpi.astro';
+import Columns from '../../components/charts/Columns.astro';
+import ClientTabs from '../../components/clients/ClientTabs.astro';
+import { load, hasData } from '../../lib/load.ts';
+import { enumParam, href } from '../../lib/filters.ts';
+import { date, num, relative, usd } from '../../lib/format.ts';
+import { membershipReport } from '../../lib/crm/members.ts';
+import { MEMBER_LISTS, type MemberList, type MemberListRow, type MembershipReport } from '../../domain/clients.ts';
+import { MEMBER_WINDOWS, MIRROR_START, TUNE_UP_SEASONS } from '../../data/clients/membership-terms.ts';
+
+const { repos, now, simulate } = Astro.locals;
+const url = Astro.url;
+const SOURCE = repos.kind === 'supabase' ? 'Sera webhooks · Supabase client mirror' : 'Mock clients (demo data)';
+
+const result = await load(async () => membershipReport(await repos.clients.memberships(), now),
+  { simulate, now, asOf: (r) => r.asOf, staleKind: 'clients', isEmpty: (r) => r.activeMemberships === 0 && r.lapsed90.length === 0 });
+const r = hasData(result) ? result.data : null;
+const err = result.status === 'error' ? result.message : undefined;
+const since = r?.since ?? MIRROR_START;
+
+const monthName = (m: string) => new Date(`${m}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+const season = r?.noVisitThisSeason;
+const seasonLabel = season ? TUNE_UP_SEASONS[season.season].label.replace(' tune-up', '').toLowerCase() : '';
+const tuneMonths = r?.tuneUps.months ?? [];
+const outOfSeason = tuneMonths.every((m) => !m.season);
+
+const LISTS: Record<MemberList, { label: string; does: string; at: string; empty: string; rows: (x: MembershipReport) => MemberListRow[] }> = {
+  tuneUps: {
+    label: 'Tune-ups due', at: 'Last visit',
+    does: `Active members with no completed visit since the tune-up season opened, for ${tuneMonths.map((m) => monthName(m.month)).join(' and ')}. Heating tune-ups run ${monthName(`2026-${String(TUNE_UP_SEASONS.heating.from).padStart(2, '0')}-01`)} to ${monthName(`2026-${String(TUNE_UP_SEASONS.heating.to).padStart(2, '0')}-01`)}, cooling ${monthName(`2026-0${TUNE_UP_SEASONS.cooling.from}-01`)} to ${monthName(`2026-0${TUNE_UP_SEASONS.cooling.to}-01`)} (to confirm against Sera's plan terms).`,
+    empty: outOfSeason ? 'Neither this month nor next is in a tune-up season, so nobody is due yet.' : 'Every active member has a visit this season.',
+    rows: (x) => x.tuneUps.rows
+  },
+  expiring30: { label: `Expiring in ${MEMBER_WINDOWS.expiringSoonDays} days`, at: 'Ends / renews', does: `Active memberships whose end date, or renewal date when Sera sends no end date, is in the next ${MEMBER_WINDOWS.expiringSoonDays} days. Soonest first.`, empty: `No memberships end or renew in the next ${MEMBER_WINDOWS.expiringSoonDays} days.`, rows: (x) => x.expiring30 },
+  expiring60: { label: `${MEMBER_WINDOWS.expiringSoonDays + 1}–${MEMBER_WINDOWS.expiringLaterDays} days`, at: 'Ends / renews', does: `The same, ${MEMBER_WINDOWS.expiringSoonDays + 1} to ${MEMBER_WINDOWS.expiringLaterDays} days out.`, empty: `No memberships end or renew ${MEMBER_WINDOWS.expiringSoonDays + 1} to ${MEMBER_WINDOWS.expiringLaterDays} days out.`, rows: (x) => x.expiring60 },
+  lapsed90: { label: `Lapsed in ${MEMBER_WINDOWS.lapsedDays} days`, at: 'Expired', does: `Memberships Sera marked expired in the last ${MEMBER_WINDOWS.lapsedDays} days, for customers with no other active membership. Newest first.`, empty: `No memberships lapsed in the last ${MEMBER_WINDOWS.lapsedDays} days.`, rows: (x) => x.lapsed90 },
+  noVisitThisSeason: { label: 'No visit this season', at: 'Last visit', does: `Active members with no completed visit since the ${seasonLabel} season opened on ${season ? date(season.opened) : '—'}. Visits before ${date(since)} aren't in the mirror, so some of these may have been seen.`, empty: 'Every active member has a visit this season.', rows: (x) => x.noVisitThisSeason.rows }
+};
+
+const kind = enumParam(url, 'list', MEMBER_LISTS) ?? 'tuneUps';
+const list = LISTS[kind];
+const rows = r ? list.rows(r) : [];
+const months = r?.months ?? [];
+const buckets = months.map((m, i) => ({ label: new Date(`${m.month}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }), tip: `${monthName(m.month)}${i === 0 ? ' (partial: mirror starts mid-month)' : ''}${i === months.length - 1 ? ' (to date)' : ''}` }));
+---
+<Shell title="Members" question="Which members are due a tune-up, about to expire, lapsed, or not seen this season?" filters={{}}>
+  <ClientTabs active="members" />
+  <p class="muted small">Built from Sera's membership webhooks since {date(since)}. Lists show Sera ids; names and phones arrive with the Sera contact data. The Hub sends nothing: make calls and renewals in Sera.</p>
+
+  <div class="grid cols-4">
+    <Kpi label="Active members" value={r ? num(r.activeMembers) : '—'} detail={r ? `Customers with an active membership · ${num(r.activeMemberships)} memberships. Should equal Sera's count today.` : undefined} error={err} />
+    <Kpi label={`Expiring in ${MEMBER_WINDOWS.expiringSoonDays} days`} value={r ? num(r.expiring30.length) : '—'} detail={r ? `${num(r.expiring60.length)} more in ${MEMBER_WINDOWS.expiringSoonDays + 1}–${MEMBER_WINDOWS.expiringLaterDays} days` : undefined} href={href('/clients/members', url, { list: 'expiring30' })} error={err} />
+    <Kpi label={`Lapsed in ${MEMBER_WINDOWS.lapsedDays} days`} value={r ? num(r.lapsed90.length) : '—'} detail="Expired with no other active membership" href={href('/clients/members', url, { list: 'lapsed90' })} error={err} />
+    <Kpi label="No visit this season" value={r ? `${num(r.noVisitThisSeason.rows.length)} of ${num(r.activeMemberships)}` : '—'} detail={season ? `Active memberships, ${seasonLabel} season since ${date(season.opened)}` : undefined} href={href('/clients/members', url, { list: 'noVisitThisSeason' })} error={err} />
+  </div>
+
+  <nav class="chips no-print" aria-label="Member list">
+    {MEMBER_LISTS.map((k) => <a href={href('/clients/members', url, { list: k })} class:list={{ on: k === kind }} aria-current={k === kind ? 'page' : undefined}>{LISTS[k].label}{r ? ` (${num(LISTS[k].rows(r).length)})` : ''}</a>)}
+  </nav>
+
+  <Panel title={list.label} subtitle={r ? `${num(rows.length)} ${rows.length === 1 ? 'membership' : 'memberships'}` : undefined} result={result} source={SOURCE} emptyText={list.empty} flush>
+    <div class="lede">
+      <p class="muted small">{list.does}</p>
+      {rows.length > 0 && <p class="small no-print"><a class="btn" href={href('/clients/members/export.csv', url, { list: kind })} download>Download CSV</a> <button class="btn" type="button" onclick="window.print()">Print</button></p>}
+    </div>
+    {rows.length > 0 && (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Client</th><th>Membership</th><th>{list.at}</th><th>Why listed</th><th class="num">Price</th></tr></thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr>
+                <td><a class="mono" href={href(`/clients/${encodeURIComponent(x.customerId)}`, url)}>{x.customerId}</a></td>
+                <td class="mono small">{x.membershipId}</td>
+                <td>{x.at ? <>{date(x.at)} <span class="muted small">· {relative(x.at, now)}</span></> : <span class="muted">none since {date(since)}</span>}</td>
+                <td class="small">{x.reason}</td>
+                <td class="num">{x.price != null ? usd(x.price) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </Panel>
+
+  <Panel title="Memberships by month" subtitle="Started, renewed and expired events Sera sent each month, and memberships active at month end" result={result} source={SOURCE}>
+    {r && months.length > 0 && <>
+      <Columns title="Membership events by month" buckets={buckets} height={180} series={[
+        { name: 'Started', color: 'var(--series-1)', values: months.map((m) => m.created) },
+        { name: 'Renewed', color: 'var(--series-2)', values: months.map((m) => m.renewed) },
+        { name: 'Expired', color: 'var(--series-3)', values: months.map((m) => m.lapsed) }]} />
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Month</th><th class="num">Active at month end</th><th class="num">Started</th><th class="num">Renewed</th><th class="num">Expired</th></tr></thead>
+          <tbody>{months.map((m, i) => <tr><td>{monthName(m.month)} {m.month.slice(0, 4)}{i === months.length - 1 ? ' (to date)' : ''}</td><td class="num">{num(m.activeAtEnd)}</td><td class="num">{num(m.created)}</td><td class="num">{num(m.renewed)}</td><td class="num">{num(m.lapsed)}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <p class="muted small">The first month starts on {date(since)}, when the mirror did. Active at month end counts memberships that had started and not expired by then.</p>
+    </>}
+  </Panel>
+</Shell>
+
+<style>
+  .chips { margin: 4px 0; }
+  .lede { padding: 0 18px 8px; }
+  .lede p { margin: 0 0 6px; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+  @media print {
+    :global(.side), :global(.bar), :global(.topbar), .no-print, :global(nav.tabs) { display: none !important; }
+    :global(main) { padding: 0 !important; }
+  }
+</style>

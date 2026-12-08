@@ -21,7 +21,7 @@ import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, Re
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
 import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
-import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
+import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, MembershipInput, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
 import type { WillCountyHvacCoverage } from '../lib/will-county-hvac.ts';
 
 export interface Page<T> {
@@ -195,6 +195,8 @@ export interface ClientRepository {
   /** Null-free but empty until a Sera contact export is loaded. */
   byZip(): Promise<ClientsByZip>;
   worklist(kind: Worklist): Promise<WorkItem[]>;
+  /** Every Sera membership with the member's last visit, and the membership events (for /clients/members). */
+  memberships(): Promise<MembershipInput>;
 
   /* The Hub layer. Hub-owned and stored apart from the Sera mirror; nothing here is ever sent to Sera. */
   layer(id: string): Promise<ClientLayer>;

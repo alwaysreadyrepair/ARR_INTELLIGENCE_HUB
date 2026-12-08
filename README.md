@@ -49,6 +49,7 @@ months old, and Will County has never been ingested.
 | `/clients` | ARR clients mirrored from Sera (read-only): members, open quotes, paid invoices, failed payments; search by Sera ID, filter by membership and activity |
 | `/clients/[id]` | One client: Sera event timeline, appointments, quotes, invoices, memberships; Hub tags for everyone, notes and contact fields only for operators and admins |
 | `/clients/analytics` | Client analytics: paid amounts, visits and quotes by week, membership flow, return cohorts, service categories, clients by ZIP and home decade (ZIP views need a Sera contact export) |
+| `/clients/members` | Membership retention: tune-ups due this month and next, expiring in 30 and 60 days, lapsed in 90 days, no visit this season, and active/started/renewed/expired by month; Sera ids only until the contact data is loaded; CSV and print; nothing sends |
 | `/clients/work` | Work lists: failed payments, quotes waiting 14+ days, memberships renewing in 30 days, members with no visit in 12 months; each row opens the client, the change is made in Sera |
 | `/segments` | Saved client-list filters with a live count; operators and admins save and delete them |
 | `/markets` | Housing stock by territory: age, size, heating, central air, "older homes with no recent permit" (inputs shown), territory comparison, trends (empty until 2+ snapshots) |

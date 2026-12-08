@@ -10,6 +10,7 @@ import { mockSeoRepository } from './seo.ts';
 import { mockTrafficRepository } from './traffic.ts';
 import { buildMockClients } from '../../data/mock/clients.ts';
 import { analyticsOf, matchesClient, overviewOf, sortClients, worklistOf } from '../../lib/crm/clients.ts';
+import { membershipInputOf } from '../../lib/crm/members.ts';
 import { createLayerStore } from '../../lib/crm/layer.ts';
 import { rng } from '../../lib/rng.ts';
 import type { ClientsByZip } from '../../domain/clients.ts';
@@ -196,6 +197,7 @@ export function createMockRepositories(data: MockDataset): Repositories {
         async get(id) { return clients().find((c) => c.summary.id === id) ?? null; },
         async analytics() { return analyticsOf(clients()); },
         async worklist(kind) { return worklistOf(clients(), kind, data.now); },
+        async memberships() { return membershipInputOf(clients()); },
         async layer(id) { return layer.layer(id); },
         async addNote(id, body, author) { return layer.addNote(id, body, author, new Date()); },
         async setTag(id, tag, on, author) { layer.setTag(id, tag, on, author, new Date()); },
