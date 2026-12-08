@@ -10,7 +10,6 @@
     "check": "astro check",
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "seo:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/seo-refresh.ts",
-    "seo:daily": "npm run seo:refresh -- --only=rankings",
     "gsc:login": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/gsc-login.ts",
     "aeo:refresh": "node --experimental-strip-types --env-file-if-exists=.env scripts/aeo-refresh.ts",
     "billing:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/billing-refresh.ts",

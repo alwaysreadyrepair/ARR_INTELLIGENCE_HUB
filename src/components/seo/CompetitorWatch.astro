@@ -25,7 +25,7 @@ const nameOf = (d: string) => (byDomain(b, d) ?? byDomain(a, d))!;
 const cell = (c: WatchedCompetitor | undefined, f: (c: WatchedCompetitor) => string) => (c ? f(c) : '—');
 const of = (n: number | null, d: number | null) => (n == null ? '—' : `${num(n)} of ${num(d)}`);
 const siteText = (c: WatchedCompetitor) => c.pages == null ? 'not checked' : `${c.pages.filter((p) => !p.error).length} pages · ${c.pages.reduce((n, p) => n + p.offers.length, 0)} offer lines`;
-const source = `${mock ? 'Mock competitor watch (demo data)' : 'Monthly competitor watch'} · our rank checks (DataForSEO) · AI answers · Google Maps via SerpApi · competitors' own sites`;
+const source = `${mock ? 'Mock competitor watch (demo data)' : 'Monthly competitor watch'} · our rank checks · AI answers · Google Maps via SerpApi · competitors' own sites`;
 const csv = a && b ? href('/seo/export/competitor-watch.csv', url, { wa: a.month, wb: b.month }) : null;
 ---
 <Panel title="Monthly watch" subtitle={b ? `${a ? `${label(a.month)} against ${label(b.month)}` : label(b.month)}. Small moves are left out of the summary: searches ±2, reviews +5, rating ±0.1.` : undefined} result={result} source={source} emptyText="No monthly watch yet. Run npm run competitors:watch." flush>

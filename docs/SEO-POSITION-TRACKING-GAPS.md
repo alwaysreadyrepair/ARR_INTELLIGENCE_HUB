@@ -1,5 +1,8 @@
 # SEO tab vs Semrush Position Tracking: what the hub is missing
 
+> **2026-12-08: DataForSEO was removed from the Hub.** References to it below are historical. Keyword demand now
+> comes from Search Console, tracking from SerpApi; the Keywords page, the map-pack grid and the backlinks panels are gone.
+
 > **Status (2026-11-19): built.** Every gap below except PDF-by-link, share links and per-user chart notes is now in the
 > hub: `/seo/visibility`, `/seo/rankings` (rebuilt), `/seo/pages`, `/seo/tags`, `/seo/locations`, `/seo/competitors`
 > (rebuilt), `/seo/keywords` (intent, difficulty, US volume) and CSV at `/seo/export/<report>.csv`. Notes are data in

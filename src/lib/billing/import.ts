@@ -70,7 +70,7 @@ export function postingsFromCsv(text: string): { postings: Posting[]; skipped: n
 export function hubCostsFromSeoSpend(spend: SeoSpend[]): HubCost[] {
   const out = new Map<string, HubCost>();
   for (const s of spend) {
-    const provider = s.area === 'openai' || s.area === 'anthropic' ? 'AI answer runs' : 'DataForSEO';
+    const provider = 'AI answer runs';
     const k = `${s.date.slice(0, 7)}|${provider}`;
     const row = out.get(k) ?? { month: s.date.slice(0, 7), provider, usd: 0 };
     row.usd = Math.round((row.usd + s.usd) * 100) / 100;

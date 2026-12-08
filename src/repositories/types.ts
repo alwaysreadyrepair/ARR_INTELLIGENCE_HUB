@@ -13,7 +13,7 @@ import type {
   WeatherForecast, WeatherNormal, WeatherObservation
 } from '../domain/types.ts';
 import type {
-  AiAnswer, AiEngine, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
+  AiAnswer, AiEngine, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
   SearchConsoleData, SeoDataset, SitePerformance
 } from '../domain/seo.ts';
 import type { ListingsSnapshot } from '../domain/listings.ts';
@@ -143,8 +143,8 @@ export interface AuditRepository {
   recent(limit: number): Promise<AuditEvent[]>;
 }
 
-/** SEO and AEO data. A separate source from the rest of the Hub (SEO_DATA_SOURCE), because it comes from DataForSEO
- *  and a crawl, not from county records. The dataset is small (hundreds of rows per weekly refresh), so the
+/** SEO and AEO data. A separate source from the rest of the Hub (SEO_DATA_SOURCE), because it comes from SerpApi,
+ *  Search Console and a crawl, not from county records. The dataset is small (hundreds of rows per weekly refresh), so the
  *  roll-ups are pure functions in src/lib/seo/stats.ts rather than SQL. Rows come back sorted by date. */
 export interface SeoRepository {
   /** 'mock' (synthetic) or 'snapshot' (the last `seo:refresh` run). Shown on every SEO page. */
@@ -156,11 +156,7 @@ export interface SeoRepository {
   /** Dated notes for the trend charts. */
   notes(): Promise<SeoNote[]>;
   local(filter?: { marketId?: string }): Promise<LocalPackResult[]>;
-  /** Map-pack grid results, every refresh that has them. Empty until a refresh runs the grid step. */
-  grid(filter?: { keyword?: string }): Promise<GridResult[]>;
   aiAnswers(filter?: { engine?: AiEngine; promptId?: string }): Promise<AiAnswer[]>;
-  keywords(): Promise<KeywordMetric[]>;
-  competitors(): Promise<CompetitorProfile[]>;
   audit(): Promise<SiteAudit | null>;
   /** Null until a refresh has pulled Search Console data. */
   searchConsole(): Promise<SearchConsoleData | null>;

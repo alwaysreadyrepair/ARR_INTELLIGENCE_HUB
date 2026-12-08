@@ -58,7 +58,6 @@ export function mockBillingSnapshot(now: Date): BillingSnapshot {
   const hubCosts: HubCost[] = months.flatMap((month, i) => [
     { month, provider: 'AWS', usd: 120 + i * 6 },
     { month, provider: 'SerpApi', usd: i < 8 ? 0 : 75 },
-    { month, provider: 'DataForSEO', usd: 35 },
     { month, provider: 'AI answer runs', usd: 18 + (i % 3) * 4 }
   ]).filter((h) => h.usd > 0);
 

@@ -10,7 +10,7 @@ for (const [label, collectorStatus, change, expected] of [
   test(label, () => {
     const calls: string[][] = [];
     let snapshot = Buffer.from('previous');
-    const result = publishRefresh('seo', 'staging', '0', (script, ...args) => {
+    const result = publishRefresh('seo', 'staging', (script, ...args) => {
       calls.push([script, ...args]);
       if (script !== 'seo-refresh.ts') return 0;
       if (change) snapshot = Buffer.from('next');
@@ -19,13 +19,13 @@ for (const [label, collectorStatus, change, expected] of [
     assert.equal(result, expected);
     assert.deepEqual(calls, [
       ['snapshot.ts', 'pull', 'seo', 'staging'],
-      ['seo-refresh.ts', '--max-usd=0'],
+      ['seo-refresh.ts'],
       ...(change ? [['snapshot.ts', 'push', 'seo', 'staging']] : [])
     ]);
   });
 }
 test('refresh job stops before spending when the live snapshot cannot be pulled', () => {
-  assert.equal(publishRefresh('traffic', 'production', '0', (script, ...args) => {
+  assert.equal(publishRefresh('traffic', 'production', (script, ...args) => {
     assert.equal(script, 'snapshot.ts');
     assert.deepEqual(args, ['pull', 'traffic', 'production']);
     return 3;
@@ -35,7 +35,7 @@ test('refresh job stops before spending when the live snapshot cannot be pulled'
 test('GA4 first collection prepares a conditional first write', () => {
   let data = Buffer.alloc(0);
   const calls: string[][] = [];
-  assert.equal(publishRefresh('analytics', 'staging', '0', (script, ...args) => {
+  assert.equal(publishRefresh('analytics', 'staging', (script, ...args) => {
     calls.push([script, ...args]);
     if (script === 'analytics-refresh.ts') data = Buffer.from('aggregate GA4 data');
     return 0;
@@ -50,7 +50,7 @@ test('GA4 first collection prepares a conditional first write', () => {
 test('a failed AEO collector never uploads a changed snapshot', () => {
   const calls: string[][] = [];
   let snapshot = Buffer.alloc(0);
-  assert.equal(publishRefresh('aeo', 'production', '0', (script, ...args) => {
+  assert.equal(publishRefresh('aeo', 'production', (script, ...args) => {
     calls.push([script, ...args]);
     if (script !== 'aeo-refresh.ts') return 0;
     snapshot = Buffer.from('unexpected snapshot after failure');

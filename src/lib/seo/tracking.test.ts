@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cannibalization, checkVolumes, compare, ctr, domainStats, featureStats, keepDates, metrics, pageStats, period, readTrackingFilter, scope,
+  cannibalization, checkVolumes, compare, ctr, domainStats, featureStats, keepDates, keywordDemand, metrics, pageStats, period, readTrackingFilter, scope,
   summarize, tagStats, targetStats, toCsv, topNMoves
 } from './tracking.ts';
-import { parseAiMode, parseKeywordDifficulty, parseOrganic, parseSearchIntent, refersTo } from './dataforseo.ts';
-import type { KeywordMetric, RankObservation, SeoTargets } from '../../domain/seo.ts';
+import type { RankObservation, SeoTargets } from '../../domain/seo.ts';
 
 const OWN = 'alwaysreadyrepair.com';
 const T: SeoTargets = {
@@ -15,10 +14,8 @@ const T: SeoTargets = {
   prompts: [], engines: [], competitors: [{ domain: 'rival.example', name: 'Rival', names: ['Rival'], own: false }], rankDepth: 50,
   devices: ['desktop', 'mobile'], directories: ['yelp.com']
 };
-const KW: KeywordMetric[] = [
-  { keyword: 'a', service: 'furnace', searchVolume: 400, cpc: 10, competition: 'HIGH', monthly: [] },
-  { keyword: 'b', service: 'ac', searchVolume: 800, cpc: 10, competition: 'HIGH', monthly: [] }
-];
+/** Monthly demand per keyword (Search Console impressions scaled to 30 days). */
+const KW = new Map([['a', 400], ['b', 800]]);
 const row = (date: string, keyword: string, marketId: string, position: number | null, o: Partial<RankObservation> = {}): RankObservation => ({
   date, keyword, marketId, device: 'desktop', position, url: position == null ? null : `https://${OWN}/${keyword}`, topCompetitor: null,
   features: [], inLocalPack: false, ...o
@@ -35,6 +32,14 @@ test('checkVolumes splits a keyword over the cities and devices it is checked in
   const v = checkVolumes(KW, T);
   assert.equal(v.get('a'), 100); // 400 / (2 markets × 2 devices)
   assert.equal(checkVolumes(KW, { ...T, keywords: [{ keyword: 'b', service: 'ac', markets: ['m1'] }] }).get('b'), 400);
+});
+
+test('keywordDemand scales Search Console impressions to 30 days', () => {
+  const d = keywordDemand([{ keyword: 'a', impressions: 280 }, { keyword: 'b', impressions: 0 }], 28);
+  assert.equal(d.get('a'), 300);
+  assert.equal(d.get('b'), 0);
+  assert.equal(keywordDemand([{ keyword: 'c', impressions: 10 }], 28).get('c'), 11);
+  assert.equal(keywordDemand([{ keyword: 'a', impressions: 5 }], 0).get('a'), 0);
 });
 
 test('metrics: visibility averages click share, unranked counts as 100 in the average', () => {
@@ -122,11 +127,11 @@ test('summarize writes the headline changes', () => {
     row('d1', 'a', 'm1', 9, { results: [{ domain: 'yelp.com', position: 20 }] }), row('d2', 'a', 'm1', 1, { results: [{ domain: 'yelp.com', position: 1 }] }),
     row('d1', 'b', 'm1', 2), row('d2', 'b', 'm1', 6)
   ];
-  const lines = summarize({ rows, p: { from: 'd1', to: 'd2' }, vol: new Map([['a', 10], ['b', 10]]), t: T, kwMetrics: KW, label: { market: (id) => id, date: (d) => d, keyword: (k) => k } });
+  const lines = summarize({ rows, p: { from: 'd1', to: 'd2' }, vol: new Map([['a', 10], ['b', 10]]), t: T, demand: KW, label: { market: (id) => id, date: (d) => d, keyword: (k) => k } });
   assert.match(lines[0]!, /^Visibility rose to/);
   assert.match(lines[1]!, /improved in 1 searches and declined in 1/);
   assert.ok(lines.some((l) => /yelp\.com isn't a tracked competitor.*\(a directory\)/.test(l)));
-  assert.match(summarize({ rows, p: { from: 'd2', to: 'd2' }, vol: new Map(), t: T, kwMetrics: KW, label: { market: String, date: String, keyword: String } })[0]!, /Only one refresh/);
+  assert.match(summarize({ rows, p: { from: 'd2', to: 'd2' }, vol: new Map(), t: T, demand: KW, label: { market: String, date: String, keyword: String } })[0]!, /Only one refresh/);
 });
 
 test('keepDates keeps recent days and one refresh per older week', () => {
@@ -136,32 +141,4 @@ test('keepDates keeps recent days and one refresh per older week', () => {
 
 test('toCsv quotes, escapes and defuses formulas', () => {
   assert.equal(toCsv(['a', 'b'], [['x,y', '=HYPERLINK("e")'], [-1.23456, null]]), 'a,b\r\n"x,y","\'=HYPERLINK(""e"")"\r\n-1.2346,\r\n');
-});
-
-test('parseOrganic keeps every domain, every ARR page and the features ARR shows in', () => {
-  const p = parseOrganic([{
-    item_types: ['organic', 'people_also_ask', 'ai_overview'],
-    items: [
-      { type: 'people_also_ask', items: [{ type: 'people_also_ask_element', expanded_element: [{ url: 'https://www.alwaysreadyrepair.com/faq' }] }] },
-      { type: 'ai_overview', references: [{ url: 'https://yelp.com/x' }] },
-      { type: 'organic', rank_group: 1, domain: 'www.yelp.com', url: 'https://www.yelp.com/a' },
-      { type: 'organic', rank_group: 2, domain: 'www.alwaysreadyrepair.com', url: 'https://www.alwaysreadyrepair.com/' },
-      { type: 'organic', rank_group: 3, domain: 'yelp.com', url: 'https://yelp.com/b' },
-      { type: 'organic', rank_group: 4, domain: 'alwaysreadyrepair.com', url: 'https://alwaysreadyrepair.com/city' }
-    ]
-  }], OWN);
-  assert.deepEqual(p.row.results, [{ domain: 'yelp.com', position: 1 }, { domain: OWN, position: 2 }]);
-  assert.deepEqual(p.row.urls, [{ url: 'https://www.alwaysreadyrepair.com/', position: 2 }, { url: 'https://alwaysreadyrepair.com/city', position: 4 }]);
-  assert.deepEqual(p.row.owned, ['people_also_ask']);
-  assert.ok(refersTo({ a: [{ b: 'blog.alwaysreadyrepair.com' }] }, OWN));
-  assert.ok(!refersTo({ a: 'https://alwaysreadyrepair.com.evil.example/' }, OWN));
-});
-
-test('AI Mode, intent and difficulty parsers', () => {
-  const a = parseAiMode([{ items: [{ type: 'ai_overview', markdown: 'Try **Always Ready Repair**.', references: [{ url: 'https://alwaysreadyrepair.com/' }] }] }]);
-  assert.equal(a.text, 'Try Always Ready Repair.');
-  assert.equal(a.citations[0]!.domain, OWN);
-  assert.deepEqual(parseAiMode([]), { text: '', citations: [] });
-  assert.deepEqual([...parseSearchIntent([{ items: [{ keyword: 'Furnace Repair', keyword_intent: { label: 'commercial' } }, { keyword: 'x', keyword_intent: { label: 'weird' } }] }])], [['furnace repair', 'commercial']]);
-  assert.deepEqual([...parseKeywordDifficulty([{ items: [{ keyword: 'A', keyword_difficulty: 42 }, { keyword: 'b' }] }])], [['a', 42]]);
 });

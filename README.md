@@ -61,16 +61,15 @@ months old, and Will County has never been ingested.
 | `/projects` | API consumers: datasets, territories, key prefix, usage, rate limits, audit history |
 | `/seo` | SEO & AEO overview: AI answers naming ARR, Google top-3 share, map-pack share, site issues, biggest rank moves, refresh cost |
 | `/seo/visibility` | Position-tracking landscape: visibility, est. traffic and average position with trend and notes, a written "what changed" summary, rankings distribution, top 3/10/20/100 with new/lost, positive/negative impact, SERP features ARR shows in, and short views of competitors, tags, pages, cannibalization and locations |
-| `/seo/rankings` | Every tracked search (keyword × city × device): intent, difficulty, positions at both ends of the period, change, visibility, est. and potential traffic, volume (Chicago or US), CPC, ranking URL, who's above us, SERP features; search, status filter, sorting, paging, CSV; keyword-by-city matrix view |
+| `/seo/rankings` | Every tracked search (keyword × city × device): positions at both ends of the period, change, visibility, est. and potential traffic, Search Console demand, ranking URL, who's above us, SERP features; search, status filter, sorting, paging, CSV; keyword-by-city matrix view |
 | `/seo/pages` | Landing pages (searches, traffic, average position and volume per ARR URL; new and lost; tracking-tagged URLs flagged) and cannibalization (health trend, cannibal pages, affected searches) |
 | `/seo/tags` | Visibility, traffic, average position and volume per keyword tag, with a tag trend chart |
 | `/seo/locations` | Devices & locations: desktop vs mobile, each city × device, keyword positions across devices or cities (all / shared / missing / unique) beside the AI answers for the linked prompt |
 | `/seo/ai` | AEO: each prompt × engine (ChatGPT, Perplexity, Gemini, Google AI Overview, Google AI Mode): named / cited / not named, the answers, weekly history, who gets named instead, which sites AI cites |
 | `/seo/search-console` | Google Search Console: real clicks, impressions, click rate and position for the last 28 days vs the 28 before; weekly clicks over 16 months; brand vs non-brand vs hidden; tracked keywords measured; closest wins (position 4–20); top search terms and pages |
-| `/seo/local` | Map-pack grid: a heatmap of ARR's Google Maps position from evenly spaced points over the whole service area, who is listed first, top-3 points per refresh and per city; plus position from each city centre and the three businesses holding the map pack |
+| `/seo/local` | Google Maps position from each city centre and the three businesses holding the map pack |
 | `/seo/listings` | Listings & reviews (replaces Yext): each directory's name, address, phone, website, hours and category against the canonical record, duplicates, Google review count trend, reviews unanswered after 48 hours, rating vs. the top 5 Maps competitors; CSV at `/seo/listings/export.csv` |
-| `/seo/keywords` | Search volume (Chicago or US), intent, difficulty, tags, CPC, competition and 12-month seasonality for the tracked keywords |
-| `/seo/competitors` | Visibility leaderboard of every domain on the tracked results pages (depth top 3/10/20, directories flagged, potential competitors called out), competition map, rankings distribution, head-to-head per search, the monthly competitor watch (what changed, two months side by side, CSV), and the discovered competitors' US footprint and backlinks |
+| `/seo/competitors` | Visibility leaderboard of every domain on the tracked results pages (depth top 3/10/20, directories flagged, potential competitors called out), competition map, rankings distribution, head-to-head per search, and the monthly competitor watch (what changed, two months side by side, CSV) |
 | `/seo/aeo-tracker` | ARR crawler access, English and Spanish prompt previews, ChatGPT, Claude and Grok citation history, Gemini mentions, answers and CSV |
 | `/seo/audit` | Crawl of alwaysreadyrepair.com: findings by severity (AEO-tagged), AI-crawler access, llms.txt, schema coverage, per-page detail |
 | `/traffic` | Web Traffic (Cloudflare): visits and page views vs the previous period, referrers (AI assistants flagged), most-read pages, edge requests and cache share, 404s |
@@ -106,10 +105,10 @@ src/
   repositories/traffic.ts  The traffic repository over one TrafficSnapshot (mock or S3)
   domain/seo.ts            SEO & AEO models (RankObservation, LocalPackResult, AiAnswer, SiteAudit, SeoSnapshot, …)
   data/seo/targets.ts      What the SEO refresh tracks: cities, keywords, AI prompts, engines, non-competitor domains
-  lib/seo/                 Pure SEO helpers: roll-ups (stats), AI-answer matching (match), DataForSEO client + parsers
-                           (dataforseo), page/robots/sitemap checks (audit)
+  lib/seo/                 Pure SEO helpers: roll-ups (stats), AI-answer matching (match), page/robots/sitemap
+                           checks (audit), Search Console client (gsc)
   repositories/seo.ts      The SEO repository over one SeoSnapshot (mock or S3)
-scripts/seo-refresh.ts     Collects the SEO snapshot: DataForSEO calls + a free crawl of the site
+scripts/seo-refresh.ts     Collects the free SEO data: a crawl of the site and Google Search Console
 scripts/traffic-refresh.ts Collects the Web Traffic snapshot from Cloudflare's analytics API
 ```
 
@@ -180,22 +179,19 @@ property data is still mock:
 | `mock` (default) | A deterministic synthetic snapshot built from the real targets, with invented `.example` competitors | Mock data |
 | `snapshot` | Private S3 or the local snapshot file | none; each panel shows how old the data is |
 
-**Refreshing (weekly).** Browsing never spends money. Only the refresh script calls DataForSEO:
+**Refreshing (weekly).** Browsing never spends money. Two collectors write the snapshot:
+`scripts/seo-serpapi-refresh.ts` (the scheduled `seo-serpapi-weekly` job) collects the rankings, city-centre Google
+Maps and Google AI Overview series through SerpApi, and `seo:refresh` collects the free data:
 
 ```bash
-npm run seo:refresh -- --dry-run      # steps, paid call count, rough cost (~$2.80 at list prices; mobile rankings are ~$0.84 of it)
-npm run seo:refresh -- --only=audit   # the free site crawl only, no key needed
-npm run seo:refresh -- --only=search-console   # Google Search Console only, free; needs GSC_SERVICE_ACCOUNT
-npm run seo:refresh -- --sandbox      # DataForSEO's free sandbox: checks credentials and request shapes
-npm run seo:refresh                   # everything: audit, search-console, rankings, local, grid, ai, keywords, competitors
-npm run seo:daily                     # rankings only: daily positions for ~$1.70
+npm run seo:refresh -- --dry-run      # the steps that would run
+npm run seo:refresh -- --only=audit   # the site crawl only, no key needed
+npm run seo:refresh -- --only=search-console   # Google Search Console only; needs GSC_SERVICE_ACCOUNT
+npm run seo:refresh                   # audit, plus search-console when configured
 ```
 
-Set `SEO_DATA_SOURCE=snapshot` and `SNAPSHOT_STORE=local` in `.env` for local review. Provider credentials go in
-`.env`: `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` (the API password from the API Access
-page), or OpenSEO's `DATAFORSEO_API_KEY` (base64 of `login:password`). A step that fails is reported and skipped,
-and the previous refresh's data for it is kept. The snapshot keeps every refresh from the last 35 days, then one per
-week back to 26 weeks, so a daily rankings run doesn't push the half-year trend out.
+Set `SEO_DATA_SOURCE=snapshot` and `SNAPSHOT_STORE=local` in `.env` for local review. A step that fails is reported
+and skipped, and the previous refresh's data for it is kept.
 
 **What each step does.**
 - `audit` (free): robots.txt (AI crawlers blocked?), sitemap, `/llms.txt`, then every sitemap page: title, meta
@@ -213,27 +209,9 @@ week back to 26 weeks, so a daily rankings run doesn't push the half-year trend 
   `GSC_SERVICE_ACCOUNT` in `.env` to the key's path (or its JSON). Without it a full refresh skips this step and
   keeps the last data; `GSC_PROPERTY` overrides the property, e.g. `https://www.alwaysreadyrepair.com/` for a
   URL-prefix property. Unlike the other steps it isn't merged with history, because Google keeps 16 months itself.
-- `rankings`: Google organic for every keyword × city × device (`DEVICES`: desktop and mobile), searched from that
-  city, `RANK_DEPTH` results deep. A keyword's own `markets` list narrows its cities. Each row keeps every ARR page
-  in the results (cannibalization), the top 20 domains with their positions (competitor visibility), the SERP
-  features shown and the ones ARR appears in.
-- `local`: Google Maps from each city centre for `LOCAL_KEYWORDS`.
-- `grid`: Google Maps from every point of one grid over the service area (`GRID` in `targets.ts`: the cities'
-  bounding box plus a margin, 2 miles apart, map zoom 14), for `GRID.keywords`. With today's cities that's 54
-  points × 2 keywords = 108 calls, about $0.43 a run. One shared grid, so neighbouring cities don't pay twice.
-- `ai`: every prompt to ChatGPT, Perplexity and Gemini (DataForSEO LLM Responses, web search on), as a Google
-  search for its AI Overview, and to Google AI Mode. Each answer is matched for ARR and competitor names and citations. Model names come
-  from DataForSEO's free catalog first, because an unknown model name fails as a *billed* task.
-  Claude is tracked too. With `OPENAI_API_KEY` in `.env`, ChatGPT is asked straight through OpenAI's Responses API,
-  and with `ANTHROPIC_API_KEY` Claude is asked straight through the Anthropic API (Claude Opus 5.5, web search,
-  server-side fallback to another Claude model if it declines). Both place the web search in Orland Park; models
-  are in `AI_DIRECT` or `OPENAI_MODEL` / `ANTHROPIC_MODEL`. Each answer's cost is priced from its tokens and
-  searches at the list prices in `AI_DIRECT`. The answer card on `/seo/ai` says
-  which API and model answered.
-- `keywords`: Google Ads volume, CPC and monthly history for the Chicago market, US volume, and search intent and
-  keyword difficulty from DataForSEO Labs.
-- `competitors`: the domains that show up most in our top-10 results, minus directories (`NOT_COMPETITORS`), profiled
-  with DataForSEO Labs and the backlinks index.
+- Rankings, Google Maps and AI Overviews come from the SerpApi collector: Google organic for every keyword × city
+  (desktop, first page), Google Maps from each city centre, and the Google AI Overview for each prompt, matched for
+  ARR and competitor names and citations. ChatGPT, Claude and other assistants are tracked on `/seo/aeo-tracker`.
 
 **Targets are data.** Keywords (with `tags` and optional `markets`), cities, devices, prompts (with an optional
 `keyword` link) and engines live in `src/data/seo/targets.ts`; dated chart notes in `src/data/seo/notes.ts`. The
@@ -241,14 +219,16 @@ reports' CSV downloads are at `/seo/export/<report>.csv` with the page's own que
 
 **Visibility.** The tracking reports estimate each search's click share from its position (#1 = 100%, #2 ≈ 34%,
 #3 ≈ 26%, page two a few percent: an approximation read off Semrush's per-keyword visibility) and multiply by the
-keyword's Chicago volume, split over the cities and devices it's checked in. Average position counts not-ranked as
+keyword's demand, split over the cities and devices it's checked in. Demand is the Google impressions Search
+Console counted for non-brand searches containing every word of the keyword, scaled to a month. It only counts
+searches where ARR appeared, so it understates keywords ARR barely ranks for. Average position counts not-ranked as
 100. Both are labelled as estimates on every page.
 
 **Honesty rules.** No blended "SEO score": every figure is a count with its denominator. AI share leaves unanswered
-checks out of the denominator and says so. Traffic is labelled as DataForSEO's estimate. Prompts are unbranded,
+checks out of the denominator and says so. Traffic is labelled as an estimate on Search Console demand. Prompts are unbranded,
 because a prompt that names ARR only tests whether the engine can repeat it.
 
-**Ported code.** `src/lib/seo/match.ts` and `src/lib/seo/dataforseo.ts` are rewritten from
+**Ported code.** `src/lib/seo/match.ts` is rewritten from
 [OpenSEO](https://github.com/every-app/open-seo) (MIT). See `THIRD_PARTY_NOTICES.md`. OpenSEO's app itself (React,
 D1, Workflows, accounts, billing, MCP) is not part of the Hub.
 
