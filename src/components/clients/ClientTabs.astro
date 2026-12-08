@@ -1,0 +1,23 @@
+---
+/* Navigation between the client pages. Links keep `simulate` so mock-mode checks carry across. */
+import { href } from '../../lib/filters.ts';
+
+interface Props { active: 'list' | 'analytics' | 'work' | 'segments' }
+const { active } = Astro.props;
+const tabs = [
+  ['list', 'All clients', '/clients'],
+  ['analytics', 'Analytics', '/clients/analytics'],
+  ['work', 'Work lists', '/clients/work'],
+  ['segments', 'Segments', '/segments'],
+] as const;
+---
+<nav class="tabs" aria-label="Clients">
+  {tabs.map(([key, label, url]) => (
+    <a class:list={['btn', { active: key === active }]} aria-current={key === active ? 'page' : undefined} href={href(url, Astro.url)}>{label}</a>
+  ))}
+</nav>
+
+<style>
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .active { background: var(--accent-dim); color: var(--text-1); border-color: var(--accent); }
+</style>

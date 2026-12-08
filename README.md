@@ -46,6 +46,11 @@ months old, and Will County has never been ingested.
 | `/` | Overview: KPIs, territory map, housing profile, weather vs. demand, coverage freshness, jobs, quality alerts, activity |
 | `/properties` | Search by address/PIN; filter by ZIP, township, year built, sq ft, stories, heating, central air, basement, last HVAC permit, source |
 | `/properties/[id]` | One home: facts, manual overrides, source-release history, permits, sales (internal), weather area |
+| `/clients` | ARR clients mirrored from Sera (read-only): members, open quotes, paid invoices, failed payments; search by Sera ID, filter by membership and activity |
+| `/clients/[id]` | One client: Sera event timeline, appointments, quotes, invoices, memberships; Hub tags for everyone, notes and contact fields only for operators and admins |
+| `/clients/analytics` | Client analytics: paid amounts, visits and quotes by week, membership flow, return cohorts, service categories, clients by ZIP and home decade (ZIP views need a Sera contact export) |
+| `/clients/work` | Work lists: failed payments, quotes waiting 14+ days, memberships renewing in 30 days, members with no visit in 12 months; each row opens the client, the change is made in Sera |
+| `/segments` | Saved client-list filters with a live count; operators and admins save and delete them |
 | `/markets` | Housing stock by territory: age, size, heating, central air, "older homes with no recent permit" (inputs shown), territory comparison, trends (empty until 2+ snapshots) |
 | `/weather` | HDD/CDD vs. 1991–2020 normal, extreme days, freeze events, precip/snow, NWS alerts, 7-day forecast, daily temps, weather vs. demand |
 | `/coverage` | Coverage by ZIP or township: completeness, freshness, missing-field rates, source year, "Refresh area" → import planner |

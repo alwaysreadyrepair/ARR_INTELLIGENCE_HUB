@@ -39,8 +39,8 @@ export const NAV_GROUPS: SectionGroup[] = [
   ] },
   { label: 'Customers', items: [
     { path: '/leads', label: 'Leads', icon: 'users', static: true },
-    { path: '/people', label: 'People', icon: 'users', soon: { does: 'A directory of customers with their homes, jobs and contact preferences, plus a queue for merging duplicates.', needs: SERA } },
-    { path: '/segments', label: 'Segments', icon: 'layers', soon: { does: 'Saved groups of customers defined by filters, re-evaluated on a schedule.', needs: SERA } },
+    { path: '/clients', label: 'Clients', icon: 'users' },
+    { path: '/segments', label: 'Segments', icon: 'layers' },
     { path: '/pipelines', label: 'Pipelines', icon: 'columns', soon: { does: 'Stages a lead or an estimate moves through, as a board.', needs: SERA } },
     { path: '/events', label: 'Events', icon: 'bolt', soon: { does: 'A timeline of what customers did: booked, paid, cancelled, called back.', needs: SERA } },
     { path: '/objects', label: 'Objects', icon: 'box', soon: { does: 'Records tied to a customer, such as equipment, memberships and estimates.', needs: SERA } }

@@ -21,6 +21,7 @@ import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, Re
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
 import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
+import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
 import type { WillCountyHvacCoverage } from '../lib/will-county-hvac.ts';
 
 export interface Page<T> {
@@ -184,6 +185,30 @@ export interface TrafficRepository {
   notFound(): Promise<{ window: Window; rows: NotFoundPath[] } | null>;
 }
 
+/** ARR clients mirrored from Sera (read-only; Sera stays the system of record). */
+export interface ClientRepository {
+  overview(): Promise<ClientOverview>;
+  search(query: ClientQuery): Promise<Page<ClientSummary>>;
+  /** Null when no Sera event mentions this customer. */
+  get(id: string): Promise<ClientDetail | null>;
+  analytics(): Promise<ClientAnalytics>;
+  /** Null-free but empty until a Sera contact export is loaded. */
+  byZip(): Promise<ClientsByZip>;
+  worklist(kind: Worklist): Promise<WorkItem[]>;
+
+  /* The Hub layer. Hub-owned and stored apart from the Sera mirror; nothing here is ever sent to Sera. */
+  layer(id: string): Promise<ClientLayer>;
+  addNote(id: string, body: string, author: LayerAuthor): Promise<ClientNote>;
+  setTag(id: string, tag: string, on: boolean, author: LayerAuthor): Promise<void>;
+  tagCounts(): Promise<{ tag: string; clients: number }[]>;
+  segments(): Promise<ClientSegment[]>;
+  /** Rejects with DuplicateSegment when the name is taken (case-insensitive). */
+  saveSegment(name: string, criteria: SegmentCriteria, author: LayerAuthor): Promise<ClientSegment>;
+  deleteSegment(id: string, author: LayerAuthor): Promise<boolean>;
+}
+
+export interface LayerAuthor { id: string; name: string }
+
 export interface Repositories {
   /** 'mock' or 'supabase' — shown in the UI so nobody mistakes demo numbers for real ones. */
   kind: 'mock' | 'supabase';
@@ -202,4 +227,5 @@ export interface Repositories {
   quality: QualityRepository;
   projects: ProjectRepository;
   audit: AuditRepository;
+  clients: ClientRepository;
 }

@@ -183,3 +183,20 @@ test('an exact Accela pilot property can display its verified permit outside act
   assert.equal(property?.lastHvacPermitOn, null);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test('client search posts its filters to the clients RPC and a malformed id never reaches the database', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/rest/v1/rpc/hub_clients_search');
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      p_q: 'cust_ab', p_membership: 'active', p_flag: 'openQuote', p_sort: 'paid', p_dir: 'desc', p_page: 2, p_page_size: 25, p_tag: null
+    });
+    return Response.json({ items: [{ id: 'cust_abcdefgh12', paidTotal: '120.50', openQuoteValue: 0 }], total: 26, page: 2, pageSize: 25 });
+  });
+  const repos = supabaseRepositories(env);
+  const page = await repos.clients.search({ q: ' cust_ab ', membership: 'active', flag: 'openQuote', sort: 'paid', page: 2, pageSize: 25 });
+  assert.equal(page.total, 26);
+  assert.equal(page.items[0]!.paidTotal, 120.5);
+  assert.equal(await repos.clients.get("cust_x' or 1=1"), null);
+  assert.equal(fetch.mock.callCount(), 1);
+});

@@ -16,7 +16,9 @@ export const STALE_AFTER_DAYS = {
   /** The site crawl is monthly. */
   audit: 35,
   /** Cloudflare traffic refreshes daily. */
-  traffic: 2
+  traffic: 2,
+  /** Sera sends webhooks all day; two days with none means the feed has stopped. */
+  clients: 2
 } as const;
 
 export type FreshnessKind = keyof typeof STALE_AFTER_DAYS;

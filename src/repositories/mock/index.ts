@@ -8,6 +8,11 @@ import { decadeOf, median, SQFT_BANDS, sqftBand } from '../../lib/stats.ts';
 import type { HousingProfile, Page, PropertyQuery, Repositories, TerritoryFilter } from '../types.ts';
 import { mockSeoRepository } from './seo.ts';
 import { mockTrafficRepository } from './traffic.ts';
+import { buildMockClients } from '../../data/mock/clients.ts';
+import { analyticsOf, matchesClient, overviewOf, sortClients, worklistOf } from '../../lib/crm/clients.ts';
+import { createLayerStore } from '../../lib/crm/layer.ts';
+import { rng } from '../../lib/rng.ts';
+import type { ClientsByZip } from '../../domain/clients.ts';
 
 const HEATING_ORDER: HeatingType[] = ['forced-air-gas', 'boiler', 'heat-pump', 'electric', 'other', 'unknown'];
 
@@ -173,9 +178,67 @@ export function createMockRepositories(data: MockDataset): Repositories {
       async recent(limit) {
         return [...data.audit].sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
       }
-    }
+    },
+    clients: (() => {
+      let built: ReturnType<typeof buildMockClients> | null = null;
+      const clients = () => (built ??= buildMockClients(data.now));
+      return {
+        async overview() { return overviewOf(clients(), data.now); },
+        async search(q) {
+          const pageSize = Math.min(200, Math.max(1, q.pageSize ?? 50));
+          const page = Math.max(1, q.page ?? 1);
+          const tagged = q.tag ? layer.tagged(q.tag) : null;
+          const hits = clients().filter((c) => (!tagged || tagged.has(c.summary.id))
+            && matchesClient(c.summary, q, data.now, c.quotes.filter((x) => x.status === 'proposed').length));
+          const items = sortClients(hits.map((c) => c.summary), q).slice((page - 1) * pageSize, page * pageSize);
+          return { items, total: hits.length, page, pageSize };
+        },
+        async get(id) { return clients().find((c) => c.summary.id === id) ?? null; },
+        async analytics() { return analyticsOf(clients()); },
+        async worklist(kind) { return worklistOf(clients(), kind, data.now); },
+        async layer(id) { return layer.layer(id); },
+        async addNote(id, body, author) { return layer.addNote(id, body, author, new Date()); },
+        async setTag(id, tag, on, author) { layer.setTag(id, tag, on, author, new Date()); },
+        async tagCounts() { return layer.tagCounts(); },
+        async segments() { return layer.segments(); },
+        async saveSegment(name, criteria, author) { return layer.saveSegment(name, criteria, author, new Date()); },
+        async deleteSegment(id) { return layer.deleteSegment(id); },
+        async byZip() {
+          // Stand-in for the Sera contact export: each mock client gets a ZIP from the mock coverage, and most match a
+          // mock home there by address.
+          const r = rng(60643);
+          const zips = data.coverage.filter((a) => a.kind === 'zip' && a.homesIndexed > 0);
+          const rows = new Map<string, ClientsByZip['zips'][number]>();
+          const decades = new Map<number, number>();
+          let matched = 0;
+          for (const c of clients()) {
+            if (c.summary.mergedInto) continue;
+            const area = r.weighted(zips.map((z) => [z, z.homesIndexed] as const));
+            const zip = area.id.replace(/^zip-/, '');
+            const row = rows.get(zip) ?? { zip, label: area.name, clients: 0, members: 0, matchedHomes: 0, homes: area.homesIndexed };
+            row.clients++;
+            if (c.summary.membership === 'active') row.members++;
+            const homes = all.filter((p) => p.zip === zip);
+            if (homes.length && r.next() < 0.82) {
+              const home = r.pick(homes);
+              row.matchedHomes++; matched++;
+              if (home.yearBuilt) decades.set(Math.floor(home.yearBuilt / 10) * 10, (decades.get(Math.floor(home.yearBuilt / 10) * 10) ?? 0) + 1);
+            }
+            rows.set(zip, row);
+          }
+          const zipRows = [...rows.values()].sort((a, b) => b.clients - a.clients || a.zip.localeCompare(b.zip));
+          return {
+            exportAsOf: data.now.toISOString(), locations: zipRows.reduce((n, z) => n + z.clients, 0), matched, zips: zipRows,
+            decades: [...decades].sort(([a], [b]) => a - b).map(([decade, n]) => ({ decade, clients: n }))
+          };
+        }
+      };
+    })()
   };
 }
+
+/* Notes, tags and segments made in mock mode live for the life of the process, across the daily dataset rebuild. */
+const layer = createLayerStore();
 
 /* Build the dataset once per calendar day, not per request. */
 let cached: { day: string; repos: Repositories } | null = null;
