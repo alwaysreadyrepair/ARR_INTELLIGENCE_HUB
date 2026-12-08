@@ -81,6 +81,8 @@ test('SEO collection only crawls the site, even when AI credentials are present'
   assert.ok(snapshot.audit.pagesCrawled > 0);
   assert.deepEqual(snapshot.rankings, seo.rankings);
   assert.deepEqual(snapshot.spend, []);
+  // Older collector images reject an SEO snapshot without these lists.
+  assert.deepEqual([snapshot.keywords, snapshot.competitors], [[], []]);
 });
 
 test('the free refresh preserves a production-shaped SerpApi series, Search Console and performance', () => {

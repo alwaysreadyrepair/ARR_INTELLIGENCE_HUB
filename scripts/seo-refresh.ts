@@ -323,8 +323,12 @@ const snapshot: SeoSnapshot = {
   performance: prev?.performance,
   spend: prev?.spend ?? []
 };
+// Collectors still running an older image (Search Console, site performance, SerpApi) reject an SEO snapshot without
+// these two lists, which DataForSEO used to fill. The Hub no longer reads them; keep them empty until those collectors
+// move to a current image.
+const json = JSON.stringify({ ...snapshot, keywords: [], competitors: [] });
 mkdirSync(join(OUT, 'history'), { recursive: true });
-writeFileSync(join(OUT, 'snapshot.json'), JSON.stringify(snapshot));
-writeFileSync(join(OUT, 'history', `${today}.json`), JSON.stringify(snapshot));
-log(`\nWrote .seo/snapshot.json (${(JSON.stringify(snapshot).length / 1024).toFixed(0)} KB).`);
+writeFileSync(join(OUT, 'snapshot.json'), json);
+writeFileSync(join(OUT, 'history', `${today}.json`), json);
+log(`\nWrote .seo/snapshot.json (${(json.length / 1024).toFixed(0)} KB).`);
 log('For local review, run the Hub with SNAPSHOT_STORE=local and SEO_DATA_SOURCE=snapshot.');
