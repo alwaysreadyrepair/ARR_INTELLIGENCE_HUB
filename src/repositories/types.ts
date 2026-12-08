@@ -22,8 +22,9 @@ import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, Re
 
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
+import type { BillingSnapshot } from '../domain/billing.ts';
 import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
-import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
+import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, MembershipInput, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
 import type { WillCountyHvacCoverage } from '../lib/will-county-hvac.ts';
 
 export interface Page<T> {
@@ -197,6 +198,8 @@ export interface ClientRepository {
   /** Null-free but empty until a Sera contact export is loaded. */
   byZip(): Promise<ClientsByZip>;
   worklist(kind: Worklist): Promise<WorkItem[]>;
+  /** Every Sera membership with the member's last visit, and the membership events (for /clients/members). */
+  memberships(): Promise<MembershipInput>;
 
   /* The Hub layer. Hub-owned and stored apart from the Sera mirror; nothing here is ever sent to Sera. */
   layer(id: string): Promise<ClientLayer>;
@@ -219,6 +222,12 @@ export interface ListingsRepository {
 
 export interface LayerAuthor { id: string; name: string }
 
+/** Subscription and renewal watch: QuickBooks postings and the vendor register, read from one snapshot. */
+export interface BillingRepository {
+  kind: 'mock' | 'snapshot';
+  snapshot(): Promise<BillingSnapshot | null>;
+}
+
 export interface Repositories {
   /** 'mock' or 'supabase' — shown in the UI so nobody mistakes demo numbers for real ones. */
   kind: 'mock' | 'supabase';
@@ -230,6 +239,7 @@ export interface Repositories {
   listings: ListingsRepository;
   /** Monthly competitor watch (`npm run competitors:watch`); follows SEO_DATA_SOURCE. */
   competitorWatch(): Promise<CompetitorWatchSnapshot | null>;
+  billing: BillingRepository;
   properties: PropertyRepository;
   markets: MarketRepository;
   coverage: CoverageRepository;

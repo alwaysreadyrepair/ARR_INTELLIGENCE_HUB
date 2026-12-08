@@ -10,8 +10,10 @@ import type { HousingProfile, Page, PropertyQuery, Repositories, TerritoryFilter
 import { mockSeoRepository } from './seo.ts';
 import { mockTrafficRepository } from './traffic.ts';
 import { mockListingsRepository } from './listings.ts';
+import { mockBillingRepository } from './billing.ts';
 import { buildMockClients } from '../../data/mock/clients.ts';
 import { analyticsOf, matchesClient, overviewOf, sortClients, worklistOf } from '../../lib/crm/clients.ts';
+import { membershipInputOf } from '../../lib/crm/members.ts';
 import { createLayerStore } from '../../lib/crm/layer.ts';
 import { rng } from '../../lib/rng.ts';
 import type { ClientsByZip } from '../../domain/clients.ts';
@@ -85,6 +87,7 @@ export function createMockRepositories(data: MockDataset): Repositories {
     aeoTracker: async () => null,
     listings: mockListingsRepository(data.now),
     competitorWatch: async () => mockCompetitorWatch(data.now),
+    billing: mockBillingRepository(data.now),
     properties: {
       async search(q) {
         const pageSize = Math.min(100, Math.max(1, q.pageSize ?? 25));
@@ -200,6 +203,7 @@ export function createMockRepositories(data: MockDataset): Repositories {
         async get(id) { return clients().find((c) => c.summary.id === id) ?? null; },
         async analytics() { return analyticsOf(clients()); },
         async worklist(kind) { return worklistOf(clients(), kind, data.now); },
+        async memberships() { return membershipInputOf(clients()); },
         async layer(id) { return layer.layer(id); },
         async addNote(id, body, author) { return layer.addNote(id, body, author, new Date()); },
         async setTag(id, tag, on, author) { layer.setTag(id, tag, on, author, new Date()); },

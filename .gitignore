@@ -11,6 +11,7 @@ dist/
 .listings/
 .watch/
 .analytics/
+.billing/
 .DS_Store
 worker-configuration.d.ts
 

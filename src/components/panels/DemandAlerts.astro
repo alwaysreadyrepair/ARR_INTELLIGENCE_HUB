@@ -1,0 +1,67 @@
+---
+/* Weather-to-demand alerts (growth module 2): the trigger rules in src/data/weather/alerts.ts run over the current
+ * NWS forecast. Each alert names the event, its dates, how far the forecast load is from normal, and a checklist of
+ * steps a person takes. The Hub never changes ad budgets, schedules or stock itself.
+ * `compact` (Overview) renders nothing unless an alert is live, and links to the full checklist on Weather. */
+import Panel from '../ui/Panel.astro';
+import Status from '../ui/Status.astro';
+import { load, type Simulate } from '../../lib/load.ts';
+import { href } from '../../lib/filters.ts';
+import { num } from '../../lib/format.ts';
+import { currentTriggers, shortDate } from '../../lib/weather-alerts.ts';
+import { weatherAreaFor } from '../../lib/weather.ts';
+import { ALERT_CHECKLIST } from '../../data/weather/alerts.ts';
+
+interface Props { areaId?: string; areaName?: string; territory?: string; compact?: boolean; simulate?: Simulate }
+const { areaId, territory, compact, simulate = null } = Astro.props;
+const { repos, now } = Astro.locals;
+
+// Pages that already know the weather area pass it; Overview passes the territory and the area is resolved here.
+let areaName = Astro.props.areaName;
+const result = await load(async () => {
+  let id = areaId;
+  if (!id) {
+    const [areas, zips] = await Promise.all([repos.weather.areas(), repos.coverage.list({ kind: 'zip' })]);
+    const area = weatherAreaFor(territory, zips, areas);
+    id = area?.id;
+    areaName = area?.name;
+  }
+  return id ? currentTriggers(repos.weather, id, now) : null;
+}, { simulate, now, isEmpty: (r) => !r || r.triggers.length === 0, asOf: (r) => r?.forecast.issuedAt ?? null, staleKind: 'forecast' });
+const data = result.status === 'ok' || result.status === 'stale' ? result.data! : null;
+const triggers = data?.triggers ?? [];
+const dates = (a: string, b: string) => (a === b ? shortDate(a) : `${shortDate(a)} – ${shortDate(b)}`);
+const pct = (v: number, n: number) => `${v >= n ? '+' : ''}${Math.round((v / n - 1) * 100)}%`;
+const show = !compact || triggers.length > 0;
+---
+{show && (
+  <div id="demand-alerts"><Panel title="Demand alerts" subtitle={areaName ? `${areaName} · next 7 days` : 'Next 7 days'} result={result}
+    source={data ? `${data.forecast.source.label} forecast${data.hasNormals ? ' · NOAA 1991–2020 normals' : ''}` : undefined}
+    emptyText="No cold snap, first freeze or heat wave in the 7-day forecast." class="demand-alerts">
+    <ul class="list">
+      {triggers.map((t) => (
+        <li id={`alert-${t.kind}`}>
+          <div class="head"><Status value="moderate" label="Alert" /><strong>{t.title}</strong><span class="mono when">{dates(t.start, t.end)}</span></div>
+          <p class="small">{t.reason}.</p>
+          {data?.hasNormals && t.degreeDays && t.degreeDays.normal > 0 && (
+            <p class="small muted">Forecast {t.degreeDays.kind === 'HDD' ? 'heating' : 'cooling'} load over {t.degreeDays.days} days: <strong>{num(t.degreeDays.value)}</strong> {t.degreeDays.kind} vs. {num(t.degreeDays.normal)} normal ({pct(t.degreeDays.value, t.degreeDays.normal)}).</p>
+          )}
+          {compact ? (
+            <p class="small"><a href={`${href('/weather', Astro.url)}#demand-alerts`}>Checklist on Weather</a></p>
+          ) : (
+            <ul class="check">{ALERT_CHECKLIST[t.kind].map((c) => <li>{c}</li>)}</ul>
+          )}
+        </li>
+      ))}
+    </ul>
+    {triggers.length > 0 && <p class="muted small">Suggested steps; the Hub doesn't change budgets, schedules or stock. Alert emails wait for the Hub email sender.</p>}
+  </Panel></div>
+)}
+
+<style>
+  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .list > li + li { border-top: 1px solid var(--border); padding-top: 12px; }
+  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+  .when { color: var(--text-2); font-size: var(--fs-xs); }
+  .check { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-sm); color: var(--text-2); display: grid; gap: 2px; }
+</style>

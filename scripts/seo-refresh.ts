@@ -17,8 +17,8 @@
  * with web search from AI_SEARCH_LOCATION, instead of DataForSEO. OPENAI_MODEL / ANTHROPIC_MODEL override the
  * models. Other engines, and these two without credentials, go through DataForSEO.
  *
- * Search Console: GSC_SERVICE_ACCOUNT is a service-account JSON key, or the path to the key file. Add the account's
- * client_email as a user on the property in Search Console first. GSC_PROPERTY overrides the property in
+ * Search Console: GSC_SERVICE_ACCOUNT is a service-account JSON key, or the path to the key file (add the account's
+ * client_email as a user on the property in Search Console first), or the saved login `npm run gsc:login` writes. GSC_PROPERTY overrides the property in
  * src/data/seo/targets.ts. Without GSC_SERVICE_ACCOUNT a full refresh skips the step and keeps the old data.
  *
  *   npm run seo:daily                            rankings only, then load: the cheap daily position check
@@ -28,6 +28,7 @@
  * that step is kept. The default weekly run collects the free sources. */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SEO_DATASETS as STEPS, type AiAnswer, type AiEngine, type AuditIssue, type AuditPage, type CompetitorProfile, type GridResult, type KeywordMetric, type LocalPackResult, type RankObservation, type SearchConsoleData, type SeoBrand, type SeoDataset as Step, type SeoSnapshot, type SeoSpend, type SiteAudit } from '../src/domain/seo.ts';
@@ -45,7 +46,7 @@ import { httpUrl } from '../src/lib/url.ts';
 import { gridPoints } from '../src/lib/seo/grid.ts';
 import { askOpenAi, costOf } from '../src/lib/seo/openai.ts';
 import { askClaude, claudeClient, hasAnthropicCredentials } from '../src/lib/seo/claude.ts';
-import { accessToken, historyStart, parseServiceAccount, searchAnalytics, totalsOf, windows, withPrevious, type ServiceAccount } from '../src/lib/seo/gsc.ts';
+import { accessToken, credentialEmail, historyStart, parseCredentials, searchAnalytics, totalsOf, windows, withPrevious, type GoogleCredentials } from '../src/lib/seo/gsc.ts';
 import { datasetCollectionTimes } from '../src/lib/report-freshness.ts';
 
 const KEEP_DAYS_ALL = 35;
@@ -347,18 +348,19 @@ async function runGrid(): Promise<GridResult[]> {
 }
 
 // ── Search Console (free) ──
-function serviceAccount(): ServiceAccount {
+// A service-account key or a saved login from `npm run gsc:login`, inline or as a file path.
+function gscCredentials(): GoogleCredentials {
   const key = gscKey!;
-  if (key.startsWith('{')) return parseServiceAccount(key);
-  const path = resolve(HUB, key);
+  if (key.startsWith('{')) return parseCredentials(key);
+  const path = resolve(HUB, key.replace(/^~(?=\/)/, homedir()));
   if (!existsSync(path)) throw new Error(`GSC_SERVICE_ACCOUNT points at ${path}, which doesn't exist.`);
-  return parseServiceAccount(readFileSync(path, 'utf8'));
+  return parseCredentials(readFileSync(path, 'utf8'));
 }
 
 async function runSearchConsole(): Promise<SearchConsoleData> {
-  const sa = serviceAccount();
-  const token = await accessToken(sa);
-  const q = (body: Parameters<typeof searchAnalytics>[2]) => searchAnalytics(token, gscProperty, body, fetch, sa.client_email);
+  const creds = gscCredentials();
+  const token = await accessToken(creds);
+  const q = (body: Parameters<typeof searchAnalytics>[2]) => searchAnalytics(token, gscProperty, body, fetch, credentialEmail(creds));
 
   // Google lags 2–3 days; the last day it returns is the end of the window.
   const daily = (await q({ startDate: historyStart(today), endDate: today, dimensions: ['date'], rowLimit: 1000 }))

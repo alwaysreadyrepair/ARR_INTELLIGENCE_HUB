@@ -43,7 +43,7 @@ export const NAV_GROUPS: SectionGroup[] = [
     { path: '/segments', label: 'Segments', icon: 'layers' },
     { path: '/pipelines', label: 'Pipelines', icon: 'columns', soon: { does: 'Stages a lead or an estimate moves through, as a board.', needs: SERA } },
     { path: '/events', label: 'Events', icon: 'bolt', soon: { does: 'A timeline of what customers did: booked, paid, cancelled, called back.', needs: SERA } },
-    { path: '/objects', label: 'Objects', icon: 'box', soon: { does: 'Records tied to a customer, such as equipment, memberships and estimates.', needs: SERA } }
+    { path: '/objects', label: 'Objects', icon: 'box', soon: { does: 'Records tied to a customer, such as equipment and estimates.', needs: SERA } }
   ] },
   { label: 'Self-service', items: [
     { path: '/help-centers', label: 'Help centers', icon: 'help', soon: { does: 'A public site of answers customers ask for most, with a live preview while you style it.', needs: 'A place to publish and an article editor' } },
@@ -65,6 +65,7 @@ export const NAV_GROUPS: SectionGroup[] = [
 /** Reached from the Settings page, not the sidebar. */
 export const SETTINGS_PAGES: Section[] = [
   { path: '/settings/roles', label: 'Roles', icon: 'shield', static: true },
+  { path: '/settings/alerts', label: 'Alert email', icon: 'alert' },
   { path: '/settings/language', label: 'Language & region', icon: 'globe', soon: { does: 'The language and time zone the Hub and the assistant use.', needs: 'More than one language to offer' } },
   { path: '/settings/channels', label: 'Channels', icon: 'chat', soon: { does: 'Email, text and web chat connections, each with its own setup checklist.', needs: 'A messaging provider' } },
   { path: '/settings/shared-inbox', label: 'Shared inbox', icon: 'inbox', soon: { does: 'The inbox side panel, quick replies and labels.', needs: 'The inbox' } },
@@ -72,7 +73,7 @@ export const SETTINGS_PAGES: Section[] = [
   { path: '/settings/smart-sending', label: 'Smart sending', icon: 'clock', soon: { does: 'A limit on how often one person hears from ARR, and a cooldown between sends.', needs: SEND } },
   { path: '/settings/webhooks', label: 'Webhooks', icon: 'link', soon: { does: 'Notify another system when something happens in the Hub.', needs: 'Events worth sending' } },
   { path: '/settings/environments', label: 'Environments', icon: 'layers', soon: { does: 'Named sets of values, so staging and production can differ.', needs: 'Customer journeys' } },
-  { path: '/settings/billing', label: 'Usage and cost', icon: 'chart', soon: { does: 'What paid data calls cost by day and by type.', needs: 'Cost records from the SEO refresh' } }
+  { path: '/settings/billing', label: 'Subscriptions and cost', icon: 'chart' }
 ];
 
 const ALL: Section[] = [

@@ -1,8 +1,10 @@
-/* Google Search Console client for the refresh script: service-account sign-in and the Search Analytics query.
+/* Google Search Console client for the refresh script: Google sign-in and the Search Analytics query.
  *
- * Sign-in is the OAuth 2.0 service-account flow (a JWT signed with the account's private key, swapped for an access
- * token), done with node:crypto so the Hub needs no Google SDK. The service account only sees properties it has been
- * added to as a user in Search Console (Settings → Users and permissions → Add user, "Restricted" is enough).
+ * Two kinds of credentials work, both done with node:crypto and fetch so the Hub needs no Google SDK:
+ * - a service-account key: a JWT signed with the account's private key, swapped for an access token. The account only
+ *   sees properties it has been added to as a user in Search Console ("Restricted" is enough);
+ * - a saved Google login (`npm run gsc:login`): a person's refresh token, read-only scope, which sees every property
+ *   that person can open.
  *
  * The API is free. Only the refresh script imports this file; pages read the snapshot. */
 
@@ -33,6 +35,62 @@ export function parseServiceAccount(json: string, setting = 'GSC_SERVICE_ACCOUNT
   return { client_email: o.client_email, private_key: o.private_key };
 }
 
+/** A saved Google login, in the same shape gcloud writes for application-default credentials. */
+export interface AuthorizedUser {
+  type: 'authorized_user';
+  client_id: string;
+  client_secret: string;
+  refresh_token: string;
+}
+
+export type GoogleCredentials = ServiceAccount | AuthorizedUser;
+
+/** Parses either a service-account key or a saved login (`type: "authorized_user"`). */
+export function parseCredentials(json: string, setting = 'GSC_SERVICE_ACCOUNT'): GoogleCredentials {
+  let o: Partial<AuthorizedUser> | null = null;
+  try {
+    o = JSON.parse(json);
+  } catch {
+    /* parseServiceAccount reports it */
+  }
+  if (o?.type === 'authorized_user') {
+    if (typeof o.client_id !== 'string' || typeof o.client_secret !== 'string' || typeof o.refresh_token !== 'string') {
+      throw new Error(`${setting} is a saved login without client_id/client_secret/refresh_token. Run npm run gsc:login again.`);
+    }
+    return { type: 'authorized_user', client_id: o.client_id, client_secret: o.client_secret, refresh_token: o.refresh_token };
+  }
+  return parseServiceAccount(json, setting);
+}
+
+/** The service account's email, which Search Console must list as a user; undefined for a saved login. */
+export const credentialEmail = (c: GoogleCredentials) => ('client_email' in c ? c.client_email : undefined);
+
+/** A desktop OAuth client file from Google Cloud ({"installed": {client_id, client_secret}}). */
+export function parseOAuthClient(json: string): { client_id: string; client_secret: string } {
+  let raw: { installed?: { client_id?: unknown; client_secret?: unknown } } | null = null;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error('The OAuth client file is not valid JSON.');
+  }
+  const c = raw?.installed;
+  if (typeof c?.client_id !== 'string' || typeof c.client_secret !== 'string') {
+    throw new Error('The OAuth client file has no installed.client_id/client_secret. Download a "Desktop app" client from Google Cloud.');
+  }
+  return { client_id: c.client_id, client_secret: c.client_secret };
+}
+
+export const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+
+/** The consent URL for a loopback sign-in: offline access (a refresh token), PKCE, read-only scope. */
+export function loginUrl(clientId: string, redirectUri: string, challenge: string, state: string, scope = SCOPE): string {
+  const q = new URLSearchParams({
+    client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope, access_type: 'offline', prompt: 'consent',
+    code_challenge: challenge, code_challenge_method: 'S256', state
+  });
+  return `${AUTH_URL}?${q}`;
+}
+
 const b64url = (s: string | Buffer) => Buffer.from(s).toString('base64url');
 
 /** The signed assertion swapped for an access token. Valid for an hour. */
@@ -47,16 +105,23 @@ export function signAssertion(sa: ServiceAccount, now = new Date(), scope = SCOP
 
 type Fetch = typeof fetch;
 
-export async function accessToken(sa: ServiceAccount, f: Fetch = fetch, scope = SCOPE): Promise<string> {
+export async function accessToken(creds: GoogleCredentials, f: Fetch = fetch, scope = SCOPE): Promise<string> {
+  const body =
+    'refresh_token' in creds
+      ? new URLSearchParams({ grant_type: 'refresh_token', client_id: creds.client_id, client_secret: creds.client_secret, refresh_token: creds.refresh_token })
+      : new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signAssertion(creds, new Date(), scope) });
   const res = await f(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signAssertion(sa, new Date(), scope) }),
+    body,
     signal: AbortSignal.timeout(20_000)
   });
-  const body = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string; error_description?: string };
-  if (!res.ok || !body.access_token) throw new Error(`Google sign-in failed (${res.status}): ${body.error_description ?? body.error ?? 'no access token'}.`);
-  return body.access_token;
+  const json = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string; error_description?: string };
+  if (!res.ok || !json.access_token) {
+    const again = 'refresh_token' in creds && json.error === 'invalid_grant' ? ' The saved login expired or was revoked; run npm run gsc:login again.' : '';
+    throw new Error(`Google sign-in failed (${res.status}): ${json.error_description ?? json.error ?? 'no access token'}.${again}`);
+  }
+  return json.access_token;
 }
 
 export type Dimension = 'date' | 'query' | 'page' | 'device' | 'country';

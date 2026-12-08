@@ -305,6 +305,35 @@ test('parseServiceAccount rejects JSON that is not a service-account key', async
   assert.throws(() => parseServiceAccount('{"installed":{}}'), /client_email/);
 });
 
+test('a saved Google login signs in with its refresh token and has no email to add', async () => {
+  const { accessToken, credentialEmail, parseCredentials, TOKEN_URL } = await import('./gsc.ts');
+  const login = parseCredentials(JSON.stringify({ type: 'authorized_user', client_id: 'cid', client_secret: 'secret', refresh_token: 'rt' }));
+  assert.equal(credentialEmail(login), undefined);
+  let sent: URLSearchParams | undefined;
+  const token = await accessToken(login, (async (url: string, init: RequestInit) => {
+    assert.equal(url, TOKEN_URL);
+    sent = init.body as URLSearchParams;
+    return new Response(JSON.stringify({ access_token: 'at' }));
+  }) as typeof fetch);
+  assert.equal(token, 'at');
+  assert.equal(sent?.get('grant_type'), 'refresh_token');
+  assert.equal(sent?.get('refresh_token'), 'rt');
+  const expired = (async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 })) as typeof fetch;
+  await assert.rejects(accessToken(login, expired), /gsc:login again/);
+  assert.throws(() => parseCredentials('{"type":"authorized_user","client_id":"cid"}'), /refresh_token/);
+});
+
+test('gsc:login asks for offline, read-only access with PKCE from a desktop client', async () => {
+  const { loginUrl, parseOAuthClient, SCOPE } = await import('./gsc.ts');
+  const client = parseOAuthClient(JSON.stringify({ installed: { client_id: 'cid', client_secret: 'secret' } }));
+  const url = new URL(loginUrl(client.client_id, 'http://127.0.0.1:5555', 'chal', 'st'));
+  assert.equal(url.searchParams.get('access_type'), 'offline');
+  assert.equal(url.searchParams.get('scope'), SCOPE);
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.searchParams.get('redirect_uri'), 'http://127.0.0.1:5555');
+  assert.throws(() => parseOAuthClient('{"web":{}}'), /Desktop app/);
+});
+
 test('searchAnalytics posts to the property and explains a 403', async () => {
   const { searchAnalytics } = await import('./gsc.ts');
   let seen = '';

@@ -1,0 +1,99 @@
+---
+/* Internal alert email: who gets Hub alerts, when sending pauses, and a log of every send attempt. The Hub emails
+ * ARR staff only (@arrhvac.com); it never emails customers. Admins can send a test alert from here. */
+import Shell from '../../components/layout/Shell.astro';
+import Status from '../../components/ui/Status.astro';
+import { dateTime, relative } from '../../lib/format.ts';
+import { INTERNAL_DOMAIN, parseRecipients, QUIET_HOURS, quietHours, type AlertLogEntry, type AlertOutcome } from '../../lib/alerts/email.ts';
+import { alertConfig, alertLog, sendAlert } from '../../lib/alerts/runtime.ts';
+
+const { user, now } = Astro.locals;
+const url = Astro.url;
+const request = Astro.request;
+const isAdmin = user.role === 'admin';
+const config = alertConfig(process.env);
+const { log, kind: logKind } = alertLog(process.env);
+
+let notice: AlertLogEntry | null = null;
+if (request.method === 'POST') {
+  if (request.headers.get('origin') !== url.origin) return new Response('Submit the form from the Hub.', { status: 403 });
+  if (!isAdmin) return new Response('Only administrators can send a test alert.', { status: 403 });
+  notice = await sendAlert({
+    source: 'test',
+    subject: 'ARR Hub test alert',
+    body: `This is a test of the ARR Intelligence Hub's internal alert email, sent by ${user.name} from ${url.origin}/settings/alerts.\n\nThe Hub only emails @${INTERNAL_DOMAIN} addresses. No action needed.`
+  });
+}
+
+const { internal, refused } = parseRecipients(config.recipients);
+const fromOk = !!config.from && parseRecipients(config.from).refused.length === 0;
+const ready = fromOk && internal.length > 0 && refused.length === 0;
+let entries: AlertLogEntry[] = [];
+let logError = '';
+try { entries = await log.recent(50); } catch { logError = 'The alert log could not be read.'; }
+const quiet = quietHours(now);
+const OUTCOME: Record<AlertOutcome, { value: string; label: string }> = {
+  sent: { value: 'active', label: 'Sent' }, quiet: { value: 'partial', label: 'Held: quiet hours' },
+  refused: { value: 'failed', label: 'Refused' }, unconfigured: { value: 'partial', label: 'Not set up' }, failed: { value: 'failed', label: 'Failed' }
+};
+const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
+const mask = (a: string) => (isAdmin ? a : `${a.split('@')[0]!.slice(0, 1)}…@${a.split('@')[1]}`);
+---
+<Shell title="Alert email" question={`Who gets the Hub's internal alerts, when sending pauses, and what was sent.`} filters={{}}>
+  <section class="card">
+    <header>
+      <div><h2>Setup</h2><p class="muted small">The Hub emails ARR staff only. Any address outside @{INTERNAL_DOMAIN} stops the whole send.</p></div>
+      <Status value={ready ? 'active' : 'partial'} label={ready ? 'Ready' : 'Not set up'} />
+    </header>
+    <dl class="facts">
+      <dt>Sender</dt><dd>{config.from ? <span class="mono">{config.from}</span> : <span class="muted">Not set (ALERT_FROM)</span>}{config.from && !fromOk && <span class="bad"> · not an @{INTERNAL_DOMAIN} address</span>}</dd>
+      <dt>Recipients</dt><dd>{internal.length ? internal.map((a) => <span class="mono chip">{mask(a)}</span>) : <span class="muted">None set (ALERT_RECIPIENTS). Waiting on decision 8 in the handoff.</span>}{refused.length > 0 && <span class="bad"> · {refused.length} outside @{INTERNAL_DOMAIN}; every send is refused until removed</span>}</dd>
+      <dt>Quiet hours</dt><dd>{hh(QUIET_HOURS.from)}–{hh(QUIET_HOURS.to)} Chicago. Alerts raised then are held, not sent. {quiet.quiet ? <strong>Quiet now, until {dateTime(quiet.endsAt!.toISOString())}.</strong> : 'Sending now.'}</dd>
+      <dt>Log</dt><dd>{logKind === 'dynamodb' ? 'Stored in DynamoDB (ALERT_LOG_TABLE).' : 'In memory for this process (local development): it clears on restart.'}</dd>
+    </dl>
+    {isAdmin && (
+      <form method="post" class="test">
+        <button class="btn" type="submit">Send a test alert</button>
+        <span class="muted small">Goes to the recipients above, and is logged like any alert.</span>
+      </form>
+    )}
+    {notice && <p class:list={['notice', notice.outcome === 'sent' ? 'good' : 'bad']} role="status">Test alert: {OUTCOME[notice.outcome].label}{notice.detail ? `. ${notice.detail}` : '.'}</p>}
+  </section>
+
+  <section class="card flush">
+    <header><div><h2>Send log</h2><p class="muted small">Every attempt, newest first (last 50): sent, held for quiet hours, refused, failed or not set up.</p></div></header>
+    {logError ? <p class="bad pad">{logError}</p> : entries.length === 0 ? <p class="muted pad">No alerts yet.</p> : (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>When</th><th>From</th><th>Subject</th><th>Outcome</th><th>To</th></tr></thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr>
+                <td>{dateTime(e.at)} <span class="muted small">· {relative(e.at, now)}</span></td>
+                <td class="mono small">{e.source}</td>
+                <td>{e.subject}{e.detail && <div class="muted small">{e.detail}</div>}</td>
+                <td><Status value={OUTCOME[e.outcome].value} label={OUTCOME[e.outcome].label} /></td>
+                <td class="small">{e.to.length ? e.to.map(mask).join(', ') : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+    <footer><span class="muted small">Source: Hub alert log · {logKind === 'dynamodb' ? 'DynamoDB' : 'memory'}</span></footer>
+  </section>
+</Shell>
+
+<style>
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; padding: 0 18px 12px; }
+  .facts dt { color: var(--text-3); font-family: var(--mono); font-size: var(--fs-xs); text-transform: uppercase; padding-top: 2px; }
+  .facts dd { margin: 0; }
+  .chip { margin-right: 6px; }
+  .test { display: flex; align-items: center; gap: 10px; padding: 0 18px 12px; flex-wrap: wrap; }
+  .notice { margin: 0 18px 12px; }
+  .good { color: var(--good); }
+  .bad { color: var(--critical); }
+  .pad { padding: 0 18px 12px; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+  @media (max-width: 640px) { .facts { grid-template-columns: 1fr; } }
+</style>
