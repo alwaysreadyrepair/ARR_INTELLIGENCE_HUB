@@ -1,5 +1,5 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { AI_SEARCH_LOCATION, GRID, marketsFor } from '../src/data/seo/targets.ts';
+import { AI_SEARCH_LOCATION, MAPS_ZOOM, marketsFor } from '../src/data/seo/targets.ts';
 import type { AiAnswer, LocalPackResult, RankObservation, SeoDataset, SeoSnapshot } from '../src/domain/seo.ts';
 import { datasetCollectionTimes } from '../src/lib/report-freshness.ts';
 import { matchAnswer } from '../src/lib/seo/match.ts';
@@ -75,7 +75,7 @@ async function main() {
     }));
     const local = await collect(markets, async (market): Promise<LocalPackResult> => {
       const keyword = 'furnace repair';
-      const result = await api.search('google_maps', { ...base, q: keyword, type: 'search', ll: `@${market.lat},${market.lon},${GRID.zoom}z` });
+      const result = await api.search('google_maps', { ...base, q: keyword, type: 'search', ll: `@${market.lat},${market.lon},${MAPS_ZOOM}z` });
       return { date, keyword, marketId: market.id, ...mapsRows(result, targets.domain) };
     });
 
@@ -91,10 +91,7 @@ async function main() {
         'search-console': !!snapshot.searchConsole,
         rankings: !!snapshot.rankings.length,
         local: !!snapshot.local.length,
-        grid: !!snapshot.grid?.length,
-        ai: !!snapshot.ai.length,
-        keywords: !!snapshot.keywords.length,
-        competitors: !!snapshot.competitors.length
+        ai: !!snapshot.ai.length
       }, new Set<SeoDataset>(['rankings', 'local', 'ai']), takenAt),
       targets: {
         ...targets, trackingProvider: 'serpapi', rankDepth: 10, devices: ['desktop'],

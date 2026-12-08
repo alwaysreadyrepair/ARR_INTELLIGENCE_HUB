@@ -8,23 +8,18 @@ import Panel from '../../components/ui/Panel.astro';
 import BarList from '../../components/charts/BarList.astro';
 import Scatter from '../../components/charts/Scatter.astro';
 import CompetitorWatch from '../../components/seo/CompetitorWatch.astro';
-import { load, hasData } from '../../lib/load.ts';
+import { load } from '../../lib/load.ts';
 import { href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
 import { sentence } from '../../lib/seo/stats.ts';
 import { rankTrackingSource, exportHref, loadTracking, periodText, visText } from '../../lib/seo/page.ts';
 import { DEVICE_LABEL, positionOf } from '../../lib/seo/tracking.ts';
 import { DEPTHS, domainTable, readDomainQuery } from '../../lib/seo/tables.ts';
-import type { CompetitorProfile } from '../../domain/seo.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const seo = repos.seo;
-const takenAt = await seo.takenAt('competitors').catch(() => null);
-const comp = await load(() => seo.competitors(), { simulate, now, asOf: () => takenAt, staleKind: 'seo' });
 const watch = await load(async () => (await repos.competitorWatch()) ?? { version: 1 as const, months: [] }, { simulate, now, asOf: (w) => w.months.at(-1)?.takenAt ?? null, staleKind: 'watch', isEmpty: (w) => w.months.length === 0 });
-const rows = hasData(comp) ? [...comp.data].sort((a, b) => Number(b.own) - Number(a.own) || b.trackedAppearances - a.trackedAppearances) : [];
-const bar = (key: keyof CompetitorProfile) => rows.map((r) => ({ label: r.own ? "ARR (us)" : r.name, value: Number(r[key] ?? 0), own: r.own })).sort((a, b) => b.value - a.value);
 
 // Every domain on the tracked results pages.
 const d = await loadTracking(seo, url, { simulate, now });
@@ -54,14 +49,14 @@ const keep = (extra: Record<string, string | number | undefined>) => href('/seo/
 const toggleVs = (domain: string) => keep({ vs: (vs.includes(domain) ? vs.filter((x) => x !== domain) : [...vs, domain].slice(-4)).join(',') || undefined });
 const leaderTakeaway = ours && domains[0] ? (domains[0].own ? `ARR is the most visible domain on these searches at ${visText(ours.visibility)}.` : `${domains[0].domain} leads at ${visText(domains[0].visibility)}; ARR is #${domains.indexOf(ours) + 1} at ${visText(ours.visibility)}.`) : undefined;
 ---
-<Shell title="Competitors" question="Who else shows up on the searches ARR cares about, how visible they are next to us, what changed this month, and how their wider search footprint compares." filters={{}}>
+<Shell title="Competitors" question="Who else shows up on the searches ARR cares about, how visible they are next to us, and what changed this month." filters={{}}>
   <SeoTabs />
   <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['depth', 'directories', 'vs']}>
     <label>Depth<select name="depth" onchange="this.form.requestSubmit()">{DEPTHS.map((x) => <option value={x} selected={x === q.depth}>Top {x}</option>)}</select></label>
   </TrackingFilters>
 
   {potential.length > 0 && (
-    <p class="warnline" role="status">Not tracked yet, but more visible than a tracked competitor: {potential.map((x, i) => <>{i > 0 && ', '}<strong>{x.domain}</strong> ({visText(x.visibility)})</>)}. Tracked competitors are the most frequent contractors in the top 10; these may be worth watching.</p>
+    <p class="warnline" role="status">Not tracked yet, but more visible than a tracked competitor: {potential.map((x, i) => <>{i > 0 && ', '}<strong>{x.domain}</strong> ({visText(x.visibility)})</>)}. Tracked competitors are listed in the targets; these may be worth adding.</p>
   )}
 
   <Panel title="Visibility leaderboard" takeaway={leaderTakeaway} subtitle={`Every domain in the top ${q.depth} of the tracked searches, ${periodText(p)}. Searches counts where the domain appears; average position counts the rest as 100, ± is how uneven its rankings are.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No rank checks match these filters.">
@@ -120,33 +115,7 @@ const leaderTakeaway = ours && domains[0] ? (domains[0].own ? `ARR is the most v
 
   <CompetitorWatch result={watch} mock={seo.kind === 'mock'} />
 
-  <Panel title="Search footprint" subtitle="The tracked competitors are the contractors that show up most in our own tracked searches, minus directories like Yelp and Angi. US-wide figures." result={comp} source="DataForSEO Labs (US) · DataForSEO Backlinks · our rank checks" flush emptyText="No competitor data yet.">
-    <div class="table-wrap"><table>
-      <thead><tr><th>Company</th><th class="num">In our searches</th><th class="num">Keywords ranked</th><th class="num">Top-3 keywords</th><th class="num">Est. visits / mo</th><th class="num">Referring domains</th><th class="num">Backlinks</th></tr></thead>
-      <tbody>{rows.map((r) => (
-        <tr class:list={{ us: r.own }}>
-          <td><strong>{r.name}</strong><span class="muted small d">{r.domain}</span></td>
-          <td class="num">{num(r.trackedAppearances)}</td>
-          <td class="num">{num(r.organicKeywords)}</td>
-          <td class="num">{num(r.top3Keywords)}</td>
-          <td class="num">{num(r.estTraffic)}</td>
-          <td class="num">{num(r.referringDomains)}</td>
-          <td class="num">{num(r.backlinks)}</td>
-        </tr>
-      ))}</tbody>
-    </table></div>
-  </Panel>
-
-  <div class="grid cols-2">
-    <Panel title="Showing up in our searches" subtitle="Top-10 appearances across the tracked keyword × city checks (desktop), latest refresh." result={comp} source="Our rank checks (DataForSEO SERP)">
-      <BarList rows={bar('trackedAppearances')} />
-    </Panel>
-    <Panel title="Referring domains" subtitle="Distinct sites linking to each domain. Links from local and trade sites are what move local rankings." result={comp} source="DataForSEO Backlinks">
-      <BarList rows={bar('referringDomains')} color="var(--series-3)" />
-    </Panel>
-  </div>
-
-  <p class="muted small">Visibility and the leaderboard's traffic are the Hub's click-through estimates on the tracked searches. "Est. visits" in the footprint table is DataForSEO's US-wide estimate. Both are for comparison, not anyone's real analytics. Tracked competitors are discovered by the refresh; directories are listed in <span class="mono">src/data/seo/targets.ts</span>.</p>
+  <p class="muted small">Visibility and the leaderboard's traffic are the Hub's click-through estimates on the tracked searches, for comparison, not anyone's real analytics. Tracked competitors and directories are listed in <span class="mono">src/data/seo/targets.ts</span>.</p>
 </Shell>
 
 <style>

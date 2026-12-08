@@ -10,12 +10,14 @@ const row = (keyword: string, arr: number | null, results: [string, number][]): 
 
 const seo = {
   takenAt: '2026-12-01T12:00:00Z',
-  targets: { directories: ['yelp.com'] } as MonthInputs['seo'] extends infer T ? T extends { targets: infer U } ? U : never : never,
-  competitors: [
-    { domain: 'www.rival-a.com', name: 'Rival A', own: false, organicKeywords: null, estTraffic: null, top3Keywords: null, referringDomains: null, backlinks: null, trackedAppearances: 3 },
-    { domain: 'yelp.com', name: 'Yelp', own: false, organicKeywords: null, estTraffic: null, top3Keywords: null, referringDomains: null, backlinks: null, trackedAppearances: 9 },
-    { domain: 'alwaysreadyrepair.com', name: 'ARR', own: true, organicKeywords: null, estTraffic: null, top3Keywords: null, referringDomains: null, backlinks: null, trackedAppearances: 9 }
-  ],
+  targets: {
+    directories: ['yelp.com'],
+    competitors: [
+      { domain: 'www.rival-a.com', name: 'Rival A', names: ['Rival A'], own: false },
+      { domain: 'yelp.com', name: 'Yelp', names: ['Yelp'], own: false },
+      { domain: 'alwaysreadyrepair.com', name: 'ARR', names: ['ARR'], own: true }
+    ]
+  } as unknown as NonNullable<MonthInputs['seo']>['targets'],
   rankings: [
     { ...row('old', 4, [['rival-a.com', 2]]), date: '2026-11-01' },
     row('furnace repair', 4, [['rival-a.com', 2], ['rival-b.com', 12]]),

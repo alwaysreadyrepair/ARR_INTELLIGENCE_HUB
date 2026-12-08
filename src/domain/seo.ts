@@ -1,7 +1,7 @@
 /* SEO and AEO domain models: the fourth data family, next to property facts, weather and demand.
  *
- * It comes from search engines and AI answer engines (through DataForSEO) and from a crawl of ARR's own site, and
- * refreshes weekly. It is never written onto property, weather or demand records. A `SeoMarket` names a city for
+ * It comes from Google's results and AI answers (through SerpApi and the AI engines' own APIs), Google Search Console
+ * and a crawl of ARR's own site, and refreshes weekly. It is never written onto property, weather or demand records. A `SeoMarket` names a city for
  * search purposes only; it is not a coverage area or a weather area.
  *
  * Much of the shape follows OpenSEO (github.com/every-app/open-seo, MIT), trimmed to one site and one company. */
@@ -11,8 +11,8 @@ import type { ISODate, ISODateTime } from './types.ts';
 /** A service line, used to group keywords and prompts. */
 export type SeoService = 'furnace' | 'ac' | 'heat-pump' | 'boiler' | 'maintenance' | 'emergency' | 'general';
 
-/** A city we track search results in. `locationName` is DataForSEO's spelling; `lat`/`lon` place the map-pack
- *  search at the city centre. */
+/** A city we track search results in. `locationName` is the search location string ("Orland Park,Illinois,United
+ *  States"); `lat`/`lon` place the map-pack search at the city centre. */
 export interface SeoMarket {
   id: string;
   city: string;
@@ -139,68 +139,11 @@ export interface AiAnswer {
   citedDomains: string[];
   /** Up to ~400 characters around ARR's first mention, or the start of the answer. */
   excerpt: string;
-  /** How the answer was fetched: through DataForSEO, or straight from the engine's own API. Missing in older
-   *  snapshots, which were all DataForSEO. */
-  via?: 'dataforseo' | 'openai' | 'anthropic' | 'serpapi';
+  /** How the answer was fetched: through SerpApi (Google AI Overviews) or straight from the engine's own API.
+   *  Older snapshots may carry other values or none. */
+  via?: 'openai' | 'anthropic' | 'serpapi';
   /** The model that answered, when known. */
   model?: string | null;
-}
-
-/** One search point of the map-pack grid. Row 0 is the north edge, column 0 the west edge. `marketId` is the
- *  nearest tracked city, for labels and roll-ups only. */
-export interface GridPoint {
-  row: number;
-  col: number;
-  lat: number;
-  lon: number;
-  marketId: string;
-}
-
-/** Google Maps searched for a keyword from one grid point on one date. Carries its own point, so a refresh with a
- *  different grid doesn't break the history. */
-export interface GridResult extends GridPoint {
-  date: ISODate;
-  keyword: string;
-  /** ARR's position in the Maps list; null when it isn't in the first 20. */
-  position: number | null;
-  /** The business Google lists first from this point. */
-  leader: { title: string; domain: string | null } | null;
-}
-
-export interface KeywordMetric {
-  keyword: string;
-  service: SeoService;
-  /** Average monthly Google searches in the Chicago market. */
-  searchVolume: number | null;
-  cpc: number | null;
-  /** Google Ads competition: LOW / MEDIUM / HIGH. */
-  competition: 'LOW' | 'MEDIUM' | 'HIGH' | null;
-  /** The last 12 months, oldest first. */
-  monthly: { month: string; volume: number }[];
-  /** Average monthly Google searches across the US. */
-  nationalVolume?: number | null;
-  /** What the searcher wants, per DataForSEO Labs. */
-  intent?: KeywordIntent | null;
-  /** 0–100: how hard the US top 10 is to break into, per DataForSEO Labs. */
-  difficulty?: number | null;
-}
-
-export type KeywordIntent = 'informational' | 'navigational' | 'commercial' | 'transactional';
-
-/** A domain's search footprint, from DataForSEO Labs and the backlinks index. */
-export interface CompetitorProfile {
-  domain: string;
-  name: string;
-  own: boolean;
-  /** Keywords the domain ranks for in the US top 100. */
-  organicKeywords: number | null;
-  /** Estimated monthly organic visits (DataForSEO's "etv"). An estimate, not analytics. */
-  estTraffic: number | null;
-  top3Keywords: number | null;
-  referringDomains: number | null;
-  backlinks: number | null;
-  /** How many tracked keyword × city searches the domain shows up in (top 10), from our own rank checks. */
-  trackedAppearances: number;
 }
 
 export type AuditSeverity = 'high' | 'medium' | 'low';
@@ -244,11 +187,10 @@ export interface SiteAudit {
   pages: AuditPage[];
 }
 
-/** What a refresh cost, by area. Recorded from DataForSEO's own per-task cost field. */
+/** What a refresh cost, by area: AI answers asked straight from OpenAI or Anthropic, from each API's usage. */
 export interface SeoSpend {
   date: ISODate;
-  /** `openai` and `anthropic` are AI answers asked directly; `ai` is the ones asked through DataForSEO. */
-  area: 'rankings' | 'local' | 'grid' | 'ai' | 'openai' | 'anthropic' | 'keywords' | 'competitors';
+  area: 'openai' | 'anthropic';
   calls: number;
   usd: number;
 }
@@ -320,7 +262,7 @@ export interface SitePerformance {
   crux: WebVitalsResult[];
 }
 
-export const SEO_DATASETS = ['audit', 'search-console', 'rankings', 'local', 'grid', 'ai', 'keywords', 'competitors'] as const;
+export const SEO_DATASETS = ['audit', 'search-console', 'rankings', 'local', 'ai'] as const;
 export type SeoDataset = (typeof SEO_DATASETS)[number];
 
 /** The whole SEO dataset, as the refresh script writes it and the snapshot repository reads it. History is kept
@@ -333,11 +275,7 @@ export interface SeoSnapshot {
   targets: SeoTargets;
   rankings: RankObservation[];
   local: LocalPackResult[];
-  /** Missing in snapshots written before the grid step existed. */
-  grid?: GridResult[];
   ai: AiAnswer[];
-  keywords: KeywordMetric[];
-  competitors: CompetitorProfile[];
   audit: SiteAudit | null;
   /** Missing in snapshots written before the Search Console step existed. */
   searchConsole?: SearchConsoleData | null;

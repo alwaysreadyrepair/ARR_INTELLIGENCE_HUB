@@ -1,64 +1,41 @@
-/* Collects ARR's SEO & AEO data and writes the snapshot the Hub's SEO pages read.
+/* Collects the free SEO data (site audit and Google Search Console) and writes the snapshot the Hub's SEO pages read.
+ * Rankings, Google Maps and Google AI Overview tracking come from scripts/seo-serpapi-refresh.ts; this script keeps
+ * whatever those series already hold.
  *
- *   npm run seo:refresh -- --dry-run            what would run, how many paid calls, rough cost
- *   npm run seo:refresh -- --only=audit         the free site crawl only (no DataForSEO key needed)
- *   npm run seo:refresh -- --only=search-console   Google Search Console only (free; needs GSC_SERVICE_ACCOUNT)
- *   npm run seo:refresh                          free site audit and Search Console when configured
- *   npm run seo:refresh -- --paid                explicitly include all paid steps
- *   npm run seo:refresh -- --sandbox            DataForSEO's free sandbox: real request shapes, fake data
- *   npm run seo:refresh -- --max-usd=5           refuse to start when the estimate is higher (an estimate, not a hard cap)
+ *   npm run seo:refresh -- --dry-run              list the steps that would run
+ *   npm run seo:refresh -- --only=audit           the site crawl only (no credentials needed)
+ *   npm run seo:refresh -- --only=search-console  Google Search Console only (needs GSC_SERVICE_ACCOUNT)
+ *   npm run seo:refresh                           site audit, plus Search Console when configured
  *   SNAPSHOT_STORE=local SEO_DATA_SOURCE=snapshot npm run dev  review the snapshot locally
- *
- * Steps: audit, search-console, rankings, local, grid, ai, keywords, competitors. Credentials: DATAFORSEO_LOGIN +
- * DATAFORSEO_PASSWORD (or DATAFORSEO_API_KEY = base64 "login:password") in the environment or .env.
- *
- * AI answers: OPENAI_API_KEY makes the ai step ask ChatGPT through OpenAI's own API, and ANTHROPIC_API_KEY (or
- * ANTHROPIC_AUTH_TOKEN, or ANTHROPIC_PROFILE naming an `ant auth login` profile) asks Claude through Anthropic's, both
- * with web search from AI_SEARCH_LOCATION, instead of DataForSEO. OPENAI_MODEL / ANTHROPIC_MODEL override the
- * models. Other engines, and these two without credentials, go through DataForSEO.
  *
  * Search Console: GSC_SERVICE_ACCOUNT is a service-account JSON key, or the path to the key file (add the account's
  * client_email as a user on the property in Search Console first), or the saved login `npm run gsc:login` writes. GSC_PROPERTY overrides the property in
  * src/data/seo/targets.ts. Without GSC_SERVICE_ACCOUNT a full refresh skips the step and keeps the old data.
  *
- *   npm run seo:daily                            rankings only, then load: the cheap daily position check
- *
- * Output: .seo/snapshot.json (history merged in: every refresh from the last 35 days, then one per week back to 26
- * weeks) and .seo/history/<date>.json. A step that fails is reported and skipped; the previous snapshot's data for
- * that step is kept. The default weekly run collects the free sources. */
+ * Output: .seo/snapshot.json and .seo/history/<date>.json. A step that fails is reported and skipped; the previous
+ * snapshot's data for that step is kept. */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SEO_DATASETS as STEPS, type AiAnswer, type AiEngine, type AuditIssue, type AuditPage, type CompetitorProfile, type GridResult, type KeywordMetric, type LocalPackResult, type RankObservation, type SearchConsoleData, type SeoBrand, type SeoDataset as Step, type SeoSnapshot, type SeoSpend, type SiteAudit } from '../src/domain/seo.ts';
-import { AI_DIRECT, AI_SEARCH_LOCATION, BRAND, COMPETITOR_LIMIT, DEVICES, ENGINES, GRID, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, LOCAL_KEYWORDS, MARKETS, marketsFor, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../src/data/seo/targets.ts';
-import {
-  aiModeTask, API_BASE, credentialsFromEnv, createClient, ESTIMATE, LLM_SLUG, llmTask, mapsTask, MODEL_FALLBACK, organicTask, parseAiMode, parseBacklinks,
-  parseDomainRank, parseKeywordDifficulty, parseLlm, parseMaps, parseModels, parseOrganic, parseSearchIntent, parseSearchVolume, PATH, pickModel,
-  SANDBOX_BASE, type Client
-} from '../src/lib/seo/dataforseo.ts';
+import type { AuditIssue, AuditPage, SearchConsoleData, SeoDataset, SeoSnapshot, SiteAudit } from '../src/domain/seo.ts';
+import { BRAND, DEVICES, ENGINES, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, MARKETS, NOT_COMPETITORS, PROMPTS, SITE_DOMAIN } from '../src/data/seo/targets.ts';
 import { extractLinks, linkGraph, urlKey, type PageLinks } from '../src/lib/seo/links.ts';
-import { matchAnswer, ownedDomain } from '../src/lib/seo/match.ts';
+import { ownedDomain } from '../src/lib/seo/match.ts';
 import { auditPage, parseRobots, parseSitemap } from '../src/lib/seo/audit.ts';
-import { keepDates } from '../src/lib/seo/tracking.ts';
 import { httpUrl } from '../src/lib/url.ts';
-import { gridPoints } from '../src/lib/seo/grid.ts';
-import { askOpenAi, costOf } from '../src/lib/seo/openai.ts';
-import { askClaude, claudeClient, hasAnthropicCredentials } from '../src/lib/seo/claude.ts';
 import { accessToken, credentialEmail, historyStart, parseCredentials, searchAnalytics, totalsOf, windows, withPrevious, type GoogleCredentials } from '../src/lib/seo/gsc.ts';
 import { datasetCollectionTimes } from '../src/lib/report-freshness.ts';
 
-const KEEP_DAYS_ALL = 35;
-const KEEP_WEEKS = 26;
+const STEPS = ['audit', 'search-console'] as const;
+type Step = (typeof STEPS)[number];
 const CRAWL_LIMIT = 300;
 /** Paginated list URLs (`?…_page=2`) fetched for their links per crawl. */
 const PAGED_LIMIT = 200;
 /** Distinct off-site URLs checked for broken links per crawl. */
 const EXTERNAL_LINK_LIMIT = 300;
-const KEYWORD_LOCATION = 'Chicago,Illinois,United States';
 const UA = 'ARR-Intelligence-Hub-Audit/0.1 (+https://alwaysreadyrepair.com)';
-const FREE_STEPS = ['audit', 'search-console'] as const;
 
 const HUB = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(HUB, '.seo');
@@ -72,11 +49,10 @@ if (flag('help')) {
   process.exit(0);
 }
 const only = value('only')?.split(',').map((s) => s.trim()) as Step[] | undefined;
-const bad = only?.filter((s) => !STEPS.includes(s));
+const bad = only?.filter((s) => !(STEPS as readonly string[]).includes(s));
 if (bad?.length) fail(`Unknown step(s): ${bad.join(', ')}. Steps: ${STEPS.join(', ')}.`);
 const dryRun = flag('dry-run');
-const sandbox = flag('sandbox');
-const steps = new Set<Step>(only ?? (flag('paid') || sandbox ? STEPS : FREE_STEPS));
+const steps = new Set<Step>(only ?? STEPS);
 
 // Search Console is free and needs its own credentials. A full refresh without them skips it; asking for it with
 // --only makes a missing key an error.
@@ -94,77 +70,15 @@ function fail(msg: string): never {
 }
 const log = (msg: string) => console.log(msg);
 
-// ── Plan / dry run ──
-// ChatGPT goes straight to OpenAI when there's a key; everything else (and ChatGPT without one) through DataForSEO.
-// The DataForSEO sandbox is free; direct calls aren't, so a sandbox run skips them.
-const openAiKey = sandbox ? undefined : process.env.OPENAI_API_KEY?.trim();
-const openAiModel = process.env.OPENAI_MODEL?.trim() || AI_DIRECT.chatgpt.model;
-const viaOpenAi = (e: AiEngine) => e === 'chatgpt' && !!openAiKey;
-// Claude likewise straight to Anthropic when there are credentials.
-const anthropicOn = !sandbox && hasAnthropicCredentials(process.env);
-const anthropicModel = process.env.ANTHROPIC_MODEL?.trim() || AI_DIRECT.claude.model;
-const viaAnthropic = (e: AiEngine) => e === 'claude' && anthropicOn;
-const llmEngines = ENGINES.filter((e): e is keyof typeof LLM_SLUG => e !== 'google_ai_overview' && e !== 'google_ai_mode' && !viaOpenAi(e) && !viaAnthropic(e));
-const rankJobs = KEYWORDS.flatMap((k) => marketsFor(k).flatMap((m) => DEVICES.map((device) => ({ k, m, device }))));
-const serpEngines = (ENGINES.includes('google_ai_overview') ? ESTIMATE.aiOverviewSerp : 0) + (ENGINES.includes('google_ai_mode') ? ESTIMATE.aiMode : 0);
-// A rough direct-answer size for the dry run: a short prompt, a few searches' worth of results read, a short answer.
-const DIRECT_GUESS = { inputTokens: 12_000, outputTokens: 1_500, searches: 2 };
-const points = gridPoints(MARKETS, GRID.spacingMiles, GRID.marginMiles);
-const plan = {
-  rankings: { calls: rankJobs.length, usd: rankJobs.length * ESTIMATE.organicPer10 * Math.ceil(RANK_DEPTH / 10) },
-  local: { calls: LOCAL_KEYWORDS.length * MARKETS.length, usd: LOCAL_KEYWORDS.length * MARKETS.length * ESTIMATE.maps },
-  grid: { calls: GRID.keywords.length * points.length, usd: GRID.keywords.length * points.length * ESTIMATE.maps },
-  ai: {
-    calls: PROMPTS.length * ENGINES.length,
-    usd: PROMPTS.length * (llmEngines.length * ESTIMATE.llm + serpEngines
-      + (openAiKey && ENGINES.includes('chatgpt') ? costOf(AI_DIRECT.chatgpt.price, DIRECT_GUESS.inputTokens, DIRECT_GUESS.outputTokens, DIRECT_GUESS.searches) : 0)
-      + (anthropicOn && ENGINES.includes('claude') ? costOf(AI_DIRECT.claude.price, DIRECT_GUESS.inputTokens, DIRECT_GUESS.outputTokens, DIRECT_GUESS.searches) : 0))
-  },
-  keywords: { calls: 4, usd: 2 * ESTIMATE.searchVolume + ESTIMATE.searchIntent + ESTIMATE.keywordDifficulty },
-  competitors: { calls: (COMPETITOR_LIMIT + 1) * 2, usd: (COMPETITOR_LIMIT + 1) * (ESTIMATE.domainRank + ESTIMATE.backlinks) }
-};
-const FREE = new Set<Step>(FREE_STEPS);
-const paidSteps = [...steps].filter((s) => !FREE.has(s)) as Exclude<Step, 'audit' | 'search-console'>[];
-const estimate = paidSteps.reduce((s, k) => s + plan[k].usd, 0);
-
-log(`ARR SEO refresh · ${[...steps].join(', ')}${sandbox ? ' · SANDBOX' : ''}${dryRun ? ' · dry run' : ''}`);
-for (const s of steps) {
-  if (s === 'audit') log(`  audit        free     crawl of ${SITE_DOMAIN} (up to ${CRAWL_LIMIT} pages, following links; ${EXTERNAL_LINK_LIMIT} external link checks)`);
-  else if (s === 'search-console') log(`  search-console  free  ${gscProperty}: 16 months by day, top search terms and pages`);
-  else log(`  ${s.padEnd(12)} ${String(plan[s].calls).padStart(4)} calls  ~$${plan[s].usd.toFixed(2)}`);
-}
-if (steps.has('ai')) {
-  const how = (e: AiEngine) => (viaOpenAi(e) ? ` (OpenAI API, ${openAiModel})` : viaAnthropic(e) ? ` (Anthropic API, ${anthropicModel})` : '');
-  const hint = sandbox ? '' : [!openAiKey && 'OPENAI_API_KEY for ChatGPT', !anthropicOn && 'ANTHROPIC_API_KEY for Claude'].filter(Boolean).join(', ');
-  log(`  ai engines   ${ENGINES.map((e) => e + how(e)).join(', ')}${sandbox ? ' · sandbox: direct API calls are skipped' : hint ? ` · to ask directly, set ${hint}` : ''}`);
-}
+log(`SEO refresh: ${[...steps].join(', ') || 'nothing to run'}`);
 if (gscSkipped) log("  search-console  skipped (no GSC_SERVICE_ACCOUNT); the last snapshot's data is kept");
-if (paidSteps.length) log(`  estimate     ~$${estimate.toFixed(2)} (list prices; the snapshot records DataForSEO's actual charge${sandbox ? '; the sandbox charges nothing' : ''})`);
-if (argv.includes('--max-usd')) fail('Write --max-usd=5, with the equals sign.');
-const maxUsd = value('max-usd') == null ? null : Number(value('max-usd'));
-if (maxUsd != null && !(maxUsd >= 0)) fail('--max-usd must be a number of dollars.');
-if (maxUsd != null && !sandbox && estimate > maxUsd) fail(`The estimate ($${estimate.toFixed(2)}) is over --max-usd=${maxUsd}. Nothing was spent.`);
 if (dryRun) process.exit(0);
-
-const creds = credentialsFromEnv(process.env);
-if (paidSteps.length && !creds) fail('No DataForSEO credentials. Set DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD (API credentials from app.dataforseo.com → API Access) in .env, or run with --only=audit.');
-const client: Client | null = creds ? createClient(creds, { base: sandbox ? SANDBOX_BASE : API_BASE }) : null;
-const claude = anthropicOn && steps.has('ai') ? claudeClient() : null;
 
 // ── State ──
 const prev: SeoSnapshot | null = existsSync(join(OUT, 'snapshot.json')) ? (JSON.parse(readFileSync(join(OUT, 'snapshot.json'), 'utf8')) as SeoSnapshot) : null;
-if (prev?.targets.trackingProvider === 'serpapi' && (steps.has('rankings') || steps.has('local') || steps.has('ai'))) {
-  fail('Use scripts/seo-serpapi-refresh.ts to refresh the SerpApi tracking series.');
-}
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
-const spend: SeoSpend[] = [];
 const failures: string[] = [];
 const succeeded = new Set<Step>();
-const cost = (area: SeoSpend['area'], usd: number) => {
-  const row = spend.find((s) => s.area === area) ?? (spend.push({ date: today, area, calls: 0, usd: 0 }), spend.at(-1)!);
-  row.calls++;
-  row.usd = Math.round((row.usd + usd) * 10000) / 10000;
-};
 
 async function step<T>(name: Step, fn: () => Promise<T>): Promise<T | null> {
   if (!steps.has(name)) return null;
@@ -334,19 +248,6 @@ async function runAudit(): Promise<SiteAudit> {
   };
 }
 
-async function runGrid(): Promise<GridResult[]> {
-  const jobs = GRID.keywords.flatMap((keyword) => points.map((p) => ({ keyword, p })));
-  log(`  ${points.length} points, ${GRID.spacingMiles} mi apart · ${GRID.keywords.join(', ')}`);
-  return pool(jobs, 5, async ({ keyword, p }) => {
-    const r = await client!.post(PATH.maps, mapsTask(keyword, p.lat, p.lon, GRID.zoom));
-    cost('grid', r.cost);
-    const { names, position, topThree } = parseMaps(r.result, SITE_DOMAIN);
-    noteNames(names);
-    const first = topThree[0];
-    return { ...p, date: today, keyword, position, leader: first ? { title: first.title, domain: first.domain } : null } satisfies GridResult;
-  });
-}
-
 // ── Search Console (free) ──
 // A service-account key or a saved login from `npm run gsc:login`, inline or as a file path.
 function gscCredentials(): GoogleCredentials {
@@ -387,168 +288,9 @@ async function runSearchConsole(): Promise<SearchConsoleData> {
   };
 }
 
-// ── Rankings ──
-const top10Counts = new Map<string, number>();
-const businessNames = new Map<string, string>();
-const noteNames = (names: { title: string; domain: string | null }[]) => {
-  for (const n of names) if (n.domain && !businessNames.has(n.domain)) businessNames.set(n.domain, n.title);
-};
-
-async function runRankings(): Promise<RankObservation[]> {
-  return pool(rankJobs, 5, async ({ k, m, device }) => {
-    const r = await client!.post(PATH.organic, organicTask(k.keyword, m.locationName, RANK_DEPTH, false, device));
-    cost('rankings', r.cost);
-    const parsed = parseOrganic(r.result, SITE_DOMAIN);
-    // Competitor discovery counts desktop only, so adding mobile doesn't double everyone's count.
-    if (device === 'desktop') for (const d of new Set(parsed.top10)) top10Counts.set(d, (top10Counts.get(d) ?? 0) + 1);
-    noteNames(parsed.packNames);
-    return { date: today, keyword: k.keyword, marketId: m.id, device, ...parsed.row } satisfies RankObservation;
-  });
-}
-
-async function runLocal(): Promise<LocalPackResult[]> {
-  const jobs = LOCAL_KEYWORDS.flatMap((keyword) => MARKETS.map((m) => ({ keyword, m })));
-  return pool(jobs, 5, async ({ keyword, m }) => {
-    const r = await client!.post(PATH.maps, mapsTask(keyword, m.lat, m.lon));
-    cost('local', r.cost);
-    const { names, ...row } = parseMaps(r.result, SITE_DOMAIN);
-    noteNames(names);
-    return { date: today, keyword, marketId: m.id, ...row };
-  });
-}
-
-/** The domains that show up most in our tracked searches, minus ARR and directories. */
-function discoverCompetitors(): SeoBrand[] {
-  const excluded = (d: string) => ownedDomain(d, SITE_DOMAIN) || NOT_COMPETITORS.some((x) => ownedDomain(d, x)) || /\.(gov|edu)$/.test(d);
-  const pretty = (d: string) => d.split('.')[0]!.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  return [...top10Counts]
-    .filter(([d]) => !excluded(d))
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, COMPETITOR_LIMIT)
-    .map(([domain]) => {
-      const name = businessNames.get(domain) ?? [...businessNames].find(([d]) => ownedDomain(d, domain))?.[1] ?? pretty(domain);
-      return { domain, name, names: [name], own: false };
-    });
-}
-
-// ── AI answers ──
-async function runAi(competitors: SeoBrand[]): Promise<AiAnswer[]> {
-  const models: Partial<Record<keyof typeof LLM_SLUG, string>> = {};
-  for (const e of llmEngines) {
-    try {
-      const catalog = parseModels((await client!.get(PATH.llmModels(LLM_SLUG[e]))).result);
-      models[e] = pickModel(e, catalog) ?? MODEL_FALLBACK[e];
-    } catch {
-      models[e] = MODEL_FALLBACK[e];
-    }
-    log(`  ${e}: ${models[e]}`);
-  }
-  const home = MARKETS[0]!;
-  const jobs = PROMPTS.flatMap((p) => ENGINES.map((engine) => ({ p, engine })));
-  const rows = await pool(jobs, 3, async ({ p, engine }) => {
-    const direct = viaOpenAi(engine) ? 'openai' as const : viaAnthropic(engine) ? 'anthropic' as const : null;
-    const base = {
-      date: today, promptId: p.id, engine: engine as AiEngine, via: direct ?? 'dataforseo' as const,
-      model: direct === 'openai' ? openAiModel : direct === 'anthropic' ? anthropicModel : engine === 'google_ai_overview' ? null : (models[engine as keyof typeof LLM_SLUG] ?? null)
-    };
-    try {
-      let answer;
-      if (direct) {
-        const a = direct === 'openai'
-          ? await askOpenAi(openAiKey!, openAiModel, p.text, AI_SEARCH_LOCATION, AI_DIRECT.chatgpt.effort, AI_DIRECT.chatgpt.price)
-          : await askClaude(claude!, anthropicModel, p.text, AI_SEARCH_LOCATION, AI_DIRECT.claude.effort, AI_DIRECT.claude.price);
-        cost(direct, a.usd);
-        if (!a.complete) log(`  ${engine} · ${p.id}: answer cut short or declined`);
-        answer = a;
-        base.model = a.model;
-      } else if (engine === 'google_ai_overview') {
-        const r = await client!.post(PATH.organic, organicTask(p.text, home.locationName, 10, true));
-        cost('ai', r.cost);
-        answer = parseOrganic(r.result, SITE_DOMAIN).aiOverview ?? { text: '', citations: [] };
-      } else if (engine === 'google_ai_mode') {
-        const r = await client!.post(PATH.aiMode, aiModeTask(p.text, home.locationName));
-        cost('ai', r.cost);
-        answer = parseAiMode(r.result);
-      } else {
-        const r = await client!.post(PATH.llm(LLM_SLUG[engine]), llmTask(engine, models[engine]!, p.text));
-        cost('ai', r.cost);
-        answer = parseLlm(r.result);
-      }
-      return { ...base, ...matchAnswer(answer, BRAND, competitors) } satisfies AiAnswer;
-    } catch (err) {
-      // One engine failing one prompt shouldn't sink the step. It's recorded as unanswered and logged.
-      log(`  ${engine} · ${p.id}: ${err instanceof Error ? err.message : String(err)}`);
-      return { ...base, answered: false, mentioned: false, cited: false, mentionRank: null, competitorsMentioned: [], citedDomains: [], excerpt: '' } satisfies AiAnswer;
-    }
-  });
-  if (rows.every((r) => !r.answered)) throw new Error('No engine returned an answer.');
-  return rows;
-}
-
-// ── Keywords & competitor profiles ──
-async function runKeywords(): Promise<KeywordMetric[]> {
-  const list = KEYWORDS.map((k) => k.keyword);
-  const r = await client!.post(PATH.searchVolume, { keywords: list, location_name: KEYWORD_LOCATION, language_code: 'en' });
-  cost('keywords', r.cost);
-  const got = new Map(parseSearchVolume(r.result).map((m) => [m.keyword.toLowerCase(), m]));
-  // The extras are nice to have: one failing leaves its column empty instead of failing the step.
-  const extra = async <T>(label: string, fn: () => Promise<T>): Promise<T | null> =>
-    fn().catch((err: unknown) => {
-      log(`  ${label}: ${err instanceof Error ? err.message : String(err)}`);
-      return null;
-    });
-  const [national, intent, difficulty] = await Promise.all([
-    extra('US volume', async () => {
-      const x = await client!.post(PATH.searchVolume, { keywords: list, location_code: 2840, language_code: 'en' });
-      cost('keywords', x.cost);
-      return new Map(parseSearchVolume(x.result).map((m) => [m.keyword.toLowerCase(), m.searchVolume]));
-    }),
-    extra('intent', async () => {
-      const x = await client!.post(PATH.searchIntent, { keywords: list, language_code: 'en' });
-      cost('keywords', x.cost);
-      return parseSearchIntent(x.result);
-    }),
-    extra('difficulty', async () => {
-      const x = await client!.post(PATH.keywordDifficulty, { keywords: list, location_code: 2840, language_code: 'en' });
-      cost('keywords', x.cost);
-      return parseKeywordDifficulty(x.result);
-    })
-  ]);
-  return KEYWORDS.map((k) => {
-    const key = k.keyword.toLowerCase();
-    return {
-      ...(got.get(key) ?? { keyword: k.keyword, searchVolume: null, cpc: null, competition: null, monthly: [] }),
-      keyword: k.keyword, service: k.service,
-      nationalVolume: national?.get(key) ?? null, intent: intent?.get(key) ?? null, difficulty: difficulty?.get(key) ?? null
-    };
-  });
-}
-
-async function runCompetitors(competitors: SeoBrand[], ranks: RankObservation[] | null): Promise<CompetitorProfile[]> {
-  const brands = [BRAND, ...competitors];
-  return pool(brands, 3, async (b) => {
-    const [rank, links] = await Promise.all([
-      client!.post(PATH.domainRank, { target: b.domain, location_code: 2840, language_code: 'en' }).then((r) => (cost('competitors', r.cost), parseDomainRank(r.result))),
-      client!.post(PATH.backlinks, { target: b.domain, include_subdomains: true }).then((r) => (cost('competitors', r.cost), parseBacklinks(r.result)))
-    ]);
-    // Desktop only, to match how top10Counts is counted.
-    const appearances = b.own ? (ranks ?? []).filter((r) => r.device !== 'mobile' && r.position != null && r.position <= 10).length : (top10Counts.get(b.domain) ?? 0);
-    return { domain: b.domain, name: b.name, own: b.own, ...rank, ...links, trackedAppearances: appearances };
-  });
-}
-
 // ── Run ──
 const audit = await step('audit', runAudit);
 const searchConsole = await step('search-console', runSearchConsole);
-const rankings = await step('rankings', runRankings);
-const local = await step('local', runLocal);
-const grid = await step('grid', runGrid);
-// Fresh discovery needs this run's rankings; otherwise keep the last known list.
-const competitors = rankings ? discoverCompetitors() : (prev?.targets.competitors ?? []);
-if (rankings) log(`\n  competitors: ${competitors.map((c) => `${c.name} (${c.domain})`).join(', ') || 'none found'}`);
-const ai = await step('ai', () => runAi(competitors));
-const keywords = await step('keywords', runKeywords);
-const profiles = await step('competitors', () => runCompetitors(competitors, rankings));
 
 if (failures.length) {
   log(`\n${failures.length} step(s) failed:\n  ${failures.join('\n  ')}`);
@@ -559,51 +301,30 @@ if (!succeeded.size) {
   process.exit(1);
 }
 
-// ── Merge with history and write ──
-function merge<T extends { date: string }>(old: T[] | undefined, fresh: T[] | null): T[] {
-  if (fresh === null) return old ?? [];
-  const kept = (old ?? []).filter((r) => r.date !== today);
-  const all = [...kept, ...fresh];
-  const dates = new Set(keepDates([...new Set(all.map((r) => r.date))], today, KEEP_DAYS_ALL, KEEP_WEEKS));
-  return all.filter((r) => dates.has(r.date));
-}
-const ranAreas = new Set(spend.map((s) => s.area));
-const keptSpendDates = new Set(keepDates([...new Set([...(prev?.spend ?? []), ...spend].map((s) => s.date))], today, KEEP_DAYS_ALL, KEEP_WEEKS));
+// ── Write ──
 const takenAt = new Date().toISOString();
 const snapshot: SeoSnapshot = {
   version: 1,
   takenAt,
-  collectedAt: datasetCollectionTimes(prev, {
+  collectedAt: datasetCollectionTimes<SeoDataset>(prev, {
     audit: !!prev?.audit,
     'search-console': !!prev?.searchConsole,
     rankings: !!prev?.rankings.length,
     local: !!prev?.local.length,
-    grid: !!prev?.grid?.length,
-    ai: !!prev?.ai.length,
-    keywords: !!prev?.keywords.length,
-    competitors: !!prev?.competitors.length
+    ai: !!prev?.ai.length
   }, succeeded, takenAt),
-  targets: prev?.targets.trackingProvider === 'serpapi' && !rankings && !local && !ai
-    ? prev.targets
-    : { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors, rankDepth: RANK_DEPTH, devices: DEVICES, directories: NOT_COMPETITORS },
-  rankings: merge(prev?.rankings, rankings),
-  local: merge(prev?.local, local),
-  grid: merge(prev?.grid, grid),
-  ai: merge(prev?.ai, ai),
-  keywords: keywords ?? prev?.keywords ?? [],
-  competitors: profiles ?? prev?.competitors ?? [],
+  // The tracking collector owns the targets once it has run; before that, the list in targets.ts.
+  targets: prev?.targets ?? { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors: [], rankDepth: 10, devices: DEVICES, directories: NOT_COMPETITORS },
+  rankings: prev?.rankings ?? [],
+  local: prev?.local ?? [],
+  ai: prev?.ai ?? [],
   audit: audit ?? prev?.audit ?? null,
   searchConsole: searchConsole ?? prev?.searchConsole ?? null,
   performance: prev?.performance,
-  // Not merge(): today's rows for steps that didn't run this time stay.
-  spend: ((all) => all.filter((s) => keptSpendDates.has(s.date)))([...(prev?.spend ?? []).filter((s) => !(s.date === today && ranAreas.has(s.area))), ...spend])
+  spend: prev?.spend ?? []
 };
-if (sandbox) {
-  log('\nSandbox run: data is fake, so nothing is written. Credentials and request shapes are good.');
-} else {
-  mkdirSync(join(OUT, 'history'), { recursive: true });
-  writeFileSync(join(OUT, 'snapshot.json'), JSON.stringify(snapshot));
-  writeFileSync(join(OUT, 'history', `${today}.json`), JSON.stringify(snapshot));
-  log(`\nWrote .seo/snapshot.json (${(JSON.stringify(snapshot).length / 1024).toFixed(0)} KB). Spent $${spend.reduce((s, x) => s + x.usd, 0).toFixed(2)}.`);
-  log('For local review, run the Hub with SNAPSHOT_STORE=local and SEO_DATA_SOURCE=snapshot.');
-}
+mkdirSync(join(OUT, 'history'), { recursive: true });
+writeFileSync(join(OUT, 'snapshot.json'), JSON.stringify(snapshot));
+writeFileSync(join(OUT, 'history', `${today}.json`), JSON.stringify(snapshot));
+log(`\nWrote .seo/snapshot.json (${(JSON.stringify(snapshot).length / 1024).toFixed(0)} KB).`);
+log('For local review, run the Hub with SNAPSHOT_STORE=local and SEO_DATA_SOURCE=snapshot.');

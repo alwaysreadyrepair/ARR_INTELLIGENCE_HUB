@@ -70,11 +70,11 @@ test('a partial SEO refresh keeps the previous ranking age and records the audit
   assert.deepEqual(snapshot.rankings, seo.rankings);
 });
 
-test('default SEO collection is free even when paid credentials are present', () => {
-  const run = collect('seo', seo, ['--max-usd=0'], `async (url) => {
+test('SEO collection only crawls the site, even when AI credentials are present', () => {
+  const run = collect('seo', seo, [], `async (url) => {
     if (new URL(url).hostname !== 'alwaysreadyrepair.com') throw new Error('Unexpected provider request');
     return new Response('<html><title>Fixture</title></html>', { headers: { 'content-type': 'text/html' } });
-  }`, { DATAFORSEO_LOGIN: 'fixture', DATAFORSEO_PASSWORD: 'fixture', OPENAI_API_KEY: 'fixture', ANTHROPIC_API_KEY: 'fixture', GSC_SERVICE_ACCOUNT: '' });
+  }`, { OPENAI_API_KEY: 'fixture', ANTHROPIC_API_KEY: 'fixture', GSC_SERVICE_ACCOUNT: '' });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Search Console|search-console/);
   const snapshot = JSON.parse(run.after!);
@@ -82,7 +82,6 @@ test('default SEO collection is free even when paid credentials are present', ()
   assert.deepEqual(snapshot.rankings, seo.rankings);
   assert.deepEqual(snapshot.spend, []);
 });
-
 
 test('the free refresh preserves a production-shaped SerpApi series, Search Console and performance', () => {
   const fixture = {
@@ -94,7 +93,7 @@ test('the free refresh preserves a production-shaped SerpApi series, Search Cons
     performance: { origin: 'https://alwaysreadyrepair.com', lighthouseFetchedAt: oldDate },
     collectedAt: { rankings: oldDate, local: oldDate, ai: oldDate, 'search-console': oldDate }
   };
-  const run = collect('seo', fixture, ['--max-usd=0'], `async () =>
+  const run = collect('seo', fixture, [], `async () =>
     new Response('<html><title>Fixture</title></html>', { headers: { 'content-type': 'text/html' } })`,
     { GSC_SERVICE_ACCOUNT: '' });
   assert.equal(run.status, 0, run.stderr);
@@ -108,12 +107,12 @@ test('the free refresh preserves a production-shaped SerpApi series, Search Cons
   assert.equal(result.collectedAt.audit, result.takenAt);
 });
 
-test('the legacy DataForSEO tracking command refuses to change SerpApi observations', () => {
+test('the SEO refresh refuses tracking steps, which belong to the SerpApi collector', () => {
   const fixture = { ...seo, targets: { trackingProvider: 'serpapi' } };
-  const run = collect('seo', fixture, ['--only=rankings,local,grid,ai', '--max-usd=5'], `async () => {
+  const run = collect('seo', fixture, ['--only=rankings,local,ai'], `async () => {
     throw new Error('Unexpected provider call');
-  }`, { DATAFORSEO_LOGIN: 'test', DATAFORSEO_PASSWORD: 'test' });
+  }`);
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /Use scripts\/seo-serpapi-refresh.ts/);
+  assert.match(run.stderr, /Unknown step\(s\): rankings, local, ai/);
   assert.equal(run.after, run.before);
 });

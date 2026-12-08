@@ -79,7 +79,7 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     return value as Snapshots[K];
   }
   const rows = kind === 'seo'
-    ? ['rankings', 'local', 'ai', 'keywords', 'competitors', 'spend']
+    ? ['rankings', 'local', 'ai', 'spend']
     : ['days', 'crawlers'];
   const target = kind === 'seo'
     ? Array.isArray((snapshot.targets as Record<string, unknown> | undefined)?.keywords)

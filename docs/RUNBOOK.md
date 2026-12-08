@@ -126,9 +126,9 @@ Repeat for traffic with `traffic` and `.traffic/snapshot.json`. A first-run pull
 
 ## Refreshing data
 
-**Staging and production scheduling.** Supply the two Secrets Manager ARNs to the stack. Use the default Secrets Manager key for these secrets. The SEO secret is a JSON object with `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `GSC_SERVICE_ACCOUNT`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. Set optional values to empty strings. The second secret is the raw read-only `CLOUDFLARE_API_TOKEN` for the public website. The web task does not have access to either secret.
+**Staging and production scheduling.** Supply the two Secrets Manager ARNs to the stack. Use the default Secrets Manager key for these secrets. The SEO secret is a JSON object with `GSC_SERVICE_ACCOUNT`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. Set optional values to empty strings. The second secret is the raw read-only `CLOUDFLARE_API_TOKEN` for the public website. The web task does not have access to either secret.
 
-Run the refresh task definitions using the cluster, task definition and security group outputs. Use the service's subnets and enable public IP assignment. Inspect the ECS exit status and CloudWatch logs under the reported log group. Use `npm run seo:refresh -- --dry-run` to estimate the DataForSEO cost and set `SeoMaxUsd` to a positive, approved budget that covers the estimate. Then enable staging schedules with `EnableRefreshSchedules=true`. Traffic runs daily at 10:00 UTC and SEO runs Mondays at 11:00 UTC. Direct model costs are billed separately from the DataForSEO budget.
+Run the refresh task definitions using the cluster, task definition and security group outputs. Use the service's subnets and enable public IP assignment. Inspect the ECS exit status and CloudWatch logs under the reported log group. The SEO refresh task only runs the free site audit and Search Console steps. Then enable staging schedules with `EnableRefreshSchedules=true`. Traffic runs daily at 10:00 UTC and SEO runs Mondays at 11:00 UTC.
 
 The legacy GitHub workflows use the previous release while `REFRESH_ENABLED=true`. Turn that repository variable off when switching production schedules to AWS so the two schedulers do not duplicate provider calls.
 
@@ -139,7 +139,7 @@ When releasing a collector change, set `CollectorImage` to the new immutable Hub
 **Manual publication.** Pull the current snapshot, run the collector, and push. The helper runs that sequence and publishes only if the file changes. A partial refresh preserves prior data for failed steps and returns a failing exit status after publishing any changed snapshot. Use separate checkouts if working on two environments at the same time.
 
 ```bash
-SNAPSHOT_ENVIRONMENT=staging SEO_MAX_USD="$ARR_HUB_APPROVED_SEO_BUDGET" npm run refresh:publish -- seo
+SNAPSHOT_ENVIRONMENT=staging npm run refresh:publish -- seo
 SNAPSHOT_ENVIRONMENT=staging npm run refresh:publish -- traffic
 ```
 

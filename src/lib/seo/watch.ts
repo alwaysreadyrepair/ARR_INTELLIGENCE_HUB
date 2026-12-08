@@ -14,7 +14,7 @@ export const adLibraryUrl = (name: string) =>
 export interface MonthInputs {
   month: string;
   takenAt: string;
-  seo: Pick<SeoSnapshot, 'takenAt' | 'rankings' | 'ai' | 'competitors' | 'targets'> | null;
+  seo: Pick<SeoSnapshot, 'takenAt' | 'rankings' | 'ai' | 'targets'> | null;
   listings: Pick<ListingsSnapshot, 'takenAt' | 'competitors'> | null;
   rivals: { domain: string; name: string }[];
   topN: number;
@@ -22,13 +22,21 @@ export interface MonthInputs {
   pages?: Map<string, WatchedPage[]>;
 }
 
-/** Which competitors to watch: the named rivals, then the most visible non-directory competitors from the SEO data. */
+/** Which competitors to watch: the named rivals, then the tracked competitors that show up most in the latest rank
+ *  checks' top 10 (directories left out). */
 export function watchList(inputs: Pick<MonthInputs, 'seo' | 'rivals' | 'topN'>): { domain: string; name: string; named: boolean }[] {
   const out = new Map<string, { domain: string; name: string; named: boolean }>();
   for (const r of inputs.rivals) out.set(normDomain(r.domain), { domain: normDomain(r.domain), name: r.name, named: true });
   const directories = new Set((inputs.seo?.targets.directories ?? []).map(normDomain));
-  const found = (inputs.seo?.competitors ?? []).filter((c) => !c.own && !directories.has(normDomain(c.domain)))
-    .sort((a, b) => b.trackedAppearances - a.trackedAppearances || a.domain.localeCompare(b.domain));
+  const latest = (inputs.seo?.rankings ?? []).reduce((m, r) => (r.date > m ? r.date : m), '');
+  const appearances = new Map<string, number>();
+  for (const r of inputs.seo?.rankings ?? []) {
+    if (r.date !== latest || r.device === 'mobile') continue;
+    for (const d of new Set((r.results ?? []).filter((x) => x.position <= 10).map((x) => normDomain(x.domain)))) appearances.set(d, (appearances.get(d) ?? 0) + 1);
+  }
+  const seen = (d: string) => appearances.get(normDomain(d)) ?? 0;
+  const found = (inputs.seo?.targets.competitors ?? []).filter((c) => !c.own && !directories.has(normDomain(c.domain)))
+    .sort((a, b) => seen(b.domain) - seen(a.domain) || a.domain.localeCompare(b.domain));
   for (const c of found) {
     if (out.size >= inputs.rivals.length + inputs.topN) break;
     const d = normDomain(c.domain);

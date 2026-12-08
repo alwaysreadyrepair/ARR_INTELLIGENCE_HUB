@@ -13,7 +13,7 @@ import { num } from '../../lib/format.ts';
 import { latest, rankBuckets, rankChanges, rankTrend, sentence, SERVICE_LABEL, shortDate } from '../../lib/seo/stats.ts';
 import { rankTrackingSource, exportHref, loadTracking, periodText } from '../../lib/seo/page.ts';
 import { DEVICE_LABEL, deviceOf, featureLabel } from '../../lib/seo/tracking.ts';
-import { INTENT_SHORT, PAGE_SIZE, RANK_STATUS, rankTable, readRankQuery, type RankSort } from '../../lib/seo/tables.ts';
+import { PAGE_SIZE, RANK_STATUS, rankTable, readRankQuery, type RankSort } from '../../lib/seo/tables.ts';
 
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
@@ -38,13 +38,12 @@ const nowTakeaway = bucketTotal ? `${num(notRanked)} of ${num(bucketTotal)} sear
 const table = rankTable(d, q);
 const pageNo = Math.min(q.page, table.pages);
 const shown = table.rows.slice((pageNo - 1) * PAGE_SIZE, pageNo * PAGE_SIZE);
-const base = { from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device, service: f.service, tag: f.tag, q: q.q || undefined, status: q.status === 'all' ? undefined : q.status, volume: q.volume === 'local' ? undefined : q.volume, view };
+const base = { from: f.from ?? undefined, to: f.to ?? undefined, market: f.marketId, device: f.device, service: f.service, tag: f.tag, q: q.q || undefined, status: q.status === 'all' ? undefined : q.status, view };
 const link = (extra: Record<string, string | number | undefined>) => href('/seo/rankings', url, { ...base, sort: q.sort, dir: q.dir, ...extra });
 const sortLink = (s: RankSort) => link({ sort: s, dir: q.sort === s ? (q.dir === 'asc' ? 'desc' : 'asc') : s === 'keyword' || s === 'position' ? 'asc' : 'desc', page: undefined });
 const arrow = (s: RankSort) => (q.sort === s ? (q.dir === 'asc' ? ' ▲' : ' ▼') : '');
 const ariaSort = (s: RankSort) => (q.sort === s ? (q.dir === 'asc' ? 'ascending' : 'descending') : undefined);
 const STATUS_LABEL: Record<string, string> = { all: 'All', improved: 'Improved', declined: 'Declined', new: 'New', lost: 'Lost', top3: 'Top 3', top10: 'Top 10', unranked: 'Not ranked' };
-const money = (n: number | null) => (n == null ? '—' : `$${n.toFixed(2)}`);
 const domainOf = (u: string | null) => (u ? u.replace(/^https?:\/\/(www\.)?/, '') : '');
 
 // Matrix view: one device at a time, so desktop and mobile don't overwrite each other.
@@ -58,7 +57,7 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
 <Shell title="Google rankings" question="Where alwaysreadyrepair.com ranks in Google's regular results for each tracked search, how that changed, and who sits above us." filters={{}}>
   <SeoTabs />
 
-  <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['view', 'sort', 'dir', 'status', 'volume']}>
+  <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['view', 'sort', 'dir', 'status']}>
     {view === 'table' && <label>Search<input type="search" name="q" value={q.q} placeholder="Keyword or URL" /></label>}
   </TrackingFilters>
 
@@ -84,23 +83,19 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
     <Panel title="Rankings" subtitle={`${num(table.total)} searches, ${periodText(p)}. Visibility is each search's share of the total; potential is the extra visits a month at #1.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No rank checks match these filters.">
       <div slot="actions" class="acts">
         {RANK_STATUS.map((s) => <a href={link({ status: s === 'all' ? undefined : s, page: undefined })} class:list={['chip', { on: q.status === s }]}>{STATUS_LABEL[s]}</a>)}
-        <a href={link({ volume: q.volume === 'local' ? 'national' : undefined })} class="chip" title="Switch the Volume column between the Chicago market and the whole US">Volume: {q.volume === 'local' ? 'Chicago' : 'US'}</a>
         <a class="small" href={exportHref('rankings', url)} download>CSV</a>
       </div>
       <div class="table-wrap"><table class="wide rk">
         <thead><tr>
           <th aria-sort={ariaSort('keyword')}><a href={sortLink('keyword')}>Keyword{arrow('keyword')}</a></th>
           <th>Where</th>
-          <th title="C commercial, I informational, N navigational, T transactional">Intent</th>
-          <th class="num" aria-sort={ariaSort('difficulty')}><a href={sortLink('difficulty')} title="Keyword difficulty, 0–100">KD{arrow('difficulty')}</a></th>
           <th class="num">{p ? shortDate(p.from) : 'Before'}</th>
           <th class="num" aria-sort={ariaSort('position')}><a href={sortLink('position')}>{p ? shortDate(p.to) : 'Now'}{arrow('position')}</a></th>
           <th class="num" aria-sort={ariaSort('change')}><a href={sortLink('change')}>Change{arrow('change')}</a></th>
           <th class="num" aria-sort={ariaSort('visibility')}><a href={sortLink('visibility')}>Visibility{arrow('visibility')}</a></th>
           <th class="num" aria-sort={ariaSort('traffic')}><a href={sortLink('traffic')}>Est. traffic{arrow('traffic')}</a></th>
           <th class="num" aria-sort={ariaSort('potential')}><a href={sortLink('potential')}>Potential{arrow('potential')}</a></th>
-          <th class="num" aria-sort={ariaSort('volume')}><a href={sortLink('volume')}>Volume{arrow('volume')}</a></th>
-          <th class="num" aria-sort={ariaSort('cpc')}><a href={sortLink('cpc')}>CPC{arrow('cpc')}</a></th>
+          <th class="num" aria-sort={ariaSort('volume')}><a href={sortLink('volume')} title="Google impressions a month for searches containing the keyword, from Search Console">Demand{arrow('volume')}</a></th>
           <th>Our page</th>
           <th>Ahead of us</th>
           <th>On the results page</th>
@@ -109,8 +104,6 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
           <tr>
             <td>{sentence(r.keyword)}{r.tags.length > 0 && <span class="tags">{r.tags.map((tag) => <a href={link({ tag, page: undefined })} class="tag">{tag}</a>)}</span>}</td>
             <td class="small nowrap">{marketName(r.marketId)}{multiDevice && <span class="muted d">{DEVICE_LABEL[r.device]}</span>}</td>
-            <td class="small" title={r.intent ?? undefined}>{r.intent ? INTENT_SHORT[r.intent] : '—'}</td>
-            <td class="num">{r.difficulty ?? '—'}</td>
             <td class="num"><Pos position={r.from} muted /></td>
             <td class="num"><Pos position={r.to} /></td>
             <td class="num">{r.status === 'new' ? <span class="st new">new</span> : r.status === 'lost' ? <span class="st lost">lost</span> : <Delta value={r.delta} digits={0} />}</td>
@@ -118,7 +111,6 @@ const at = (keyword: string, mid: string) => changes.find((c) => c.keyword === k
             <td class="num">{r.traffic.toFixed(2)}</td>
             <td class="num">{r.potential.toFixed(1)}</td>
             <td class="num">{num(r.keywordVolume)}</td>
-            <td class="num">{money(r.cpc)}</td>
             <td class="mono small">{r.url ? <a href={httpUrl(r.url)} rel="noopener" target="_blank">{domainOf(r.url)}</a> : <span class="muted">—</span>}</td>
             <td class="small">{r.ahead ? <>{r.ahead.domain} <span class="muted">#{r.ahead.position}</span></> : r.to === 1 ? <span class="muted">No one</span> : '—'}</td>
             <td class="small">{r.features.length ? r.features.map((x) => <span class:list={['feat', { own: r.owned.includes(x) }]} title={r.owned.includes(x) ? 'ARR shows in this feature' : undefined}>{featureLabel(x)}</span>) : '—'}</td>

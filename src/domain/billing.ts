@@ -42,7 +42,7 @@ export interface Posting {
   usd: number;
 }
 
-/** One month of a provider the Hub itself pays for (SerpApi, DataForSEO, AWS...). */
+/** One month of a provider the Hub itself pays for (SerpApi, AWS...). */
 export interface HubCost {
   /** YYYY-MM. */
   month: string;

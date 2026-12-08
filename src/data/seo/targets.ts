@@ -60,11 +60,8 @@ export const DEVICES: SeoDevice[] = ['desktop', 'mobile'];
 /** Also checked on Google Maps in every market. The map pack is where most local service calls start. */
 export const LOCAL_KEYWORDS = ['hvac company', 'furnace repair', 'ac repair', 'furnace replacement'];
 
-/** The map-pack grid: Google Maps searched from evenly spaced points over the whole service area (the tracked
- *  cities' bounding box plus `marginMiles`), not just each city centre. Calls per refresh = points × keywords; with
- *  the cities above, 2-mile spacing gives 54 points. `zoom` is the map zoom DataForSEO searches at (14 ≈ a few
- *  miles across, close to what a phone shows). */
-export const GRID = { keywords: ['hvac company', 'furnace repair'], spacingMiles: 2, marginMiles: 1, zoom: 14 };
+/** Google Maps zoom for the city-centre map checks (14 ≈ a few miles across, close to what a phone shows). */
+export const MAPS_ZOOM = 14;
 
 /** Unbranded questions. A prompt that names ARR would only measure whether the engine can echo it back. `keyword`
  *  ties a prompt to the tracked keyword it stands for, so Devices & Locations can show both side by side. */
@@ -82,7 +79,7 @@ export const PROMPTS: AiPrompt[] = [
 export const ENGINES: AiEngine[] = ['chatgpt', 'claude', 'perplexity', 'gemini', 'google_ai_overview', 'google_ai_mode'];
 
 /** Engines the refresh asks straight through their own API when credentials are in the environment
- *  (OPENAI_API_KEY for ChatGPT, ANTHROPIC_API_KEY for Claude), instead of through DataForSEO. Direct calls run the
+ *  (OPENAI_API_KEY for ChatGPT, ANTHROPIC_API_KEY for Claude). Direct calls run the
  *  web search from AI_SEARCH_LOCATION, so the answer reflects what a homeowner here would get. OPENAI_MODEL and
  *  ANTHROPIC_MODEL override the models; effort is kept low because these are quick consumer questions.
  *  Prices are list prices used to record what each answer cost: check them against the provider's pricing page when
@@ -104,11 +101,8 @@ export const NOT_COMPETITORS = [
   'threebestrated.com', 'networx.com', 'modernize.com', 'instagram.com', 'linkedin.com', 'indeed.com', 'bestpickreports.com'
 ];
 
-/** Organic results checked per search. DataForSEO bills per 10 results, so 50 costs five times 10. */
+/** Organic results the mock data ranks down to. The SerpApi collector checks the first page (10). */
 export const RANK_DEPTH = 50;
-
-/** How many discovered competitors to profile and to match in AI answers. */
-export const COMPETITOR_LIMIT = 8;
 
 /** The markets a keyword is checked in: its own list, or every market. */
 export const marketsFor = (k: TrackedKeyword, markets: SeoMarket[] = MARKETS) => (k.markets ? markets.filter((m) => k.markets!.includes(m.id)) : markets);

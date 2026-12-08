@@ -23,7 +23,6 @@ test('mock SEO snapshot is deterministic and internally consistent', () => {
   assert.ok(snap.ai.every((a) => (!a.mentioned || a.answered) && (!a.cited || a.mentioned)));
   assert.ok(snap.targets.competitors.every((c) => c.domain.endsWith('.example')), 'mock never puts made-up numbers on a real company');
   assert.ok(snap.local.every((l) => l.topThree.length <= 3));
-  assert.ok(snap.keywords.every((k) => k.monthly.length === 12));
 });
 
 test('snapshot repository filters and sorts by date', async () => {

@@ -1,5 +1,5 @@
 /* Does an AI answer name or cite a brand? Ported from OpenSEO (github.com/every-app/open-seo, MIT, © 2026 Ben
- * Senescu): server/features/ai-visibility/services/aiVisibilityMatching.ts and providers/dataforseoEvidence.ts at
+ * Senescu): server/features/ai-visibility/services/aiVisibilityMatching.ts and its provider evidence module at
  * commit 672a66c. Changes: no zod/remeda/tldts, one brand list per answer, and a mention order across brands.
  *
  * A brand is *mentioned* when one of its names (or its domain) appears in the answer prose, as a whole word, and

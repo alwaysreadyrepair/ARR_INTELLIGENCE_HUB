@@ -25,7 +25,7 @@ import type { Delta as KpiDelta } from '../../lib/takeaway.ts';
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const d = await loadTracking(repos.seo, url, { simulate, now });
-const { t, f, rows, dates, p, vol, ranks, kwMetrics, notes, marketName } = d;
+const { t, f, rows, dates, p, vol, ranks, demand, notes, marketName } = d;
 
 const at = (date: string) => rows.filter((r) => r.date === date);
 const mNow = p ? metrics(at(p.to), vol) : null;
@@ -36,11 +36,11 @@ const tiles = [3, 10, 20, 100].map((n) => ({ n, ...topNMoves(changes, n) }));
 const up = changes.filter(improved).length, down = changes.filter(declined).length;
 const gains = changes.filter((c) => c.visDelta > 0).sort((a, b) => b.visDelta - a.visDelta).slice(0, 6);
 const losses = changes.filter((c) => c.visDelta < 0).sort((a, b) => a.visDelta - b.visDelta).slice(0, 6);
-const summary = p && t ? summarize({ rows, p, vol, t, kwMetrics, label: { market: marketName, date: shortDate, keyword: sentence } }) : [];
+const summary = p && t ? summarize({ rows, p, vol, t, demand, label: { market: marketName, date: shortDate, keyword: sentence } }) : [];
 const domains = p && t ? domainStats(rows, p, vol, t.domain) : [];
 const tracked = new Set(t?.competitors.map((c) => c.domain));
 const topDomains = domains.filter((x) => x.own || tracked.has(x.domain) || !isDirectory(x.domain, t?.directories)).slice(0, 6);
-const tags = p && t ? tagStats(rows, p, t, kwMetrics, vol).slice(0, 6) : [];
+const tags = p && t ? tagStats(rows, p, t, demand, vol).slice(0, 6) : [];
 const pages = p ? pageStats(rows, p, vol).filter((x) => x.status !== 'lost').slice(0, 6) : [];
 const features = p ? featureStats(at(p.to)) : [];
 const cannibal = p ? cannibalization(at(p.to), vol) : null;
@@ -174,7 +174,7 @@ const visTakeaway = mNow && mBefore && p && p.from !== p.to ? `ARR's visibility 
     </Panel>
   </div>
 
-  <p class="muted small">Visibility and traffic are estimates: positions times an approximate click-through curve, times Chicago-market search volume split evenly across the cities and devices each keyword is checked in. They're for comparing over time and against competitors, not real analytics. Average position counts a search ARR doesn't rank in as 100.</p>
+  <p class="muted small">Visibility and traffic are estimates: positions times an approximate click-through curve, times each keyword's demand split evenly across the cities and devices it's checked in. Demand is the Google impressions Search Console counted for searches containing the keyword, scaled to a month; it only counts searches where ARR appeared, so it understates keywords ARR barely ranks for. They're for comparing over time and against competitors, not real analytics. Average position counts a search ARR doesn't rank in as 100.</p>
 </Shell>
 
 <style>

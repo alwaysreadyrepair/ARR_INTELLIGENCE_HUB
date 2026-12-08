@@ -7,7 +7,6 @@ type Run = (script: string, ...args: string[]) => number;
 export function publishRefresh(
   kind: SnapshotKind,
   environment: SnapshotEnvironment,
-  maxUsd: string,
   run: Run,
   read: () => Buffer,
   firstRun = false,
@@ -17,7 +16,7 @@ export function publishRefresh(
   const pull = run('snapshot.ts', 'pull', ...transferArgs);
   if (pull !== 0) return pull;
   const previous = read();
-  const refreshArgs = kind === 'seo' ? [`--max-usd=${maxUsd}`] : kind === 'aeo' ? trackerArgs : [];
+  const refreshArgs = kind === 'aeo' ? trackerArgs : [];
   const refresh = run(`${kind}-refresh.ts`, ...refreshArgs);
   if (kind === 'aeo' && refresh !== 0) return refresh;
   if (previous.equals(read())) return refresh;
@@ -48,7 +47,7 @@ if (import.meta.main) {
     };
     try {
       const file = snapshotFile(kind);
-      process.exitCode = publishRefresh(kind, environment, process.env.SEO_MAX_USD || '0', run,
+      process.exitCode = publishRefresh(kind, environment, run,
         () => firstRun && !existsSync(file) ? Buffer.alloc(0) : readFileSync(file), firstRun, trackerArgs);
       if (process.exitCode) console.error(`Report refresh failed: ${kind} (${process.exitCode}).`);
     } catch (error) {

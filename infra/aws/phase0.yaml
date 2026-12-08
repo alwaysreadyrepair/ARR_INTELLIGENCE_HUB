@@ -130,11 +130,6 @@ Parameters:
     Type: String
     AllowedValues: ['true', 'false']
     Default: 'false'
-  SeoMaxUsd:
-    Type: Number
-    Default: 0
-    MinValue: 0
-    Description: Optional DataForSEO budget per run. Direct AI calls are billed separately.
 Rules:
   Ga4LeadDeliveryConfiguration:
     Assertions:
@@ -684,12 +679,9 @@ Resources:
           Environment:
             - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
             - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
-            - { Name: SEO_MAX_USD, Value: !Sub '${SeoMaxUsd}' }
           Secrets: !If
             - HasSeoSecret
-            - - { Name: DATAFORSEO_LOGIN, ValueFrom: !Sub '${SeoProviderSecretArn}:DATAFORSEO_LOGIN::' }
-              - { Name: DATAFORSEO_PASSWORD, ValueFrom: !Sub '${SeoProviderSecretArn}:DATAFORSEO_PASSWORD::' }
-              - { Name: GSC_SERVICE_ACCOUNT, ValueFrom: !Sub '${SeoProviderSecretArn}:GSC_SERVICE_ACCOUNT::' }
+            - - { Name: GSC_SERVICE_ACCOUNT, ValueFrom: !Sub '${SeoProviderSecretArn}:GSC_SERVICE_ACCOUNT::' }
               - { Name: OPENAI_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:OPENAI_API_KEY::' }
               - { Name: ANTHROPIC_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:ANTHROPIC_API_KEY::' }
             - !Ref AWS::NoValue

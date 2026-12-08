@@ -23,9 +23,8 @@ npm run preview    # serve the Node build on the local port
 # One test file, optionally filtered by test name:
 node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-name-pattern="freshness" src/lib/lib.test.ts
 
-npm run seo:refresh -- --dry-run        # SEO & AEO refresh plan and paid-call cost; drop --dry-run to run it (spends money)
+npm run seo:refresh -- --dry-run        # list the free SEO steps (site audit, Search Console) that would run
 npm run seo:refresh -- --only=audit     # free site crawl only, no credentials needed
-npm run seo:refresh -- --sandbox        # DataForSEO's free sandbox: checks credentials and request shapes
 npm run traffic:refresh                 # Cloudflare traffic, Web Analytics, AI crawlers -> .traffic/snapshot.json (free, read-only)
 ```
 
@@ -52,6 +51,6 @@ Env: local Node processes load `.env`. For real report files locally set `SNAPSH
 - Every data panel footer names its source and the data's age.
 - No composite scores: no opportunity score on Markets, no blended SEO score. Show counts with their inputs and denominators.
 - Weather vs. demand is labelled correlation (Pearson r), not causation, on two charts sharing a time axis, never a dual y-axis.
-- Sale prices are labelled internal-only; traffic figures are labelled as DataForSEO estimates; AI prompts stay unbranded.
+- Sale prices are labelled internal-only; traffic figures are labelled as click-through estimates on Search Console demand; AI prompts stay unbranded.
 
 Anything customer-facing must follow the ARR brand: load the `arr-bible`/`arr-brand` skills.
