@@ -52,7 +52,7 @@ months old, and Will County has never been ingested.
 | `/clients/work` | Work lists: failed payments, quotes waiting 14+ days, memberships renewing in 30 days, members with no visit in 12 months; each row opens the client, the change is made in Sera |
 | `/segments` | Saved client-list filters with a live count; operators and admins save and delete them |
 | `/markets` | Housing stock by territory: age, size, heating, central air, "older homes with no recent permit" (inputs shown), territory comparison, trends (empty until 2+ snapshots) |
-| `/weather` | HDD/CDD vs. 1991–2020 normal, extreme days, freeze events, precip/snow, NWS alerts, 7-day forecast, daily temps, weather vs. demand |
+| `/weather` | Demand alerts, HDD/CDD vs. 1991–2020 normal, extreme days, freeze events, precip/snow, NWS alerts, 7-day forecast, daily temps, weather vs. demand (alert days marked) |
 | `/coverage` | Coverage by ZIP or township: completeness, freshness, missing-field rates, source year, "Refresh area" → import planner |
 | `/imports` | Ingestion jobs: progress, accepted/rejected counts, rejected samples, errors. Controls are read-only in v1. |
 | `/imports/new` | Import wizard: county → areas → coverage preview → dry run → start. Steps 1–3 work; dry run and start are disabled. |
@@ -134,6 +134,15 @@ thresholds live in one place (`STALE_AFTER_DAYS` in `src/lib/freshness.ts`).
 - Weather vs. demand reports Pearson r as **correlation** and says it doesn't show causation. It uses two charts on a
   shared time axis, never a dual y-axis.
 - "Weather stress" shows its inputs (7-day HDD/CDD vs. the normal for the same days).
+- Demand alerts (growth module 2) fire on business thresholds in `src/data/weather/alerts.ts`, not NWS products: a
+  forecast low ≤ 10°F within 3 days or 7-day forecast HDD ≥ 130% of normal in the heating season (cold snap), the
+  season's first forecast low ≤ 32°F after Sep 1 (first freeze), and highs ≥ 92°F on 2+ days in a row (heat wave).
+  Each alert shows the rule that fired, its dates, the forecast load against normal and a checklist; the Hub never
+  changes budgets, schedules or stock. `src/lib/weather-alerts.ts` keeps one alert per event and repeats it only when
+  the event gets worse (low 5°F colder, high 3°F hotter), and `deliveryTime()` holds emails raised between 9 PM and
+  7 AM Chicago time. `dryRun()` replays the rules over past observations; its test uses NOAA's Midway readings from the
+  January 2019 cold wave. The weather-vs-demand panel marks the days the rules flag and compares calls per day on
+  them with other days, labelled early data.
 - Sale prices are labelled internal-only.
 
 **Charts.** Server-rendered SVG with a shared tooltip (`[data-tip]`), a "View as table" disclosure on every chart,
@@ -295,5 +304,7 @@ Weather uses NOAA NCEI station observations and 1991–2020 climate normals for 
 - `weatherAreas` station and grid ids in `src/data/mock/dataset.ts` are unverified. Resolve the real NWS grid with
   `api.weather.gov/points/{lat},{lon}` before wiring the NWS repository.
 - Trends need a monthly snapshot job. The panel shows its empty state until two snapshots exist.
+- Demand alert emails wait for the Hub email sender (handoff section 2); until then alerts show as banners on Weather
+  and Overview only, and nothing records what was sent.
 - Not built yet (needs Sera data): replacement sales by home age, failure rates, average ticket by ZIP, and
   weather event → lead → appointment → sale conversion.
