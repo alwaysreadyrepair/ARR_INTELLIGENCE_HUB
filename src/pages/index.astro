@@ -9,6 +9,7 @@ import BarList from '../components/charts/BarList.astro';
 import Share from '../components/charts/Share.astro';
 import TerritoryMap from '../components/map/TerritoryMap.astro';
 import WeatherDemand from '../components/panels/WeatherDemand.astro';
+import DemandAlerts from '../components/panels/DemandAlerts.astro';
 import MunicipalHvacCoverage from '../components/panels/MunicipalHvacCoverage.astro';
 import { load, hasData } from '../lib/load.ts';
 import { freshness, newest } from '../lib/freshness.ts';
@@ -76,6 +77,7 @@ const failedNote = failedJobs.length ? ` · ${failedJobs.length} need attention`
       <p class="big">The Hub has <strong>{num(indexed)}</strong> homes on file across {num(zips.filter((a) => a.homesIndexed > 0).length)} ZIPs.</p>
     </section>
   )}
+  <DemandAlerts territory={g.territory} simulate={simulate} compact />
   <div class="grid cols-4">
     <Kpi label="Homes indexed" value={num(indexed)} detail={`${num(zips.filter((a) => a.homesIndexed > 0).length)} of ${zips.length} ZIPs · ${townships.filter((t) => t.homesIndexed > 0).length} of ${townships.length} townships`} href={href('/properties', url)} error={covErr} />
     <Kpi label="Coverage completeness" value={pct(ratio(indexed, expected))} detail={`${num(indexed)} of ~${num(expected)} residential parcels`} href={href('/coverage', url)} error={covErr} />

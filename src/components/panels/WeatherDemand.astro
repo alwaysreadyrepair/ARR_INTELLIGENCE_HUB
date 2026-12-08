@@ -9,39 +9,43 @@ import { load, type Simulate } from '../../lib/load.ts';
 import { newest } from '../../lib/freshness.ts';
 import { pearson } from '../../lib/stats.ts';
 import { weatherAreaFor } from '../../lib/weather.ts';
+import { alertDays, dryRun, shortDate } from '../../lib/weather-alerts.ts';
 import { correlationWord } from '../../lib/takeaway.ts';
 import Panel from '../ui/Panel.astro';
 import Columns from '../charts/Columns.astro';
 import Lines from '../charts/Lines.astro';
 
-interface Props { territory?: string; range: RangeKey; simulate?: Simulate; compact?: boolean }
-const { territory, range, simulate = null, compact } = Astro.props;
+interface Props { territory?: string; range: RangeKey; simulate?: Simulate; compact?: boolean; /** Weather area picked on /weather. */ area?: string }
+const { territory, range, simulate = null, compact, area: areaId } = Astro.props;
 const { repos, now } = Astro.locals;
 const { from, to } = rangeDates(range, now);
 
 const result = await load(async () => {
   const [areas, zips, territories] = await Promise.all([repos.weather.areas(), repos.coverage.list({ kind: 'zip' }), repos.coverage.list({ kind: 'township' })]);
-  const area = weatherAreaFor(territory, zips, areas);
+  const area = areas.find((a) => a.id === areaId) ?? weatherAreaFor(territory, zips, areas);
   if (!area) return null;
-  const [obs, demand] = await Promise.all([repos.weather.observations(area.id, from, to), repos.demand.daily(from, to, territory)]);
+  const [obs, demand, normals] = await Promise.all([repos.weather.observations(area.id, from, to), repos.demand.daily(from, to, territory), repos.weather.normals(area.id)]);
   if (obs.length === 0) return null;
-  const byDate = new Map<string, { date: string; hdd: number; cdd: number; heating: number; cooling: number }>();
-  for (const o of obs) byDate.set(o.date, { date: o.date, hdd: o.hdd, cdd: o.cdd, heating: 0, cooling: 0 });
+  // Alert days: the module-2 alert rules run over the observed weather as if it had been the forecast.
+  const alerts = dryRun(obs, normals, obs[0]!.date, obs.at(-1)!.date);
+  const flagged = alertDays(alerts);
+  const byDate = new Map<string, { date: string; hdd: number; cdd: number; heating: number; cooling: number; alert: number }>();
+  for (const o of obs) byDate.set(o.date, { date: o.date, hdd: o.hdd, cdd: o.cdd, heating: 0, cooling: 0, alert: flagged.has(o.date) ? 1 : 0 });
   for (const d of demand) {
     const row = byDate.get(d.date);
     if (row) { row.heating += d.heatingCalls; row.cooling += d.coolingCalls; }
   }
   const rows = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const label = territory ? territories.find((t) => t.id === territory)?.name ?? territory : 'All territories';
-  return { area, rows, label, weatherSource: obs[0]!.source.label, obsAsOf: obs[0]!.source.retrievedAt, demandAsOf: newest(demand.map((d) => d.source.retrievedAt)), hasDemand: demand.length > 0 };
+  return { area, rows, alerts, label, weatherSource: obs[0]!.source.label, obsAsOf: obs[0]!.source.retrievedAt, demandAsOf: newest(demand.map((d) => d.source.retrievedAt)), hasDemand: demand.length > 0 };
 }, { simulate, isEmpty: (d) => d == null, asOf: (d) => d?.obsAsOf ?? null, staleKind: 'weatherObs', now });
 
 const data = result.status === 'ok' || result.status === 'stale' ? result.data! : null;
 const grain = range === '30d' ? 'day' : range === '90d' ? 'week' : 'month';
 const buckets = data
   ? grain === 'day'
-    ? data.rows.map((r) => ({ key: r.date, label: new Date(`${r.date}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }), values: { hdd: r.hdd, cdd: r.cdd, heating: r.heating, cooling: r.cooling } as Record<string, number>, days: 1 }))
-    : bucket(data.rows, grain, ['hdd', 'cdd', 'heating', 'cooling'])
+    ? data.rows.map((r) => ({ key: r.date, label: new Date(`${r.date}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }), values: { hdd: r.hdd, cdd: r.cdd, heating: r.heating, cooling: r.cooling, alert: r.alert } as Record<string, number>, days: 1 }))
+    : bucket(data.rows, grain, ['hdd', 'cdd', 'heating', 'cooling', 'alert'])
   : [];
 const xs = buckets.map((b) => ({ label: b.label, tip: grain === 'week' ? `Week of ${b.label}` : grain === 'month' ? `${b.label} ${b.key.slice(0, 4)}` : b.label }));
 const every = grain === 'day' ? 5 : grain === 'week' ? 2 : 1;
@@ -50,6 +54,13 @@ const rHeat = data?.hasDemand ? pearson(col('hdd'), col('heating')) : null;
 const rCool = data?.hasDemand ? pearson(col('cdd'), col('cooling')) : null;
 const fmtR = (r: number | null) => (r == null ? 'n/a' : r.toFixed(2));
 const heatWord = correlationWord(rHeat), coolWord = correlationWord(rCool);
+// Calls on alert days vs. other days: plain averages with their day counts, no adjustment. Too few days to say much yet.
+const callsPerDay = (rows: { heating: number; cooling: number }[]) => rows.length ? rows.reduce((s, r) => s + r.heating + r.cooling, 0) / rows.length : null;
+const alertRows = data?.rows.filter((r) => r.alert) ?? [], otherRows = data?.rows.filter((r) => !r.alert) ?? [];
+const onAlert = callsPerDay(alertRows), offAlert = callsPerDay(otherRows);
+const markName = grain === 'day' ? 'Alert day' : `Has alert days`;
+const marks = data && alertRows.length ? { name: markName, at: buckets.map((b) => (b.values.alert ?? 0) > 0) } : undefined;
+const events = data?.alerts.filter((a) => a.why === 'new') ?? [];
 const takeaway = heatWord && coolWord
   ? `Heating calls track cold ${heatWord} (r ${fmtR(rHeat)}); cooling calls track heat ${coolWord} (r ${fmtR(rCool)}).`
   : undefined;
@@ -59,13 +70,22 @@ const takeaway = heatWord && coolWord
   emptyText="No weather observations in this range.">
   {data && (
     <div class="wd">
-      <Columns title="Heating and cooling degree days" buckets={xs} unit=" DD" labelEvery={every} height={compact ? 150 : 180}
+      <Columns title="Heating and cooling degree days" buckets={xs} unit=" DD" labelEvery={every} height={compact ? 150 : 180} marks={marks}
         series={[{ name: 'HDD (heating)', color: 'var(--series-2)', values: col('hdd') }, { name: 'CDD (cooling)', color: 'var(--series-1)', values: col('cdd') }]} />
       {data.hasDemand ? (
         <Lines title="Service calls" buckets={xs} labelEvery={every} height={compact ? 140 : 170}
           series={[{ name: 'Heating calls', color: 'var(--series-2)', values: col('heating') }, { name: 'Cooling calls', color: 'var(--series-1)', values: col('cooling') }]} />
       ) : (
         <p class="muted small">No demand data for this territory yet. Calls come from Sera, which isn't connected.</p>
+      )}
+      {events.length > 0 && (
+        <p class="corr">
+          <span>{events.length === 1 ? 'Alert event' : `${events.length} alert events`}{events.length > 4 ? ', latest' : ''}: {events.slice(-4).map((a) => `${a.trigger.title.toLowerCase()} ${shortDate(a.trigger.start)}`).join(', ')}</span>
+          {data.hasDemand && onAlert != null && offAlert != null && (
+            <span>Calls per day: <strong>{onAlert.toFixed(1)}</strong> on alert days vs. <strong>{offAlert.toFixed(1)}</strong> on other days</span>
+          )}
+          <span class="muted">Early data, {alertRows.length} alert {alertRows.length === 1 ? 'day' : 'days'} against {otherRows.length} other days. Alert days are where the alert rules fire over observed weather, as if it had been the forecast.</span>
+        </p>
       )}
       {data.hasDemand && (
         <p class="corr">
