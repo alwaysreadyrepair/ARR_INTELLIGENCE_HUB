@@ -73,6 +73,7 @@ months old, and Will County has never been ingested.
 | `/seo/audit` | Crawl of alwaysreadyrepair.com: findings by severity (AEO-tagged), AI-crawler access, llms.txt, schema coverage, per-page detail |
 | `/traffic` | Web Traffic (Cloudflare): visits and page views vs the previous period, referrers (AI assistants flagged), most-read pages, edge requests and cache share, 404s |
 | `/traffic/ai` | AI crawlers by company and purpose (training, AI search, live user request), what they read, visits sent back by AI assistants |
+| `/settings/alerts` | Internal alert email: sender, `@arrhvac.com` recipients, quiet hours (21:00–07:00 Chicago), the send log and an admin test send. The Hub never emails customers |
 
 Global filters (territory, date range, data source) live in the query string, so every view is linkable and works
 without JavaScript. `href()` in `src/lib/filters.ts` carries them between pages.
