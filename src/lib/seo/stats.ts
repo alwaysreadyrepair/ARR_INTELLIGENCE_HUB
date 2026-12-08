@@ -126,7 +126,11 @@ const GROUP_MESSAGE: Record<string, string> = {
   'h1-multiple': 'More than one H1 heading.',
   'schema-invalid': "Structured data that can't be parsed as JSON.",
   'http-error': 'Returns an HTTP error.',
-  'fetch-failed': "Couldn't be fetched."
+  'fetch-failed': "Couldn't be fetched.",
+  'broken-internal-link': 'Links to our own pages that return an error.',
+  'link-to-redirect': 'Links to our own URLs that redirect.',
+  'broken-external-link': 'Links to other sites\' pages that return an error.',
+  'links-no-anchor': 'Links with no anchor text.'
 };
 
 const SEVERITY_ORDER: Record<AuditSeverity, number> = { high: 0, medium: 1, low: 2 };

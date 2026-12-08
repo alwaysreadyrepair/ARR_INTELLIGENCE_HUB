@@ -31,13 +31,24 @@ const issues = a ? auditIssues(a) : [];
 const code = issues.some((i) => i.code === url.searchParams.get('issue')) ? url.searchParams.get('issue')! : undefined;
 const pages = (a?.pages ?? []).filter((p) => !code || p.issues.some((i) => i.code === code)).sort((x, y) => y.issues.length - x.issues.length);
 const withSchema = (a?.pages ?? []).filter((p) => p.schemaTypes.some((t) => t !== 'WebPage')).length;
+// Link checks exist from the crawl that follows links; older snapshots have no inlink counts.
+const okPages = (a?.pages ?? []).filter((p) => p.inlinks != null && p.status >= 200 && p.status < 300);
+const linked = okPages.length;
+const offSitemap = okPages.filter((p) => p.inSitemap === false).length;
+const weaklyLinked = okPages.filter((p) => !/^https?:\/\/[^/]+\/?$/.test(p.url) && p.inlinks! <= 1).length;
+const deadOut = (a?.pages ?? []).filter((p) => p.issues.some((i) => i.code === 'broken-external-link')).length;
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, '') || '/';
 const CHECKS = a ? [
   { ok: a.robots.present, label: 'robots.txt present' },
   { ok: a.robots.blockedAiBots.length === 0, label: a.robots.blockedAiBots.length ? `robots.txt blocks ${a.robots.blockedAiBots.join(', ')}` : 'AI crawlers allowed (GPTBot, PerplexityBot, ClaudeBot, Google-Extended)' },
   { ok: a.robots.sitemapListed, label: 'Sitemap listed in robots.txt' },
   { ok: a.pagesInSitemap != null, label: a.pagesInSitemap != null ? `Sitemap found (${num(a.pagesInSitemap)} URLs)` : 'No sitemap found' },
-  { ok: a.llmsTxt, label: a.llmsTxt ? '/llms.txt present' : 'No /llms.txt (optional)' }
+  { ok: a.llmsTxt, label: a.llmsTxt ? '/llms.txt present' : 'No /llms.txt (optional)' },
+  ...(linked ? [
+    { ok: offSitemap === 0, label: offSitemap ? `${num(offSitemap)} page${offSitemap > 1 ? 's' : ''} found only by following links, not in the sitemap` : 'Every page found by links is in the sitemap' },
+    { ok: weaklyLinked === 0, label: `${num(weaklyLinked)} of ${num(linked)} pages have one or no internal links pointing to them` },
+    ...(a.externalLinksChecked != null ? [{ ok: deadOut === 0, label: `${num(deadOut)} page${deadOut === 1 ? '' : 's'} link to a dead external page (${num(a.externalLinksChecked)} external links checked)` }] : [])
+  ] : [])
 ] : [];
 ---
 <Shell title="Site audit" question="What on alwaysreadyrepair.com keeps Google and AI engines from understanding, trusting or quoting it, most important first." filters={{}}>
@@ -65,7 +76,7 @@ const CHECKS = a ? [
         ))}</tbody>
       </table></div>
     </Panel>
-    <Panel title="Crawler access" subtitle="What search and AI crawlers are allowed to read." result={audit} source="robots.txt · sitemap · llms.txt">
+    <Panel title="Crawler access and links" subtitle="What search and AI crawlers are allowed to read, and how well pages are linked." result={audit} source="robots.txt · sitemap · llms.txt · links on crawled pages">
       <ul class="checks">{CHECKS.map((c) => <li class:list={[c.ok ? 'ok' : 'no']}><Icon name={c.ok ? 'check' : 'x'} size={14} />{c.label}</li>)}</ul>
     </Panel>
   </div>
@@ -73,7 +84,7 @@ const CHECKS = a ? [
   <Panel title={code ? 'Pages with this finding' : 'Pages'} subtitle={code ? undefined : 'Most findings first.'} result={audit} source="ARR site crawl" flush emptyText="No pages crawled.">
     {code && <a slot="actions" class="small" href={href('/seo/audit', url, { issue: undefined })}>All pages</a>}
     <div class="table-wrap"><table class="wide">
-      <thead><tr><th>Page</th><th class="num">Status</th><th>Title</th><th class="num">Words</th><th class="num">H1</th><th>Structured data</th><th class="num">Findings</th></tr></thead>
+      <thead><tr><th>Page</th><th class="num">Status</th><th>Title</th><th class="num">Words</th><th class="num">H1</th><th class="num" data-tip="Other crawled pages that link here">Links in</th><th>Structured data</th><th class="num">Findings</th></tr></thead>
       <tbody>{pages.map((p) => (
         <tr>
           <td class="mono small"><a href={httpUrl(p.url)} rel="noopener" target="_blank">{path(p.url)}</a>{p.noindex && <span class="tag warn">noindex</span>}</td>
@@ -81,6 +92,7 @@ const CHECKS = a ? [
           <td class="small">{p.title ?? <span class="muted">none</span>}</td>
           <td class="num">{num(p.wordCount)}</td>
           <td class="num">{p.h1Count}</td>
+          <td class="num">{p.inlinks != null ? num(p.inlinks) : <span class="muted">—</span>}</td>
           <td class="small">{p.schemaTypes.join(', ') || <span class="muted">none</span>}</td>
           <td class="num">{p.issues.length ? <span data-tip={p.issues.map((i) => i.message).join('\n')}>{p.issues.length}</span> : <span class="muted">0</span>}</td>
         </tr>
