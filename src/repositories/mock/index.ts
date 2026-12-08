@@ -1,6 +1,7 @@
 /* In-memory repositories over the mock dataset. This is the ONLY place mock data is imported.
  * Aggregations here are simple reduces. The Supabase versions push the same work into SQL views/RPCs. */
 
+import { mockCompetitorWatch } from '../../data/mock/competitor-watch.ts';
 import type { HeatingType, Property, PropertyDetail } from '../../domain/types.ts';
 import { buildMockDataset, type MockDataset } from '../../data/mock/dataset.ts';
 import { newest } from '../../lib/freshness.ts';
@@ -85,6 +86,7 @@ export function createMockRepositories(data: MockDataset): Repositories {
     rybbit: async () => null,
     aeoTracker: async () => null,
     listings: mockListingsRepository(data.now),
+    competitorWatch: async () => mockCompetitorWatch(data.now),
     billing: mockBillingRepository(data.now),
     properties: {
       async search(q) {

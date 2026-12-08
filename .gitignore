@@ -9,6 +9,7 @@ dist/
 .aeo/
 .traffic/
 .listings/
+.watch/
 .analytics/
 .billing/
 .DS_Store

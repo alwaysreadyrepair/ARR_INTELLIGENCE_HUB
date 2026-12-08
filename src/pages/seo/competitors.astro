@@ -7,6 +7,7 @@ import Pos from '../../components/seo/Pos.astro';
 import Panel from '../../components/ui/Panel.astro';
 import BarList from '../../components/charts/BarList.astro';
 import Scatter from '../../components/charts/Scatter.astro';
+import CompetitorWatch from '../../components/seo/CompetitorWatch.astro';
 import { load, hasData } from '../../lib/load.ts';
 import { href } from '../../lib/filters.ts';
 import { num } from '../../lib/format.ts';
@@ -21,6 +22,7 @@ const url = Astro.url;
 const seo = repos.seo;
 const takenAt = await seo.takenAt('competitors').catch(() => null);
 const comp = await load(() => seo.competitors(), { simulate, now, asOf: () => takenAt, staleKind: 'seo' });
+const watch = await load(async () => (await repos.competitorWatch()) ?? { version: 1 as const, months: [] }, { simulate, now, asOf: (w) => w.months.at(-1)?.takenAt ?? null, staleKind: 'watch', isEmpty: (w) => w.months.length === 0 });
 const rows = hasData(comp) ? [...comp.data].sort((a, b) => Number(b.own) - Number(a.own) || b.trackedAppearances - a.trackedAppearances) : [];
 const bar = (key: keyof CompetitorProfile) => rows.map((r) => ({ label: r.own ? "ARR (us)" : r.name, value: Number(r[key] ?? 0), own: r.own })).sort((a, b) => b.value - a.value);
 
@@ -52,7 +54,7 @@ const keep = (extra: Record<string, string | number | undefined>) => href('/seo/
 const toggleVs = (domain: string) => keep({ vs: (vs.includes(domain) ? vs.filter((x) => x !== domain) : [...vs, domain].slice(-4)).join(',') || undefined });
 const leaderTakeaway = ours && domains[0] ? (domains[0].own ? `ARR is the most visible domain on these searches at ${visText(ours.visibility)}.` : `${domains[0].domain} leads at ${visText(domains[0].visibility)}; ARR is #${domains.indexOf(ours) + 1} at ${visText(ours.visibility)}.`) : undefined;
 ---
-<Shell title="Competitors" question="Who else shows up on the searches ARR cares about, how visible they are next to us, and how their wider search footprint compares." filters={{}}>
+<Shell title="Competitors" question="Who else shows up on the searches ARR cares about, how visible they are next to us, what changed this month, and how their wider search footprint compares." filters={{}}>
   <SeoTabs />
   <TrackingFilters t={t} f={f} dates={dates} period={p} keep={['depth', 'directories', 'vs']}>
     <label>Depth<select name="depth" onchange="this.form.requestSubmit()">{DEPTHS.map((x) => <option value={x} selected={x === q.depth}>Top {x}</option>)}</select></label>
@@ -115,6 +117,8 @@ const leaderTakeaway = ours && domains[0] ? (domains[0].own ? `ARR is the most v
       </table></div>
     </Panel>
   )}
+
+  <CompetitorWatch result={watch} mock={seo.kind === 'mock'} />
 
   <Panel title="Search footprint" subtitle="The tracked competitors are the contractors that show up most in our own tracked searches, minus directories like Yelp and Angi. US-wide figures." result={comp} source="DataForSEO Labs (US) · DataForSEO Backlinks · our rank checks" flush emptyText="No competitor data yet.">
     <div class="table-wrap"><table>

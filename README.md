@@ -70,7 +70,7 @@ months old, and Will County has never been ingested.
 | `/seo/local` | Map-pack grid: a heatmap of ARR's Google Maps position from evenly spaced points over the whole service area, who is listed first, top-3 points per refresh and per city; plus position from each city centre and the three businesses holding the map pack |
 | `/seo/listings` | Listings & reviews (replaces Yext): each directory's name, address, phone, website, hours and category against the canonical record, duplicates, Google review count trend, reviews unanswered after 48 hours, rating vs. the top 5 Maps competitors; CSV at `/seo/listings/export.csv` |
 | `/seo/keywords` | Search volume (Chicago or US), intent, difficulty, tags, CPC, competition and 12-month seasonality for the tracked keywords |
-| `/seo/competitors` | Visibility leaderboard of every domain on the tracked results pages (depth top 3/10/20, directories flagged, potential competitors called out), competition map, rankings distribution, head-to-head per search, and the discovered competitors' US footprint and backlinks |
+| `/seo/competitors` | Visibility leaderboard of every domain on the tracked results pages (depth top 3/10/20, directories flagged, potential competitors called out), competition map, rankings distribution, head-to-head per search, the monthly competitor watch (what changed, two months side by side, CSV), and the discovered competitors' US footprint and backlinks |
 | `/seo/aeo-tracker` | ARR crawler access, English and Spanish prompt previews, ChatGPT, Claude and Grok citation history, Gemini mentions, answers and CSV |
 | `/seo/audit` | Crawl of alwaysreadyrepair.com: findings by severity (AEO-tagged), AI-crawler access, llms.txt, schema coverage, per-page detail |
 | `/traffic` | Web Traffic (Cloudflare): visits and page views vs the previous period, referrers (AI assistants flagged), most-read pages, edge requests and cache share, 404s |
@@ -271,6 +271,19 @@ date, stars and whether ARR replied, never the reviewer's name or text. Director
 Connect, Bing Places when SerpApi finds nothing) are checked by hand monthly and recorded in `MANUAL_LISTING_CHECKS`.
 The Hub never edits a listing or replies to a review; Podium still sends review requests. The Google Business Profile
 API replaces the SerpApi Google readings once access is granted.
+
+The monthly competitor watch on `/seo/competitors` keeps one entry per month so any two months can be compared. It
+watches the named rivals in `src/data/seo/rivals.ts` (empty until Jason names them) plus the most visible competitors
+from the SEO data, and records for each: tracked searches it's in and how many alongside ARR, AI answers naming it,
+Google rating and reviews (from the listings refresh), and its own homepage and offer/pricing pages (text hash and
+offer lines). Meta ads are a link to the Ad Library website, because Meta's Ad Library API only returns political and
+issue ads in the US. Run it once a month after the SEO and listings refreshes; it costs nothing:
+
+```
+npm run competitors:watch -- --dry-run     # what would change, nothing written
+npm run competitors:watch                  # writes .watch/snapshot.json (this month added or replaced)
+npm run snapshot -- push watch production
+```
 
 ## Subscriptions and cost (QuickBooks)
 

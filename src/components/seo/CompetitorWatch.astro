@@ -1,0 +1,81 @@
+---
+/* Monthly competitor watch: what changed between two months, and the two months side by side. Counts with their
+ * denominators; no score. Meta ads are a link to the Ad Library website (the API doesn't cover US commercial ads). */
+import Panel from '../ui/Panel.astro';
+import { href } from '../../lib/filters.ts';
+import { date, num } from '../../lib/format.ts';
+import { hasData, type Loaded } from '../../lib/load.ts';
+import { whatChanged } from '../../lib/seo/watch.ts';
+import type { CompetitorWatchSnapshot, WatchedCompetitor, WatchMonth } from '../../domain/competitor-watch.ts';
+
+interface Props { result: Loaded<CompetitorWatchSnapshot>; mock: boolean }
+const { result, mock } = Astro.props;
+const url = Astro.url;
+const months = hasData(result) ? result.data.months : [];
+const pick = (key: string, fallback: WatchMonth | undefined) => months.find((m) => m.month === url.searchParams.get(key)) ?? fallback;
+let b = pick('wb', months.at(-1));
+let a = pick('wa', months.filter((m) => b && m.month < b.month).at(-1));
+if (a && b && a.month > b.month) [a, b] = [b, a];
+const changes = a && b ? whatChanged(a, b) : [];
+const label = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const domains = [...new Set([...(b?.competitors ?? []), ...(a?.competitors ?? [])].map((c) => c.domain))];
+const byDomain = (m: WatchMonth | undefined, d: string) => m?.competitors.find((c) => c.domain === d);
+const pair = (d: string) => ({ x: byDomain(a, d), y: byDomain(b, d) });
+const nameOf = (d: string) => (byDomain(b, d) ?? byDomain(a, d))!;
+const cell = (c: WatchedCompetitor | undefined, f: (c: WatchedCompetitor) => string) => (c ? f(c) : '—');
+const of = (n: number | null, d: number | null) => (n == null ? '—' : `${num(n)} of ${num(d)}`);
+const siteText = (c: WatchedCompetitor) => c.pages == null ? 'not checked' : `${c.pages.filter((p) => !p.error).length} pages · ${c.pages.reduce((n, p) => n + p.offers.length, 0)} offer lines`;
+const source = `${mock ? 'Mock competitor watch (demo data)' : 'Monthly competitor watch'} · our rank checks (DataForSEO) · AI answers · Google Maps via SerpApi · competitors' own sites`;
+const csv = a && b ? href('/seo/export/competitor-watch.csv', url, { wa: a.month, wb: b.month }) : null;
+---
+<Panel title="Monthly watch" subtitle={b ? `${a ? `${label(a.month)} against ${label(b.month)}` : label(b.month)}. Small moves are left out of the summary: searches ±2, reviews +5, rating ±0.1.` : undefined} result={result} source={source} emptyText="No monthly watch yet. Run npm run competitors:watch." flush>
+  {months.length > 1 && (
+    <form slot="actions" method="get" class="acts">
+      {[...url.searchParams].filter(([k]) => k !== 'wa' && k !== 'wb').map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+      <select name="wa" aria-label="Earlier month">{months.map((m) => <option value={m.month} selected={m.month === a?.month}>{label(m.month)}</option>)}</select>
+      <span class="muted small">vs</span>
+      <select name="wb" aria-label="Later month">{months.map((m) => <option value={m.month} selected={m.month === b?.month}>{label(m.month)}</option>)}</select>
+      <button class="btn" type="submit">Compare</button>
+      {csv && <a class="btn" href={csv} download>CSV</a>}
+    </form>
+  )}
+  {a && b && (
+    <div class="changed">
+      <h3 class="label">What changed</h3>
+      {changes.length === 0 ? <p class="muted small">Nothing above the thresholds.</p> : (
+        <ul>{changes.map((c) => <li><strong>{c.name}</strong> <span class="muted small">{c.domain}</span>: {c.text}</li>)}</ul>
+      )}
+    </div>
+  )}
+  {b && (
+    <div class="table-wrap"><table class="wide">
+      <thead>
+        <tr><th rowspan="2">Competitor</th><th colspan="2" class="c">In tracked searches (top 10)</th><th colspan="2" class="c">Alongside ARR</th><th colspan="2" class="c">Named in AI answers</th><th colspan="2" class="c">Google rating · reviews</th><th colspan="2" class="c">Own site</th><th rowspan="2">Meta ads</th></tr>
+        <tr>{[0, 1, 2, 3, 4].flatMap(() => [<th class="num">{a ? a.month : ''}</th>, <th class="num">{b.month}</th>])}</tr>
+      </thead>
+      <tbody>{domains.map((d) => { const { x, y } = pair(d); const n = nameOf(d); return (
+        <tr>
+          <td><strong>{n.name}</strong>{n.named && <span class="badge">named rival</span>}<span class="muted small d">{d}</span></td>
+          <td class="num">{cell(x, (c) => of(c.searches, c.trackedSearches))}</td><td class="num">{cell(y, (c) => of(c.searches, c.trackedSearches))}</td>
+          <td class="num">{cell(x, (c) => num(c.overlap))}</td><td class="num">{cell(y, (c) => num(c.overlap))}</td>
+          <td class="num">{cell(x, (c) => of(c.aiMentions, c.aiAnswered))}</td><td class="num">{cell(y, (c) => of(c.aiMentions, c.aiAnswered))}</td>
+          <td class="num">{cell(x, (c) => `${c.rating?.toFixed(1) ?? '—'} · ${num(c.reviews)}`)}</td><td class="num">{cell(y, (c) => `${c.rating?.toFixed(1) ?? '—'} · ${num(c.reviews)}`)}</td>
+          <td class="small">{cell(x, siteText)}</td><td class="small">{cell(y, siteText)}</td>
+          <td class="small"><a href={n.adLibraryUrl} target="_blank" rel="noopener noreferrer">Ad Library</a></td>
+        </tr>); })}</tbody>
+    </table></div>
+  )}
+  {b && <p class="muted small foot">Taken {date(b.takenAt)}{a ? ` and ${date(a.takenAt)}` : ''}. "Alongside ARR" counts tracked searches where both are in the top 10. AI answers are those answered in the month. Ratings come from the Google Maps results near our two locations. Meta's Ad Library API only returns political and issue ads in the US, so active ads are checked on the Ad Library website. A month is built by <span class="mono">npm run competitors:watch</span>; named rivals are in <span class="mono">src/data/seo/rivals.ts</span>.</p>}
+</Panel>
+
+<style>
+  .changed { padding: 0 18px 10px; }
+  .changed ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+  .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .acts select { width: auto; min-width: 0; }
+  th.c { text-align: center; }
+  table td:first-child, table th:first-child { padding-left: 18px; }
+  .d { display: block; }
+  .badge { margin-left: 6px; font-size: var(--fs-xs); padding: 0 5px; border-radius: 4px; border: 1px solid var(--accent); color: var(--text-1); }
+  .foot { padding: 8px 18px 12px; margin: 0; }
+</style>
