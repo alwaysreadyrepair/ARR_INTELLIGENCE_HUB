@@ -13,6 +13,8 @@ export const STALE_AFTER_DAYS = {
   ingestion: 7,
   /** SEO rankings, map pack and AI answers refresh weekly; a missed week shows. */
   seo: 8,
+  /** Directory listings and reviews refresh weekly. */
+  listings: 8,
   /** The site crawl is monthly. */
   audit: 35,
   /** Cloudflare traffic refreshes daily. */

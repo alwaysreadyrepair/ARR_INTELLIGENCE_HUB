@@ -5,6 +5,7 @@
     { "name": "intelligence-hub-preview", "runtimeExecutable": "npm", "runtimeArgs": ["run", "preview"], "port": 4322 },
     { "name": "intelligence-hub-alt", "runtimeExecutable": "npx", "runtimeArgs": ["astro", "dev", "--port", "4323"], "port": 4323 },
     { "name": "intelligence-hub-seo", "runtimeExecutable": "npx", "runtimeArgs": ["astro", "dev", "--port", "4324"], "port": 4324 },
-    { "name": "intelligence-hub-seo-snapshot", "runtimeExecutable": "env", "runtimeArgs": ["SNAPSHOT_STORE=local", "SEO_DATA_SOURCE=snapshot", "npx", "astro", "dev", "--port", "4325"], "port": 4325 }
+    { "name": "intelligence-hub-seo-snapshot", "runtimeExecutable": "env", "runtimeArgs": ["SNAPSHOT_STORE=local", "SEO_DATA_SOURCE=snapshot", "npx", "astro", "dev", "--port", "4325"], "port": 4325 },
+    { "name": "intelligence-hub-listings-snapshot", "runtimeExecutable": "env", "runtimeArgs": ["SNAPSHOT_STORE=local", "LISTINGS_DATA_SOURCE=snapshot", "npx", "astro", "dev", "--port", "4326"], "port": 4326 }
   ]
 }

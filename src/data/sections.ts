@@ -78,7 +78,8 @@ export const SETTINGS_PAGES: Section[] = [
 const ALL: Section[] = [
   ...NAV_GROUPS.flatMap((g) => g.items),
   ...SETTINGS_PAGES,
-  { path: '/seo/aeo-tracker', label: 'AEO tracker', icon: 'globe' }
+  { path: '/seo/aeo-tracker', label: 'AEO tracker', icon: 'globe' },
+  { path: '/seo/listings', label: 'Listings & reviews', icon: 'globe' }
 ];
 export const sectionAt = (path: string): Section | undefined => ALL.find((s) => s.path === path);
 /** True for a section that shows no data family: a coming-soon page or a static one. Exact paths only. */

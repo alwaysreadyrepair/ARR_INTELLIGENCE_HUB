@@ -14,6 +14,7 @@
     "aeo:refresh": "node --experimental-strip-types --env-file-if-exists=.env scripts/aeo-refresh.ts",
     "traffic:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/traffic-refresh.ts",
     "snapshot": "node --experimental-strip-types --env-file-if-exists=.env scripts/snapshot.ts",
+    "listings:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/listings-refresh.ts",
     "start": "node --env-file-if-exists=.env ./dist/server/entry.mjs",
     "refresh:publish": "node --experimental-strip-types --env-file-if-exists=.env scripts/refresh-report.ts",
     "analytics:refresh": "node --experimental-strip-types --env-file-if-exists=.env scripts/analytics-refresh.ts",

@@ -8,6 +8,7 @@ dist/
 .seo/
 .aeo/
 .traffic/
+.listings/
 .analytics/
 .DS_Store
 worker-configuration.d.ts

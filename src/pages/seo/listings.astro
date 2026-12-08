@@ -1,0 +1,153 @@
+---
+/* Reviews and listings health (growth module 3, replaces Yext). Every directory listing for each ARR location is
+ * checked field by field against the canonical record in src/data/seo/business-locations.ts. The Hub reads only: it
+ * never edits a listing or replies to a review, and Podium still sends review requests. */
+import Shell from '../../components/layout/Shell.astro';
+import SeoTabs from '../../components/seo/SeoTabs.astro';
+import Panel from '../../components/ui/Panel.astro';
+import Kpi from '../../components/ui/Kpi.astro';
+import Lines from '../../components/charts/Lines.astro';
+import { load, hasData } from '../../lib/load.ts';
+import { num, relative } from '../../lib/format.ts';
+import { BUSINESS_LOCATIONS, MANUAL_LISTING_CHECKS } from '../../data/seo/business-locations.ts';
+import { DIRECTORIES, LISTING_FIELDS, type Directory, type ListingField } from '../../domain/listings.ts';
+import { locationReport, withManual, type FieldStatus } from '../../lib/seo/listings.ts';
+
+const { repos, now, simulate } = Astro.locals;
+const repo = repos.listings;
+const result = await load(() => repo.snapshot(), { simulate, now, isEmpty: (s) => !s, asOf: (s) => s?.takenAt ?? null, staleKind: 'listings' });
+const snap = hasData(result) ? result.data! : null;
+const mock = repo.kind === 'mock';
+const dirLabel = (d: Directory) => DIRECTORIES.find((x) => x.id === d)!.label;
+const dirIds = DIRECTORIES.map((d) => d.id);
+const listings = snap ? withManual(snap.listings, MANUAL_LISTING_CHECKS) : [];
+const reports = snap ? BUSINESS_LOCATIONS.map((loc) => locationReport(loc, snap, listings, dirIds, dirLabel)) : [];
+const flags = reports.flatMap((r) => r.flags);
+const late = reports.flatMap((r) => r.late.map((rev) => ({ rev, loc: r.loc })));
+const fresh = reports.flatMap((r) => r.fresh);
+// The refresh reads each location's newest reviews only (one page). When every review read is from this week, the
+// real count may be higher, so the page says "at least".
+const readCount = (id: string) => snap?.reviews.filter((x) => x.locationId === id).length ?? 0;
+const atLeast = reports.some((r) => r.fresh.length > 0 && r.fresh.length === readCount(r.loc.id));
+const perLocation = snap ? Math.max(0, ...reports.map((r) => readCount(r.loc.id))) : 0;
+const src = (what: string) => `${what}${mock ? ' (mock)' : ''}`;
+
+const FIELD: Record<ListingField, string> = { name: 'Name', address: 'Address', phone: 'Phone', website: 'Website', hours: 'Hours', category: 'Category' };
+const STATUS: Record<FieldStatus, string> = { match: 'Match', mismatch: 'Mismatch', missing: 'Missing', 'not-read': 'Not read', 'no-canonical': 'No canonical value' };
+const METHOD = { serpapi: 'SerpApi', gbp: 'Business Profile API', manual: 'Checked by hand' } as const;
+
+// Review-count series per location, on the Google history dates.
+const dates = snap ? [...new Set(snap.history.filter((p) => p.directory === 'google').map((p) => p.date))].sort() : [];
+const series = reports.map((r, i) => ({
+  name: r.loc.label, color: i === 0 ? 'var(--series-1)' : 'var(--series-2)',
+  values: dates.map((d) => snap!.history.find((p) => p.date === d && p.locationId === r.loc.id && p.directory === 'google')?.reviewCount ?? 0)
+}));
+const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const trendText = reports.map((r) => r.trend && r.trend.days > 0 && r.trend.countChange != null
+  ? `${r.loc.label}: ${r.trend.countChange >= 0 ? '+' : ''}${r.trend.countChange} Google reviews in ${r.trend.days} days, rating ${r.trend.from.rating ?? '—'} → ${r.trend.to.rating ?? '—'}`
+  : null).filter(Boolean).join('; ');
+const sign = (n: number | null, digits = 0) => (n == null ? '—' : `${n > 0 ? '+' : ''}${n.toFixed(digits)}`);
+const exportHref = `/seo/listings/export.csv${Astro.url.search}`;
+---
+<Shell title="Listings & reviews" question="Does every directory show ARR's name, address, phone, website, hours and category the same way, and are reviews being answered?">
+  <SeoTabs showRefresh={false} />
+
+  <div class="grid cols-4">
+    <Kpi label="Listing flags" value={snap ? num(flags.filter((f) => f.kind !== 'unreplied').length) : '—'} detail="Mismatches, missing fields, duplicates and missing listings" />
+    {reports.map((r) => (
+      <Kpi label={`Google rating, ${r.loc.label}`} value={r.google?.rating != null ? r.google.rating.toFixed(1) : '—'} detail={r.google?.reviewCount != null ? `${num(r.google.reviewCount)} reviews` : 'No Google listing read'} />
+    ))}
+    <Kpi label="Unreplied after 48 hours" value={snap ? num(late.length) : '—'} detail={snap ? `${atLeast ? 'At least ' : ''}${num(fresh.length)} new reviews this week` : undefined} />
+  </div>
+
+  <Panel title="Flags" takeaway={snap ? (flags.length ? `${flags.length - late.length} listing ${flags.length - late.length === 1 ? 'issue' : 'issues'} and ${late.length} unanswered ${late.length === 1 ? 'review' : 'reviews'}.` : 'Every listing read matches the canonical record, and every review has a reply.') : undefined}
+    subtitle="Each flag names the field, what the directory shows and the canonical value" result={result}
+    source={src('SerpApi (Google Maps, Yelp, Bing Maps) and monthly hand checks')} emptyText="No listings snapshot yet. Run npm run listings:refresh.">
+    <ul class="flags">
+      {flags.map((f) => <li><span class:list={['tag', f.kind]}>{f.kind === 'unreplied' ? 'Review' : f.kind === 'duplicate' ? 'Duplicate' : f.kind === 'no-listing' ? 'No listing' : f.kind === 'missing-field' ? 'Missing' : 'Mismatch'}</span>{f.text}</li>)}
+    </ul>
+    <p class="muted small"><a href={exportHref}>Download CSV</a> of every field check. Fix listings in each directory; the Hub doesn't edit them.</p>
+  </Panel>
+
+  {reports.map((r) => (
+    <Panel title={`${r.loc.label}: listings vs. canonical`} subtitle={`${r.loc.name} · ${r.loc.street}, ${r.loc.city} · ${r.loc.phone ?? 'no canonical phone'}`} result={result}
+      source={src('SerpApi public listing data')}>
+      <div class="table-wrap">
+        <table class="checks">
+          <thead><tr><th>Directory</th>{LISTING_FIELDS.map((f) => <th>{FIELD[f]}{r.loc.unconfirmed.includes(f) && <span class="muted" title="Canonical value not yet confirmed"> *</span>}</th>)}<th>Read</th></tr></thead>
+          <tbody>
+            {r.rows.map((row) => (
+              <tr>
+                <th scope="row">{dirLabel(row.directory)}{row.listings.length > 1 && <span class="small muted"> · {row.listings.length} listings</span>}</th>
+                {row.checks.length === 0
+                  ? <td colspan={LISTING_FIELDS.length} class="muted">No listing found</td>
+                  : row.checks.map((c) => <td class:list={['st', c.status]} title={c.listed ?? undefined}>{STATUS[c.status]}</td>)}
+                <td class="small muted">{row.listings[0] ? `${METHOD[row.listings[0].method]}, ${relative(row.listings[0].checkedAt, now)}` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {r.loc.unconfirmed.length > 0 && <p class="muted small">* Canonical value not yet confirmed by Jason: {r.loc.unconfirmed.map((f) => FIELD[f].toLowerCase()).join(', ')}.</p>}
+    </Panel>
+  ))}
+
+  <div class="grid split">
+    <Panel title="Google review count" takeaway={trendText ? `${trendText}.` : undefined} subtitle="Weekly readings of each Google profile" result={result} source={src('SerpApi · Google Maps')}>
+      {dates.length > 1 ? (
+        <Lines title="Google review count by location" buckets={dates.map((d) => ({ label: day(d) }))} series={series} height={190} labelEvery={Math.max(1, Math.round(dates.length / 6))} />
+      ) : <p class="muted small">The trend starts after the second weekly refresh.</p>}
+    </Panel>
+
+    <Panel title="Reviews without a reply after 48 hours" subtitle={`Oldest first, among the ${perLocation} newest Google reviews per location. Reply in Google Business Profile or Podium.`} result={result} source={src('SerpApi · Google Maps reviews')}
+      emptyText="No listings snapshot yet.">
+      {late.length ? (
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Posted</th><th>Location</th><th>Stars</th><th>Waiting</th></tr></thead>
+            <tbody>{late.map(({ rev, loc }) => (
+              <tr><td>{rev.url ? <a href={rev.url} rel="noopener noreferrer" target="_blank">{day(rev.publishedAt)}</a> : day(rev.publishedAt)}</td><td>{loc.label}</td><td class="mono">{rev.rating}</td><td>{relative(rev.publishedAt, now).replace(' ago', '')}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p class="muted small">Every review older than 48 hours has a reply.</p>}
+    </Panel>
+  </div>
+
+  <Panel title="Rating vs. top 5 local competitors" subtitle="Google Maps results for an HVAC search near each location, in Google's order. Gap is ARR minus the competitor."
+    result={result} source={src('SerpApi · Google Maps')}>
+    <div class="comp">
+      {reports.map((r) => (
+        <div>
+          <h3 class="h">{r.loc.label} · ARR {r.google?.rating?.toFixed(1) ?? '—'} from {num(r.google?.reviewCount ?? null)} reviews</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Competitor</th><th>Rating</th><th>Reviews</th><th>Rating gap</th><th>Review gap</th></tr></thead>
+              <tbody>{r.gaps.map((g) => (
+                <tr><td class="mono">{g.competitor.position}</td><td>{g.competitor.name}</td><td class="mono">{g.competitor.rating?.toFixed(1) ?? '—'}</td><td class="mono">{num(g.competitor.reviewCount)}</td><td class="mono">{sign(g.ratingGap, 1)}</td><td class="mono">{sign(g.countGap)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </div>
+  </Panel>
+  {snap && <p class="muted small">Last refresh used {snap.cost.searches} SerpApi searches{snap.cost.plan ? ` (${snap.cost.plan} plan)` : ''}. Apple Business Connect and Bing Places are checked by hand monthly when no automated reading exists.</p>}
+</Shell>
+
+<style>
+  .flags { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; font-size: var(--fs-sm); }
+  .flags li { display: flex; gap: 10px; align-items: baseline; }
+  .tag { font-family: var(--font-mono, monospace); font-size: var(--fs-xs); padding: 1px 7px; border-radius: var(--radius-pill); white-space: nowrap; color: var(--warn); background: var(--warn-wash); }
+  .tag.no-listing, .tag.duplicate { color: var(--serious); background: var(--serious-wash); }
+  .tag.missing-field { color: var(--text-2); background: var(--surface-3); }
+  .checks th[scope='row'] { text-align: left; white-space: nowrap; }
+  .st { white-space: nowrap; font-size: var(--fs-xs); }
+  .st.match { color: var(--good); }
+  .st.mismatch { color: var(--warn); font-weight: 600; }
+  .st.missing { color: var(--serious); }
+  .st.not-read, .st.no-canonical { color: var(--text-3); }
+  .comp { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+  .comp > * { min-width: 0; }
+  .h { font-size: var(--fs-xs); color: var(--text-2); font-weight: 600; margin-bottom: 6px; }
+</style>

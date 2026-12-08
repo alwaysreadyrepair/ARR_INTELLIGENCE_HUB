@@ -23,13 +23,13 @@ export function ambiguousPath(rawUrl: string): boolean {
 }
 export const isPublic = (path: string) => PUBLIC.has(cleanPath(path));
 
-export interface Kinds { base: string; seo: string; traffic: string }
+export interface Kinds { base: string; seo: string; traffic: string; listings: string }
 const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
 /** Data kind a path shows. Everything outside SEO and Web Traffic, server islands included, is the base source. */
 export function kindOf(path: string, k: Kinds): string {
   const p = cleanPath(path);
-  return under(p, '/seo') ? k.seo : under(p, '/traffic') ? k.traffic : k.base;
+  return under(p, '/seo/listings') ? k.listings : under(p, '/seo') ? k.seo : under(p, '/traffic') ? k.traffic : k.base;
 }
 
 /** False when the path would show mock numbers in a build that must not. Coming-soon and static sections show no data
