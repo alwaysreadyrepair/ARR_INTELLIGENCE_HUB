@@ -41,6 +41,14 @@ function parseSnapshot(raw: string, kind: SnapshotKind): unknown {
 export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown): Snapshots[K] {
   const snapshot = value as Record<string, unknown> | null;
   if (snapshot?.version !== 1) throw new Error(`The ${kind} snapshot version ${String(snapshot?.version)} is unsupported.`);
+  // The watch keeps one takenAt per month instead of one for the file, so it is checked before the shared timestamp rule.
+  if (kind === 'watch') {
+    const months = (value as CompetitorWatchSnapshot).months;
+    if (!Array.isArray(months) || months.some((m) => typeof m?.month !== 'string' || !/^\d{4}-\d{2}$/.test(m.month) ||
+        !Array.isArray(m.competitors) || typeof m.takenAt !== 'string' || !Number.isFinite(Date.parse(m.takenAt))))
+      throw new Error('The watch snapshot is invalid: months are missing or malformed.');
+    return value as Snapshots[K];
+  }
   if (typeof snapshot.takenAt !== 'string' || !Number.isFinite(Date.parse(snapshot.takenAt))) {
     throw new Error(`The ${kind} snapshot has an invalid takenAt timestamp.`);
   }
@@ -58,11 +66,6 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
       throw new Error('The rybbit snapshot has invalid coverage or attribution data.');
     }
     return value as Snapshots[K];
-  }
-  if (kind === 'watch') {
-    const months = (value as CompetitorWatchSnapshot).months;
-    if (!Array.isArray(months) || months.some((m) => typeof m?.month !== 'string' || !/^\d{4}-\d{2}$/.test(m.month) || !Array.isArray(m.competitors)))
-      throw new Error('The watch snapshot is invalid: months are missing or malformed.');
   }
   if (kind === 'listings') {
     const problem = listingsProblem(value as ListingsSnapshot);

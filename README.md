@@ -273,7 +273,7 @@ The Hub never edits a listing or replies to a review; Podium still sends review 
 API replaces the SerpApi Google readings once access is granted.
 
 The monthly competitor watch on `/seo/competitors` keeps one entry per month so any two months can be compared. It
-watches the named rivals in `src/data/seo/rivals.ts` (empty until Jason names them) plus the most visible competitors
+watches the named rivals in `src/data/seo/rivals.ts` (seeded from Semrush's organic competitors) plus the most visible competitors
 from the SEO data, and records for each: tracked searches it's in and how many alongside ARR, AI answers naming it,
 Google rating and reviews (from the listings refresh), and its own homepage and offer/pricing pages (text hash and
 offer lines). Meta ads are a link to the Ad Library website, because Meta's Ad Library API only returns political and
