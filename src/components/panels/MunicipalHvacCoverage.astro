@@ -2,14 +2,15 @@
 import Panel from '../ui/Panel.astro';
 import { date, num } from '../../lib/format.ts';
 import { MUNICIPAL_HVAC_FEEDS, municipalHvacScope, municipalHvacSelection, readMunicipalHvacCoverage } from '../../lib/municipal-hvac-coverage.ts';
-import { WILL_COUNTY_HVAC_VERIFIED_ON, willCountyHvacScope } from '../../lib/will-county-hvac.ts';
 
 interface Props { territory?: string; source?: string }
 const scope = Astro.props;
 const sync = Astro.locals.repos.propertySync;
 const { feeds, showWill } = municipalHvacSelection(scope);
-const propertySnapshotAt = sync && (feeds.length || showWill) ? await sync.status().then((status) => status.lastRefreshedAt).catch(() => null) : null;
-const will = showWill ? willCountyHvacScope(scope, propertySnapshotAt) : null;
+const [propertySnapshotAt, will] = await Promise.all([
+  sync && feeds.length ? sync.status().then((status) => status.lastRefreshedAt).catch(() => null) : null,
+  sync && showWill ? sync.willCountyHvac(scope) : null
+]);
 const rows = await Promise.all(feeds.map(async (feed) => {
   const report = await readMunicipalHvacCoverage(process.env, feed, propertySnapshotAt);
   return { ...MUNICIPAL_HVAC_FEEDS[feed], report, count: municipalHvacScope(report, scope) };
@@ -33,7 +34,7 @@ const rows = await Promise.all(feeds.map(async (feed) => {
             <th scope="row"><a href="https://co-will-il.smartgovcommunity.com/ApplicationPublic/ApplicationSearchAdvanced">Will County Land Use</a><div class="muted small">County-issued subtotal</div></th>
             <td>
               Standalone residential HVAC permits
-              {will && <div class="muted small">ZIP {will.zips.join(', ')} · {date(will.issuedSince)} to {date(will.issuedThrough)} · verified {date(WILL_COUNTY_HVAC_VERIFIED_ON)}</div>}
+              {will && <div class="muted small">ZIP {will.zips.join(', ')} · {will.issuedSince && will.issuedThrough && <>{date(will.issuedSince)} to {date(will.issuedThrough)} · </>}county records reviewed {date(will.reviewedOn)}</div>}
               <div class="muted small">Village permit counts are unverified.</div>
             </td>
             <td class="num">{will ? num(will.matchedHomes) : 'Unavailable'}</td>

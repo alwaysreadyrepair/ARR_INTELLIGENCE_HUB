@@ -512,6 +512,7 @@ Resources:
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/naperville/releases/*'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/lombard/current.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/lombard/releases/*'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/will-county/issued-residential-hvac.json'
   SeoRefreshRole:
     Type: AWS::IAM::Role
     Properties:
