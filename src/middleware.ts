@@ -70,7 +70,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   locals.repos = getRepositories(process.env, createSnapshotReader(process.env));
   locals.now = new Date();
-  const kinds = { base: locals.repos.kind, seo: locals.repos.seo.kind, traffic: locals.repos.traffic.kind };
+  const kinds = { base: locals.repos.kind, seo: locals.repos.seo.kind, traffic: locals.repos.traffic.kind, billing: locals.repos.billing.kind };
   locals.hideMock = !dev || process.env.HIDE_MOCK === 'true';
   if (!open && !canShow(path, kinds, locals.hideMock)) {
     const to = landing(kinds, locals.hideMock);

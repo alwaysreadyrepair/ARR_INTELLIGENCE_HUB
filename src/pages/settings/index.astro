@@ -11,7 +11,8 @@ const url = Astro.url;
 const DATA = [
   { name: 'Property and coverage data', icon: 'home', kind: repos.kind, set: 'DATA_SOURCE' },
   { name: 'SEO & AEO', icon: 'globe', kind: repos.seo.kind, set: 'SEO_DATA_SOURCE' },
-  { name: 'Web Traffic', icon: 'pulse', kind: repos.traffic.kind, set: 'TRAFFIC_DATA_SOURCE' }
+  { name: 'Web Traffic', icon: 'pulse', kind: repos.traffic.kind, set: 'TRAFFIC_DATA_SOURCE' },
+  { name: 'Subscriptions and cost', icon: 'chart', kind: repos.billing.kind, set: 'BILLING_DATA_SOURCE' }
 ];
 const live = DATA.filter((d) => d.kind !== 'mock').length;
 ---

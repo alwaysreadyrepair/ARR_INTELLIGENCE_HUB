@@ -1,0 +1,157 @@
+---
+/* Subscription and renewal watch: what ARR pays for software and marketing tools, checked against the vendor register.
+ * Flags say which inputs raised them; savings are net of what the Hub itself costs to run. Admins only: it shows spend. */
+import Shell from '../../../components/layout/Shell.astro';
+import Panel from '../../../components/ui/Panel.astro';
+import Kpi from '../../../components/ui/Kpi.astro';
+import Status from '../../../components/ui/Status.astro';
+import Columns from '../../../components/charts/Columns.astro';
+import { load, hasData } from '../../../lib/load.ts';
+import { date, num, usd } from '../../../lib/format.ts';
+import { href } from '../../../lib/filters.ts';
+import { dollars, flags, hubCostByMonth, rollup, savings, type FlagKind, type RowKind } from '../../../lib/billing/watch.ts';
+import type { BillingSnapshot, ReplacementStage, VendorStatus } from '../../../domain/billing.ts';
+
+const { repos, now, simulate, user } = Astro.locals;
+const url = Astro.url;
+const admin = user.role === 'admin';
+const today = now.toISOString().slice(0, 10);
+
+const result = admin
+  ? await load(() => repos.billing.snapshot(), { simulate, now, asOf: (s) => s?.takenAt ?? null, staleKind: 'billing', isEmpty: (s) => !s || s.postings.length === 0 })
+  : null;
+const s: BillingSnapshot | null = result && hasData(result) ? result.data : null;
+const err = result?.status === 'error' ? result.message : undefined;
+const SOURCE = !s ? 'QuickBooks Online · vendor register'
+  : s.source === 'mock' ? 'Mock billing (demo data)'
+  : `QuickBooks Online (${s.source === 'quickbooks-api' ? 'API' : 'CSV export'}) · vendor register`;
+
+const r = s ? rollup(s) : null;
+const f = s ? flags(s, today) : [];
+const save = s ? savings(s) : [];
+const months = r?.months ?? [];
+const hub = s ? hubCostByMonth(s, months) : [];
+const monthLabel = (m: string) => date(`${m}-15`).replace(/ \d+, /, ' ');
+const buckets = months.map((m) => ({ label: monthLabel(m).replace(/ \d{4}$/, ''), tip: monthLabel(m) }));
+const perMonth = (c: number) => (months.length ? c / months.length : 0);
+
+const replacingCents = save.filter((x) => x.vendor.status === 'replacing').reduce((t, x) => t + x.monthlyCents, 0);
+const cancelledCents = save.filter((x) => x.vendor.status === 'cancelled').reduce((t, x) => t + x.monthlyCents, 0);
+const hubAvgCents = Math.round(perMonth(hub.reduce((t, c) => t + c, 0)));
+const providers = s ? [...new Set(s.hubCosts.map((h) => h.provider))] : [];
+const hubSeries = providers.map((p, i) => ({
+  name: p, color: `var(--series-${(i % 5) + 1})`,
+  values: months.map((m) => s!.hubCosts.filter((h) => h.month === m && h.provider === p).reduce((t, h) => t + h.usd, 0))
+}));
+
+const FLAG: Record<FlagKind, [string, string]> = {
+  'cancelled-charge': ['high', 'Charged after cancel'],
+  renewal: ['medium', 'Renewal'],
+  'new-vendor': ['medium', 'New vendor'],
+  drift: ['moderate', 'Off expected'],
+  'no-vendor': ['low', 'No vendor'],
+  review: ['low', 'Needs a label']
+};
+const STATUS: Record<VendorStatus, [string, string]> = {
+  keep: ['active', 'Keep'], replacing: ['running', 'Replacing'], cancelled: ['cancelled', 'Cancelled'], review: ['open', 'Review']
+};
+const ROW: Record<Exclude<RowKind, 'registered'>, [string, string]> = { unregistered: ['open', 'Not in register'], 'no-vendor': ['open', 'No vendor'] };
+const STAGE: Record<ReplacementStage, string> = { building: 'Building', 'in-qa': 'In QA', 'cancel-ready': 'Cancel-ready', cancelled: 'Cancelled' };
+const count = (n: number, one: string, many: string) => `${num(n)} ${n === 1 ? one : many}`;
+const money = (c: number | null | undefined) => (c == null ? '—' : usd(dollars(c)));
+const period = s ? `${date(s.coverage.start)} to ${date(s.coverage.end)}` : '';
+---
+<Shell title="Subscriptions and cost" question="What ARR pays for software and marketing tools, which charges need a look, and what the Hub saves net of its own running cost." filters={{}}>
+  <a class="small" href={href('/settings', url)}>← Settings</a>
+
+  {!admin ? (
+    <section class="card"><p class="note">Subscriptions and cost show what ARR spends, so only administrators can open them. Ask an administrator for the admin role if you need it.</p></section>
+  ) : (
+    <>
+      <p class="muted small">QuickBooks postings in Software & Apps and Advertising & Marketing{period && `, ${period}`}, matched to the vendor register. Amounts are ARR-internal.</p>
+
+      <div class="grid cols-4">
+        <Kpi label="Total in period" value={money(r?.totalCents)} detail={r ? `Software & Apps ${money(r.byCategory['Software & Apps'])} · Advertising & Marketing ${money(r.byCategory['Advertising & Marketing'])}` : undefined} error={err} />
+        <Kpi label="Average per month" value={r ? money(Math.round(perMonth(r.totalCents))) : '—'} detail={r ? `${money(r.totalCents)} over ${num(months.length)} months` : undefined} error={err} />
+        <Kpi label="Needs a look" value={s ? num(f.length) : '—'} detail={s ? `${count(f.filter((x) => x.kind === 'renewal').length, 'renewal', 'renewals')} · ${count(f.filter((x) => x.kind === 'new-vendor').length, 'new vendor', 'new vendors')} · ${count(f.filter((x) => x.kind === 'cancelled-charge').length, 'charge after cancel', 'charges after cancel')}` : undefined} error={err} />
+        <Kpi label="Net monthly saving so far" value={s ? money(cancelledCents - hubAvgCents) : '—'} detail={s ? `${money(cancelledCents)} cancelled − ${money(hubAvgCents)} Hub running cost · ${money(replacingCents)} more while replacements finish` : undefined} error={err} />
+      </div>
+
+      <Panel title="Needs a look" subtitle="Flags from the vendor register and the latest postings, most urgent first" result={result ?? undefined} source={SOURCE} emptyText="No billing data loaded yet.">
+        {s && (f.length === 0 ? <p class="note">Nothing flagged: every charge matches the register.</p> : (
+          <div class="table-wrap"><table>
+            <thead><tr><th>Flag</th><th>Vendor</th><th>What raised it</th><th>Date</th></tr></thead>
+            <tbody>{f.map((x) => <tr>
+              <td><Status value={FLAG[x.kind][0]} label={FLAG[x.kind][1]} /></td>
+              <td>{x.vendor}</td>
+              <td class="why">{x.detail}</td>
+              <td class="mono nowrap">{x.date ? date(x.date) : '—'}</td>
+            </tr>)}</tbody>
+          </table></div>
+        ))}
+      </Panel>
+
+      <div class="grid cols-2">
+        <Panel title="Spend by month" subtitle="QuickBooks postings by category" result={result ?? undefined} source={SOURCE}>
+          {r && <Columns title="Software and marketing tool spend by month" buckets={buckets} unit="USD" height={210} series={[
+            { name: 'Software & Apps', color: 'var(--series-1)', values: r.monthlyByCategory['Software & Apps'].map(dollars) },
+            { name: 'Advertising & Marketing', color: 'var(--series-2)', values: r.monthlyByCategory['Advertising & Marketing'].map(dollars) }]} />}
+        </Panel>
+        <Panel title="What the Hub costs to run" subtitle="The Hub's own paid providers by month" result={result ?? undefined} source={SOURCE} emptyText="No Hub running costs recorded yet.">
+          {s && (s.hubCosts.length ? <Columns title="Hub running cost by month" buckets={buckets} unit="USD" height={210} series={hubSeries} />
+            : <p class="note">No Hub provider costs are in this snapshot yet.</p>)}
+        </Panel>
+      </div>
+
+      <Panel title="Savings tracker" subtitle="Vendors the Hub replaces: what each costs per month on average over the period" result={result ?? undefined} source={SOURCE} emptyText="No billing data loaded yet.">
+        {s && (save.length === 0 ? <p class="note">No vendor in the register is marked replacing or cancelled yet.</p> : (
+          <div class="table-wrap"><table>
+            <thead><tr><th>Vendor</th><th>Hub module</th><th>Stage</th><th class="num">Per month</th></tr></thead>
+            <tbody>
+              {save.map((x) => <tr>
+                <td>{x.vendor.name}</td>
+                <td>{x.vendor.hubModule}</td>
+                <td>{x.vendor.stage ? STAGE[x.vendor.stage] : '—'}{x.vendor.cancelledOn && ` on ${date(x.vendor.cancelledOn)}`}</td>
+                <td class="num">{money(x.monthlyCents)}</td>
+              </tr>)}
+              <tr class="sum"><td colspan="3">Hub running cost (average per month)</td><td class="num">−{money(hubAvgCents)}</td></tr>
+              <tr class="sum"><td colspan="3">Net once every replacement is cancelled</td><td class="num">{money(replacingCents + cancelledCents - hubAvgCents)}</td></tr>
+            </tbody>
+          </table></div>
+        ))}
+      </Panel>
+
+      <Panel title="Spend by vendor" subtitle={`Every payee in the period, matched to the register. Download the postings as CSV.`} result={result ?? undefined} source={SOURCE} emptyText="No billing data loaded yet." flush>
+        {r && s && <>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Vendor</th><th>Status</th><th>Booked under</th><th class="num">Months</th><th class="num">Last charge</th><th class="num">Expected</th><th class="num">Total</th><th class="num">Per month</th></tr></thead>
+            <tbody>{r.rows.map((x) => <tr>
+              <td>{x.name}{x.vendor?.purpose && <span class="muted small block">{x.vendor.purpose}</span>}</td>
+              <td>{x.vendor ? <Status value={STATUS[x.vendor.status][0]} label={STATUS[x.vendor.status][1]} /> : <Status value={ROW[x.kind as Exclude<RowKind, 'registered'>][0]} label={ROW[x.kind as Exclude<RowKind, 'registered'>][1]} />}</td>
+              <td class="small">{x.categories.join(', ')}</td>
+              <td class="num">{num(x.monthsCharged)}</td>
+              <td class="num">{x.lastCharge ? <>{money(x.lastCharge.cents)}<span class="muted small block">{date(x.lastCharge.date)}</span></> : '—'}</td>
+              <td class="num">{x.vendor?.expectedUsd != null ? <>{usd(x.vendor.expectedUsd)}<span class="muted small block">{x.vendor.cycle}</span></> : '—'}</td>
+              <td class="num">{money(x.totalCents)}</td>
+              <td class="num">{money(Math.round(perMonth(x.totalCents)))}</td>
+            </tr>)}</tbody>
+            <tfoot><tr><td colspan="6">Total</td><td class="num">{money(r.totalCents)}</td><td class="num">{money(Math.round(perMonth(r.totalCents)))}</td></tr></tfoot>
+          </table></div>
+          <p class="export"><a href={href('/settings/billing/export.csv', url)} download>Download postings (CSV)</a></p>
+        </>}
+      </Panel>
+    </>
+  )}
+</Shell>
+
+<style>
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); }
+  .note { margin: 0; padding: 14px 16px; font-size: var(--fs-sm); color: var(--text-2); }
+  .why { min-width: 280px; font-size: var(--fs-sm); }
+  .nowrap { white-space: nowrap; }
+  .block { display: block; }
+  .sum td { background: var(--surface-2); font-weight: 600; }
+  tfoot td { font-weight: 600; border-top: 1px solid var(--border); }
+  .export { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+  table td:first-child, table th:first-child { padding-left: 16px; }
+</style>

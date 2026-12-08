@@ -20,6 +20,7 @@ import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, Re
 
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
+import type { BillingSnapshot } from '../domain/billing.ts';
 import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
 import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
 import type { WillCountyHvacCoverage } from '../lib/will-county-hvac.ts';
@@ -209,6 +210,12 @@ export interface ClientRepository {
 
 export interface LayerAuthor { id: string; name: string }
 
+/** Subscription and renewal watch: QuickBooks postings and the vendor register, read from one snapshot. */
+export interface BillingRepository {
+  kind: 'mock' | 'snapshot';
+  snapshot(): Promise<BillingSnapshot | null>;
+}
+
 export interface Repositories {
   /** 'mock' or 'supabase' — shown in the UI so nobody mistakes demo numbers for real ones. */
   kind: 'mock' | 'supabase';
@@ -217,6 +224,7 @@ export interface Repositories {
   analytics: () => Promise<AnalyticsSnapshot | null>;
   rybbit: () => Promise<RybbitSnapshot | null>;
   aeoTracker: () => Promise<AeoTrackerSnapshot | null>;
+  billing: BillingRepository;
   properties: PropertyRepository;
   markets: MarketRepository;
   coverage: CoverageRepository;
