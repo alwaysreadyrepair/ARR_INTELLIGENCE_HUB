@@ -13,6 +13,7 @@
     "seo:daily": "npm run seo:refresh -- --only=rankings",
     "gsc:login": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/gsc-login.ts",
     "aeo:refresh": "node --experimental-strip-types --env-file-if-exists=.env scripts/aeo-refresh.ts",
+    "billing:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/billing-refresh.ts",
     "traffic:refresh": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env scripts/traffic-refresh.ts",
     "snapshot": "node --experimental-strip-types --env-file-if-exists=.env scripts/snapshot.ts",
     "start": "node --env-file-if-exists=.env ./dist/server/entry.mjs",

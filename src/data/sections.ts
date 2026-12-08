@@ -73,7 +73,7 @@ export const SETTINGS_PAGES: Section[] = [
   { path: '/settings/smart-sending', label: 'Smart sending', icon: 'clock', soon: { does: 'A limit on how often one person hears from ARR, and a cooldown between sends.', needs: SEND } },
   { path: '/settings/webhooks', label: 'Webhooks', icon: 'link', soon: { does: 'Notify another system when something happens in the Hub.', needs: 'Events worth sending' } },
   { path: '/settings/environments', label: 'Environments', icon: 'layers', soon: { does: 'Named sets of values, so staging and production can differ.', needs: 'Customer journeys' } },
-  { path: '/settings/billing', label: 'Usage and cost', icon: 'chart', soon: { does: 'What paid data calls cost by day and by type.', needs: 'Cost records from the SEO refresh' } }
+  { path: '/settings/billing', label: 'Subscriptions and cost', icon: 'chart' }
 ];
 
 const ALL: Section[] = [

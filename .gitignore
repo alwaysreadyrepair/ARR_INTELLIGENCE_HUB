@@ -9,6 +9,7 @@ dist/
 .aeo/
 .traffic/
 .analytics/
+.billing/
 .DS_Store
 worker-configuration.d.ts
 

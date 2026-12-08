@@ -242,6 +242,27 @@ because a prompt that names ARR only tests whether the engine can repeat it.
 [OpenSEO](https://github.com/every-app/open-seo) (MIT). See `THIRD_PARTY_NOTICES.md`. OpenSEO's app itself (React,
 D1, Workflows, accounts, billing, MCP) is not part of the Hub.
 
+## Subscriptions and cost (QuickBooks)
+
+`/settings/billing` watches what ARR pays for software and marketing tools: spend by vendor and month, flags (a payee
+not in the vendor register, a charge more than 10% off the expected amount, an annual renewal within 45 days, a charge
+after a vendor was cancelled, postings with no vendor, vendors marked "review"), a savings tracker for vendors the
+Hub replaces, and the Hub's own running cost so savings are net. Admins only. It has **its own source switch**,
+`BILLING_DATA_SOURCE` (`mock` by default, or `snapshot` to read private S3). The logic is in `src/lib/billing/watch.ts`.
+
+**This repository is public**, so real amounts never go in it: the mock is invented, and the register and postings
+live only in the private snapshot. Until the QuickBooks API app is approved, build the snapshot from a QuickBooks CSV
+export (columns Date, Vendor, Category, Amount; other categories are skipped) and the vendor register, a JSON array
+of vendors shaped like `RegisterVendor` in `src/domain/billing.ts`, both kept outside git:
+
+```bash
+npm run billing:refresh -- --postings=<export.csv> --register=.billing/register.json   # writes .billing/snapshot.json
+npm run snapshot -- push billing production
+```
+
+The Hub's running cost comes from the SEO refresh cost records in `.seo/snapshot.json` when it is present. AWS and
+SerpApi costs, the daily QuickBooks API sync and the email summary are not built yet.
+
 ## Web Traffic (Cloudflare)
 
 The `/traffic` pages show what Cloudflare sees in front of the website. Like SEO, it has **its own source switch**,
