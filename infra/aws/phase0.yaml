@@ -549,7 +549,11 @@ Resources:
               - { Effect: Allow, Action: ['dynamodb:PutItem', 'dynamodb:Query'], Resource: !GetAtt AlertLogTable.Arn }
               - Effect: Allow
                 Action: ses:SendEmail
-                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/arrhvac.com'
+                # The domain covers the sender. While SES is in the sandbox it also checks the verified recipient
+                # address identities, so @arrhvac.com address identities are allowed too.
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/arrhvac.com'
+                  - !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/*@arrhvac.com'
                 Condition:
                   StringLike: { 'ses:FromAddress': '*@arrhvac.com' }
         - PolicyName: ReadReports
