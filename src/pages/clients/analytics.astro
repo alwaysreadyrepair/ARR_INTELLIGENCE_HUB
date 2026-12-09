@@ -92,7 +92,7 @@ const perThousand = (n: number, homes: number | null) => (homes ? (n / homes) * 
 
   <div class="grid split">
     <Panel title="Clients by ZIP" subtitle={z ? `${num(z.locations)} service addresses from the contact export · ${num(z.matched)} matched to a county home record` : 'From the Sera contact export, against homes the Hub indexes'} result={byZip} source={ZIP_SOURCE}
-      emptyText="No contact export loaded yet. Load Sera's CustomerContactReport into public.sera_customers; addresses are matched to county homes nightly." flush>
+      emptyText="No contact export loaded yet. Load Sera's CustomerContactReport with npm run crm:contacts; addresses are matched to county homes nightly." flush>
       {z && <div class="table-wrap"><table>
         <thead><tr><th>ZIP</th><th class="num">Clients</th><th class="num">Members</th><th class="num">Homes indexed</th><th class="num">Clients per 1,000 homes</th></tr></thead>
         <tbody>{z.zips.map((row) => (

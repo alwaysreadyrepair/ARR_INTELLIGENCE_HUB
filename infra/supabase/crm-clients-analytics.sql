@@ -144,13 +144,15 @@ $$;
 create or replace function public.hub_clients_by_zip() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
-    'exportAsOf', (select max(imported_at) from public.sera_customers),
+    -- The export's own date (Sera names it CustomerContactReport-YYYY-MM-DD-…), not the day it was loaded.
+    'exportAsOf', (select coalesce(substring(max(source_file) from 'CustomerContactReport-(\d{4}-\d{2}-\d{2})'),
+        to_char(max(imported_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) from public.sera_customers),
     'locations', (select count(*) from crm.export_locations),
     'matched', (select count(*) from crm.export_locations where property_key is not null),
     'zips', coalesce((select jsonb_agg(jsonb_build_object('zip', z.zip, 'label', cov.name, 'clients', z.clients,
         'members', z.members, 'matchedHomes', z.matched, 'homes', cov.homes_indexed) order by z.clients desc, z.zip) from (
         select l.zip, count(distinct l.sera_customer_id) clients,
-          count(distinct l.sera_customer_id) filter (where l.member_status ilike '%active%') members,
+          count(distinct l.sera_customer_id) filter (where lower(l.member_status) in ('current', 'active')) members,
           count(distinct l.property_key) matched
         from crm.export_locations l where l.zip ~ '^\d{5}$' group by l.zip) z
       left join public.hub_coverage cov on cov.kind = 'zip' and cov.id = 'zip-' || z.zip), '[]'::jsonb),
