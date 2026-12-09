@@ -2,18 +2,25 @@
  *
  * Sera stays the system of record. The vault exists so ARR can rebuild its client history if Sera or Supabase is
  * lost: every row of the mirror (crm.sera_records), every raw webhook delivery (public.sera_events) and the last
- * contact export (public.sera_customers). Raw events are the real backup; the mirror can be rebuilt from them. */
+ * contact export (public.sera_customers). Raw events are the real backup; the mirror can be rebuilt from them.
+ *
+ * It also holds the Hub's own layer, which exists nowhere else: notes, tags, saved segments and the append-only
+ * activity log (crm.hub_*). Version 1 files predate the Hub layer; they still decode, with those tables empty. */
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-export const VAULT_TABLES = ['crm.sera_records', 'public.sera_events', 'public.sera_customers'] as const;
+export const SERA_TABLES = ['crm.sera_records', 'public.sera_events', 'public.sera_customers'] as const;
+export const HUB_TABLES = ['crm.hub_notes', 'crm.hub_tags', 'crm.hub_segments', 'crm.hub_activity'] as const;
+export const VAULT_TABLES = [...SERA_TABLES, ...HUB_TABLES] as const;
 export type VaultTable = (typeof VAULT_TABLES)[number];
 
 export type VaultRow = Record<string, unknown>;
 /** One page of rows after `after`, ordered by a string `_key` the server adds. */
 export type FetchPage = (table: VaultTable, after: string, limit: number) => Promise<VaultRow[]>;
 
+export const VAULT_VERSION = 2;
+
 export interface VaultDocument {
-  version: 1;
+  version: 1 | 2;
   takenAt: string;
   environment: string;
   tables: Record<VaultTable, { count: number; rows: VaultRow[] }>;
@@ -41,7 +48,7 @@ export async function collectVault(fetchPage: FetchPage, takenAt: string, enviro
     }
     tables[table] = { count: rows.length, rows };
   }
-  return { version: 1, takenAt, environment, tables };
+  return { version: VAULT_VERSION, takenAt, environment, tables };
 }
 
 /** S3 key: one file per run, grouped by day. Never overwritten. */
@@ -63,7 +70,10 @@ export function decodeVault(raw: Buffer): VaultDocument {
   } catch {
     throw new Error('The vault file is not gzipped JSON.');
   }
-  if (doc?.version !== 1 || typeof doc.takenAt !== 'string') throw new Error('The vault file version is unsupported.');
+  if ((doc?.version !== 1 && doc?.version !== VAULT_VERSION) || typeof doc.takenAt !== 'string' || typeof doc.tables !== 'object' || !doc.tables) {
+    throw new Error('The vault file version is unsupported.');
+  }
+  if (doc.version === 1) for (const table of HUB_TABLES) doc.tables[table] ??= { count: 0, rows: [] };
   for (const table of VAULT_TABLES) {
     const t = doc.tables?.[table];
     if (!t || !Array.isArray(t.rows) || t.rows.length !== t.count) throw new Error(`The vault file's ${table} rows don't match its count.`);

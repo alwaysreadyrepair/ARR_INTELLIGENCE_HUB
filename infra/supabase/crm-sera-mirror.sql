@@ -268,6 +268,19 @@ BEGIN
     WHEN 'public.sera_customers' THEN
       SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', lpad(t.sera_customer_id::text, 20, '0')) ORDER BY t.sera_customer_id), '[]'::jsonb) INTO out
       FROM (SELECT * FROM public.sera_customers WHERE lpad(sera_customer_id::text, 20, '0') > after ORDER BY sera_customer_id LIMIT lim) t;
+    -- The Hub's own layer (crm-hub-layer.sql, applied after this file; plpgsql resolves these at call time).
+    WHEN 'crm.hub_notes' THEN
+      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', lpad(t.id::text, 20, '0')) ORDER BY t.id), '[]'::jsonb) INTO out
+      FROM (SELECT * FROM crm.hub_notes WHERE lpad(id::text, 20, '0') > after ORDER BY id LIMIT lim) t;
+    WHEN 'crm.hub_tags' THEN
+      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', t.customer_id || ':' || t.tag) ORDER BY (t.customer_id || ':' || t.tag) COLLATE "C"), '[]'::jsonb) INTO out
+      FROM (SELECT * FROM crm.hub_tags WHERE (customer_id || ':' || tag) COLLATE "C" > after COLLATE "C" ORDER BY (customer_id || ':' || tag) COLLATE "C" LIMIT lim) t;
+    WHEN 'crm.hub_segments' THEN
+      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', t.id::text) ORDER BY t.id::text COLLATE "C"), '[]'::jsonb) INTO out
+      FROM (SELECT * FROM crm.hub_segments WHERE id::text COLLATE "C" > after COLLATE "C" ORDER BY id::text COLLATE "C" LIMIT lim) t;
+    WHEN 'crm.hub_activity' THEN
+      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', lpad(t.id::text, 20, '0')) ORDER BY t.id), '[]'::jsonb) INTO out
+      FROM (SELECT * FROM crm.hub_activity WHERE lpad(id::text, 20, '0') > after ORDER BY id LIMIT lim) t;
     ELSE
       RAISE EXCEPTION 'Not a vault table: %', p_table;
   END CASE;
