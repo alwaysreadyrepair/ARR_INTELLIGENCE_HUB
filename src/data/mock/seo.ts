@@ -5,16 +5,15 @@
  * with .example domains, so no real company is ever shown with made-up numbers. */
 
 import type {
-  AiAnswer, AiEngine, AuditIssue, AuditPage, CompetitorProfile, GridResult, GscMetrics, GscPageRow, GscQueryRow, KeywordIntent, KeywordMetric, LocalPackResult,
+  AiAnswer, AiEngine, AuditIssue, AuditPage, GscMetrics, GscPageRow, GscQueryRow, LocalPackResult,
   RankObservation, SearchConsoleData, SeoBrand, SeoSnapshot, SeoSpend, SerpResult, SiteAudit
 } from '../../domain/seo.ts';
 import { rng } from '../../lib/rng.ts';
-import { BRAND, DEVICES, ENGINES, GRID, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, LOCAL_KEYWORDS, MARKETS, marketsFor, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../seo/targets.ts';
+import { BRAND, DEVICES, ENGINES, GSC_PROPERTY, GSC_WINDOW_DAYS, KEYWORDS, LOCAL_KEYWORDS, MARKETS, marketsFor, NOT_COMPETITORS, PROMPTS, RANK_DEPTH, SITE_DOMAIN } from '../seo/targets.ts';
 
 /** Directories that rank for everything. Real domains are fine here: they're shown as directories, with no
  *  invented business figures attached. */
 const DIRECTORIES_ON_PAGE = ['yelp.com', 'angi.com', 'homeadvisor.com', 'facebook.com', 'youtube.com', 'bbb.org'];
-import { gridPoints, milesBetween } from '../../lib/seo/grid.ts';
 
 const DAY = 86_400_000;
 const WEEKS = 12;
@@ -31,14 +30,6 @@ const COMPETITORS: SeoBrand[] = [
 /** How strong each market is for ARR (0 = home turf). Further out ranks worse. */
 const MARKET_DISTANCE: Record<string, number> = { 'orland-park': 0, 'palos-heights': 1, 'tinley-park': 1, 'homer-glen': 2, 'oak-lawn': 2, mokena: 3, frankfort: 4 };
 
-/** Monthly search seasonality, Jan..Dec, by service. Furnace work peaks in late fall, AC in midsummer. */
-const SEASON: Record<string, number[]> = {
-  heat: [1.5, 1.25, 0.9, 0.6, 0.45, 0.4, 0.4, 0.45, 0.7, 1.3, 1.7, 1.75],
-  cool: [0.3, 0.3, 0.45, 0.75, 1.3, 1.9, 2.1, 1.7, 1.0, 0.5, 0.3, 0.3],
-  flat: [1, 0.95, 1, 1, 1.05, 1.1, 1.15, 1.1, 1, 1, 1, 1]
-};
-const seasonOf = (service: string) => (['furnace', 'boiler', 'maintenance'].includes(service) ? 'heat' : ['ac'].includes(service) ? 'cool' : 'flat');
-
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
@@ -47,7 +38,6 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const lastMonday = today - ((new Date(today).getUTCDay() + 6) % 7) * DAY;
   const dates = Array.from({ length: WEEKS }, (_, i) => isoDay(lastMonday - (WEEKS - 1 - i) * 7 * DAY));
-  const latest = dates[dates.length - 1]!;
 
   // ── Organic rankings: a random walk per keyword × market × device, drifting slightly better over the quarter.
   // Everyone else on the page walks too, so competitor visibility has a trend. Positions are unique per page. ──
@@ -115,9 +105,6 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
     }
   }
 
-  // ── Map-pack grid (last 4 weeks: the newest step). Seeded on its own so the rest of the mock doesn't shift. ──
-  const grid = buildMockGrid(dates.slice(-4));
-
   // ── AI answers: every prompt × engine every week. ARR shows up more often over time. ──
   const BASE: Record<AiEngine, number> = { perplexity: 0.42, chatgpt: 0.26, gemini: 0.2, claude: 0.2, google_ai_overview: 0.16, google_ai_mode: 0.22 };
   const ai: AiAnswer[] = [];
@@ -133,8 +120,9 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
         const names = [...(mentioned ? [BRAND.name] : []), ...competitorsMentioned.map((d) => COMPETITORS.find((c) => c.domain === d)!.name)];
         ai.push({
           date, promptId: p.id, engine, answered, mentioned, cited, mentionRank, competitorsMentioned, citedDomains,
-          // ChatGPT shows as asked directly through OpenAI, the way a refresh with OPENAI_API_KEY records it.
-          via: engine === 'chatgpt' ? 'openai' : 'dataforseo', model: engine === 'chatgpt' ? 'gpt-5.5' : null,
+          // How each engine is collected: ChatGPT and Claude straight from their APIs, AI Overviews through SerpApi.
+          via: engine === 'chatgpt' ? 'openai' : engine === 'claude' ? 'anthropic' : engine === 'google_ai_overview' ? 'serpapi' : undefined,
+          model: engine === 'chatgpt' ? 'gpt-5.5' : null,
           excerpt: !answered ? '' : names.length
             ? `For this, homeowners in the area often look at ${names.join(', ')}. Compare upfront pricing, warranty terms and how quickly each can schedule a visit.`
             : 'Look for a licensed, insured contractor with recent reviews, clear pricing and a written estimate before any work starts.'
@@ -142,39 +130,6 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
       }
     }
   }
-
-  // ── Keyword demand (Chicago market) with seasonality. ──
-  const keywords: KeywordMetric[] = KEYWORDS.map((k) => {
-    const base = r.int(90, 2400);
-    const shape = SEASON[seasonOf(k.service)]!;
-    const monthly = Array.from({ length: 12 }, (_, i) => {
-      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12 + i, 1));
-      return { month: d.toISOString().slice(0, 7), volume: Math.round(base * shape[d.getUTCMonth()]! * r.normal(1, 0.06)) };
-    });
-    const searchVolume = Math.round(monthly.reduce((s, x) => s + x.volume, 0) / 12);
-    return {
-      keyword: k.keyword, service: k.service, searchVolume,
-      cpc: Math.round(Math.max(1.5, r.normal(18, 7)) * 100) / 100,
-      competition: r.pick(['MEDIUM', 'HIGH', 'HIGH'] as const),
-      monthly,
-      nationalVolume: searchVolume * r.int(70, 140),
-      intent: r.pick<KeywordIntent>(['commercial', 'commercial', 'transactional', 'informational']),
-      difficulty: r.int(12, 64)
-    };
-  });
-
-  // ── Competitor footprints. ──
-  const appearances = new Map<string, number>();
-  for (const row of rankings) if (row.date === latest && row.device === 'desktop') for (const x of row.results ?? []) if (x.position <= 10) appearances.set(x.domain, (appearances.get(x.domain) ?? 0) + 1);
-  const competitors: CompetitorProfile[] = [BRAND, ...COMPETITORS].map((b) => ({
-    domain: b.domain, name: b.name, own: b.own,
-    organicKeywords: b.own ? 412 : r.int(150, 1900),
-    estTraffic: b.own ? 1830 : r.int(600, 9000),
-    top3Keywords: b.own ? 61 : r.int(20, 260),
-    referringDomains: b.own ? 138 : r.int(60, 900),
-    backlinks: b.own ? 2210 : r.int(800, 24000),
-    trackedAppearances: b.own ? rankings.filter((x) => x.date === latest && x.device === 'desktop' && x.position != null && x.position <= 10).length : (appearances.get(b.domain) ?? 0)
-  }));
 
   // ── Site audit. ──
   const issue = (code: string, severity: AuditIssue['severity'], message: string, aeo = false): AuditIssue => ({ code, severity, message, aeo });
@@ -210,19 +165,14 @@ export function buildMockSeoSnapshot(now: Date): SeoSnapshot {
     pages
   };
 
-  const spend: SeoSpend[] = dates.flatMap((date, i) => [
-    { date, area: 'rankings' as const, calls: KEYWORDS.length * MARKETS.length * DEVICES.length, usd: Math.round(KEYWORDS.length * MARKETS.length * DEVICES.length * 0.01 * 100) / 100 },
-    { date, area: 'ai' as const, calls: PROMPTS.length * ENGINES.length, usd: Math.round(PROMPTS.length * ENGINES.length * 0.012 * 100) / 100 },
-    ...(i >= WEEKS - 4 ? [{ date, area: 'grid' as const, calls: GRID.keywords.length * 54, usd: Math.round(GRID.keywords.length * 54 * 0.004 * 100) / 100 }] : []),
-    ...(i >= WEEKS - 6 ? [{ date, area: 'local' as const, calls: LOCAL_KEYWORDS.length * MARKETS.length, usd: Math.round(LOCAL_KEYWORDS.length * MARKETS.length * 0.002 * 100) / 100 }] : []),
-    ...(i % 4 === 3 ? [{ date, area: 'keywords' as const, calls: 1, usd: 0.08 }, { date, area: 'competitors' as const, calls: 14, usd: 0.42 }] : [])
-  ]);
+  // What asking ChatGPT directly costs each week.
+  const spend: SeoSpend[] = dates.map((date) => ({ date, area: 'openai' as const, calls: PROMPTS.length, usd: Math.round(PROMPTS.length * 0.03 * 100) / 100 }));
 
   return {
     version: 1,
     takenAt: new Date(lastMonday + 7 * 3_600_000).toISOString(),
     targets: { domain: SITE_DOMAIN, brand: BRAND, markets: MARKETS, keywords: KEYWORDS, prompts: PROMPTS, engines: ENGINES, competitors: COMPETITORS, rankDepth: RANK_DEPTH, devices: DEVICES, directories: NOT_COMPETITORS },
-    rankings, local, grid, ai, keywords, competitors, audit, spend,
+    rankings, local, ai, audit, spend,
     searchConsole: buildMockSearchConsole(now, new Date(lastMonday + 7 * 3_600_000).toISOString()),
     notes: [
       { date: dates[WEEKS - 9]!, text: 'Sample note: Google Business Profile categories updated' },
@@ -336,35 +286,3 @@ export function buildMockSearchConsole(now: Date, fetchedAt: string): SearchCons
   return { property: GSC_PROPERTY, fetchedAt, period, previous, totals, daily, queries, pages };
 }
 
-// ── Map-pack grid ──
-
-/** Grid results around a shop in Orland Park: strong nearby, fading with distance, weakest to the south-east, where
- *  an invented competitor is based. "furnace repair" fades faster than "hvac company". A little better each week. */
-function buildMockGrid(dates: string[]): GridResult[] {
-  const r = rng(5151);
-  const shop = MARKETS.find((m) => m.id === 'orland-park') ?? MARKETS[0]!;
-  const points = gridPoints(MARKETS, GRID.spacingMiles, GRID.marginMiles);
-  const byName = (name: string) => COMPETITORS.find((c) => c.name === name)!;
-  // Who leads where ARR doesn't: by compass direction from the shop.
-  const rival = (lat: number, lon: number) =>
-    lat < shop.lat - 0.06 ? byName(lon > shop.lon ? 'Will County HVAC' : 'Midwest Climate Pros')
-      : lon > shop.lon + 0.04 ? byName(lat > shop.lat ? 'Lakeview Mechanical' : 'Southwest Suburban Heating')
-        : byName(r.next() < 0.5 ? 'Orland Air Co.' : 'Prairie State Comfort');
-  const out: GridResult[] = [];
-  for (const keyword of GRID.keywords) {
-    const falloff = keyword === 'furnace repair' ? 0.42 : 0.17;
-    const noise = new Map(points.map((p) => [`${p.row},${p.col}`, r.normal(0, 1.1)]));
-    for (const [i, date] of dates.entries()) {
-      for (const p of points) {
-        const dist = milesBetween(p, shop);
-        const southEast = p.lat < shop.lat - 0.05 && p.lon > shop.lon ? 3 : 0;
-        const raw = 1 + falloff * dist ** 1.6 + southEast + noise.get(`${p.row},${p.col}`)! + r.normal(0, 0.5) - i * 0.25;
-        const pos = Math.max(1, Math.round(raw));
-        const position = pos > 20 ? null : pos;
-        const lead = position === 1 ? { name: BRAND.name, domain: SITE_DOMAIN } : rival(p.lat, p.lon);
-        out.push({ ...p, date, keyword, position, leader: { title: lead.name, domain: lead.domain } });
-      }
-    }
-  }
-  return out;
-}

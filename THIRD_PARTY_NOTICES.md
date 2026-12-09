@@ -4,10 +4,9 @@
 
 Parts of the SEO & AEO section are ported from OpenSEO (https://github.com/every-app/open-seo, commit 672a66c):
 
-- `src/lib/seo/match.ts`: brand-mention matching, markdown-to-text and citation cleanup, from `server/features/ai-visibility/services/aiVisibilityMatching.ts` and `providers/dataforseoEvidence.ts`.
-- `src/lib/seo/dataforseo.ts`: DataForSEO endpoints, request fields, response envelope handling and model selection, from `server/lib/dataforseo/*`.
+- `src/lib/seo/match.ts`: brand-mention matching, markdown-to-text and citation cleanup, from `server/features/ai-visibility/services/aiVisibilityMatching.ts` and its provider evidence module.
 
-Both were rewritten to drop OpenSEO's dependencies (zod, remeda, tldts, its error and billing layers). OpenSEO's license:
+It was rewritten to drop OpenSEO's dependencies (zod, remeda, tldts, its error and billing layers). OpenSEO's license:
 
 ```
 MIT License

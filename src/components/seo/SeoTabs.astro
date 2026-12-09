@@ -25,11 +25,11 @@ const reportGroups = [
     { path: '/seo/locations', label: 'Devices & locations', tracking: true }
   ] },
   { label: 'Search research', reports: [
-    { path: '/seo/competitors', label: 'Competitors', tracking: true },
-    { path: '/seo/keywords', label: 'Keywords' }
+    { path: '/seo/competitors', label: 'Competitors', tracking: true }
   ] },
   { label: 'Local & AI', reports: [
     { path: '/seo/local', label: 'Map pack' },
+    { path: '/seo/listings', label: 'Listings & reviews' },
     { path: '/seo/ai', label: 'AI answers' },
     { path: '/seo/aeo-tracker', label: 'AEO tracker' }
   ] }
@@ -53,7 +53,7 @@ const shared = Object.fromEntries(['from', 'to', 'market', 'device', 'service', 
           <p class="group-label">{group.label}</p>
           <ul>
             {group.reports.map((report) => (
-              <li><a href={href(report.path, url, report.tracking ? shared : {})}
+              <li><a href={href(report.path, url, 'tracking' in report && report.tracking ? shared : {})}
                 aria-current={pathname === report.path ? 'page' : undefined}>{report.label}</a></li>
             ))}
           </ul>

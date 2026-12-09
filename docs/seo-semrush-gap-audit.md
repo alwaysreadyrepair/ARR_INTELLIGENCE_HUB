@@ -1,5 +1,8 @@
 # SEO & AEO: Hub vs Semrush gap audit
 
+> **2026-12-08: DataForSEO was removed from the Hub.** References to it below are historical. Keyword demand now
+> comes from Search Console, tracking from SerpApi; the Keywords page, the map-pack grid and the backlinks panels are gone.
+
 Date: 2026-12-07. Semrush project 23681540 (`www.alwaysreadyrepair.com`), SEO Dashboard as of Dec 6, 2026.
 Hub data: `staging/seo/snapshot.json` in `arr-hub-staging-snapshotbucket-…` (taken 2026-12-03), plus the code on
 `main` at `b8e67ef`.

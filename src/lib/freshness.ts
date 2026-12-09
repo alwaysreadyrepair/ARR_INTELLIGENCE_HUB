@@ -13,8 +13,14 @@ export const STALE_AFTER_DAYS = {
   ingestion: 7,
   /** SEO rankings, map pack and AI answers refresh weekly; a missed week shows. */
   seo: 8,
+  /** Directory listings and reviews refresh weekly. */
+  listings: 8,
+  /** The competitor watch is monthly. */
+  watch: 35,
   /** The site crawl is monthly. */
   audit: 35,
+  /** QuickBooks billing syncs daily (7 AM CT). */
+  billing: 2,
   /** Cloudflare traffic refreshes daily. */
   traffic: 2,
   /** Sera sends webhooks all day; two days with none means the feed has stopped. */

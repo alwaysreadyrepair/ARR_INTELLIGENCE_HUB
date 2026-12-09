@@ -13,15 +13,18 @@ import type {
   WeatherForecast, WeatherNormal, WeatherObservation
 } from '../domain/types.ts';
 import type {
-  AiAnswer, AiEngine, CompetitorProfile, GridResult, KeywordMetric, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
+  AiAnswer, AiEngine, LocalPackResult, RankObservation, SeoDevice, SeoNote, SeoService, SeoSpend, SeoTargets, SiteAudit,
   SearchConsoleData, SeoDataset, SitePerformance
 } from '../domain/seo.ts';
+import type { ListingsSnapshot } from '../domain/listings.ts';
+import type { CompetitorWatchSnapshot } from '../domain/competitor-watch.ts';
 import type { CrawledPath, CrawlerDay, EdgeCoverage, NotFoundPath, PageCount, ReferrerCount, VisitDay, Window, ZoneDay } from '../domain/traffic.ts';
 
 import type { AnalyticsSnapshot } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
+import type { BillingSnapshot } from '../domain/billing.ts';
 import type { AeoTrackerSnapshot } from '../domain/aeo.ts';
-import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
+import type { ClientAnalytics, ClientDetail, ClientLayer, ClientNote, ClientOverview, ClientQuery, ClientSegment, ClientsByZip, ClientSummary, MembershipInput, SegmentCriteria, WorkItem, Worklist } from '../domain/clients.ts';
 import type { WillCountyHvacCoverage } from '../lib/will-county-hvac.ts';
 
 export interface Page<T> {
@@ -140,8 +143,8 @@ export interface AuditRepository {
   recent(limit: number): Promise<AuditEvent[]>;
 }
 
-/** SEO and AEO data. A separate source from the rest of the Hub (SEO_DATA_SOURCE), because it comes from DataForSEO
- *  and a crawl, not from county records. The dataset is small (hundreds of rows per weekly refresh), so the
+/** SEO and AEO data. A separate source from the rest of the Hub (SEO_DATA_SOURCE), because it comes from SerpApi,
+ *  Search Console and a crawl, not from county records. The dataset is small (hundreds of rows per weekly refresh), so the
  *  roll-ups are pure functions in src/lib/seo/stats.ts rather than SQL. Rows come back sorted by date. */
 export interface SeoRepository {
   /** 'mock' (synthetic) or 'snapshot' (the last `seo:refresh` run). Shown on every SEO page. */
@@ -153,11 +156,7 @@ export interface SeoRepository {
   /** Dated notes for the trend charts. */
   notes(): Promise<SeoNote[]>;
   local(filter?: { marketId?: string }): Promise<LocalPackResult[]>;
-  /** Map-pack grid results, every refresh that has them. Empty until a refresh runs the grid step. */
-  grid(filter?: { keyword?: string }): Promise<GridResult[]>;
   aiAnswers(filter?: { engine?: AiEngine; promptId?: string }): Promise<AiAnswer[]>;
-  keywords(): Promise<KeywordMetric[]>;
-  competitors(): Promise<CompetitorProfile[]>;
   audit(): Promise<SiteAudit | null>;
   /** Null until a refresh has pulled Search Console data. */
   searchConsole(): Promise<SearchConsoleData | null>;
@@ -195,6 +194,8 @@ export interface ClientRepository {
   /** Null-free but empty until a Sera contact export is loaded. */
   byZip(): Promise<ClientsByZip>;
   worklist(kind: Worklist): Promise<WorkItem[]>;
+  /** Every Sera membership with the member's last visit, and the membership events (for /clients/members). */
+  memberships(): Promise<MembershipInput>;
 
   /* The Hub layer. Hub-owned and stored apart from the Sera mirror; nothing here is ever sent to Sera. */
   layer(id: string): Promise<ClientLayer>;
@@ -207,7 +208,21 @@ export interface ClientRepository {
   deleteSegment(id: string, author: LayerAuthor): Promise<boolean>;
 }
 
+/** Reviews and listings health. Its own source switch (LISTINGS_DATA_SOURCE): the data comes from
+ *  `npm run listings:refresh`, never from the request path. */
+export interface ListingsRepository {
+  /** 'mock' (synthetic) or 'snapshot' (the last `listings:refresh` run). */
+  kind: 'mock' | 'snapshot';
+  snapshot(): Promise<ListingsSnapshot | null>;
+}
+
 export interface LayerAuthor { id: string; name: string }
+
+/** Subscription and renewal watch: QuickBooks postings and the vendor register, read from one snapshot. */
+export interface BillingRepository {
+  kind: 'mock' | 'snapshot';
+  snapshot(): Promise<BillingSnapshot | null>;
+}
 
 export interface Repositories {
   /** 'mock' or 'supabase' — shown in the UI so nobody mistakes demo numbers for real ones. */
@@ -217,6 +232,10 @@ export interface Repositories {
   analytics: () => Promise<AnalyticsSnapshot | null>;
   rybbit: () => Promise<RybbitSnapshot | null>;
   aeoTracker: () => Promise<AeoTrackerSnapshot | null>;
+  listings: ListingsRepository;
+  /** Monthly competitor watch (`npm run competitors:watch`); follows SEO_DATA_SOURCE. */
+  competitorWatch(): Promise<CompetitorWatchSnapshot | null>;
+  billing: BillingRepository;
   properties: PropertyRepository;
   markets: MarketRepository;
   coverage: CoverageRepository;

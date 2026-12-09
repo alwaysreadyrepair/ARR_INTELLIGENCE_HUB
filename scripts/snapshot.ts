@@ -4,9 +4,9 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createSnapshotS3, decodeSnapshot, isSnapshotKind, snapshotEnvironment, snapshotFile, snapshotKey } from '../src/lib/snapshots.ts';
 
 const usage = [
-  'npm run snapshot -- pull seo|traffic|analytics|rybbit|aeo staging|production [--first-run]',
-  'npm run snapshot -- push seo|traffic|analytics|rybbit|aeo staging|production [--first-run|--rollback]',
-  'npm run snapshot -- rollback seo|traffic|analytics|rybbit|aeo staging|production <version-id>'
+  'npm run snapshot -- pull seo|traffic|analytics|rybbit|aeo|listings|watch|billing staging|production [--first-run]',
+  'npm run snapshot -- push seo|traffic|analytics|rybbit|aeo|listings|watch|billing staging|production [--first-run|--rollback]',
+  'npm run snapshot -- rollback seo|traffic|analytics|rybbit|aeo|listings|watch|billing staging|production <version-id>'
 ].join('\n');
 
 interface PullStamp {

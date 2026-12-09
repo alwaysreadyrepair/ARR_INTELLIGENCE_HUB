@@ -22,8 +22,10 @@ interface Props {
   title: string;
   /** Index of the bucket to emphasise (e.g. the current month); the others are dimmed. */
   highlight?: number;
+  /** Buckets to flag with a status tick across the top of the column (e.g. weather alert days), named in the legend. */
+  marks?: { name: string; at: boolean[] };
 }
-const { buckets, series, reference, unit = '', height = 190, labelEvery = 1, title, highlight } = Astro.props;
+const { buckets, series, reference, unit = '', height = 190, labelEvery = 1, title, highlight, marks } = Astro.props;
 
 const plotH = Math.max(60, height - 44);
 const totals = buckets.map((_, i) => series.reduce((s, se) => s + Math.max(0, se.values[i] ?? 0), 0));
@@ -36,8 +38,10 @@ const columns = buckets.map((b, i) => ({
   h: y.at(totals[i] ?? 0),
   ref: reference ? y.at(reference.values[i] ?? 0) : null,
   dim: highlight != null && highlight !== i,
+  mark: marks?.at[i] ?? false,
   tip: [
     b.tip ?? b.label,
+    ...(marks?.at[i] ? [marks.name] : []),
     ...series.map((s) => `${s.name}: ${num(s.values[i] ?? 0)}${unit}`),
     ...(reference ? [`${reference.name}: ${num(reference.values[i] ?? 0)}${unit}`] : [])
   ].join('\n')
@@ -47,10 +51,11 @@ const unitLabel = unit.trim();
 <figure class="chart">
   <figcaption class="chart-head">
     {unitLabel && <span class="yunit">{unitLabel}</span>}
-    {(series.length > 1 || reference) && (
+    {(series.length > 1 || reference || marks) && (
       <span class="legend">
         {series.length > 1 && series.map((s) => <span><i style={`background:${s.color}`}></i>{s.name}</span>)}
         {reference && <span><i class="ref"></i>{reference.name}</span>}
+        {marks && <span><i class="mark"></i>{marks.name}</span>}
       </span>
     )}
   </figcaption>
@@ -61,6 +66,7 @@ const unitLabel = unit.trim();
         <div class:list={['cell', { dim: c.dim }]} data-tip={c.tip}>
           <span class="bar" style={`height:${c.h}%`}>{c.segs.map((s) => <i style={`flex-grow:${s.v};background:${s.color}`}></i>)}</span>
           {c.ref != null && <span class="refmark" style={`bottom:${c.ref}%`}></span>}
+          {c.mark && <span class="colmark"></span>}
         </div>
       ))}
     </div>

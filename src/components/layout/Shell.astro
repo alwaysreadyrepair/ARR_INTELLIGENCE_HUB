@@ -19,7 +19,7 @@ interface Props {
 const { title, question, sourceLabel, filters = { territory: true, range: true, source: true } } = Astro.props;
 const { url, locals } = Astro;
 const { user, repos } = locals;
-const kinds = { base: repos.kind, seo: repos.seo.kind, traffic: repos.traffic.kind };
+const kinds = { base: repos.kind, seo: repos.seo.kind, traffic: repos.traffic.kind, listings: repos.listings.kind, billing: repos.billing.kind };
 const shown = (path: string) => (path !== '/leads' || (!user.stub && canManageLeads(user.role))) && canShow(path, kinds, locals.hideMock);
 const g = readGlobalFilters(url);
 

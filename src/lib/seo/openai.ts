@@ -1,8 +1,7 @@
 /* ChatGPT answers straight from OpenAI's Responses API, with web search on and the searcher placed in ARR's area.
  *
- * DataForSEO's LLM Responses gives one answer per prompt with no say over where the search runs from. Asking OpenAI
- * directly lets the refresh place the search in the south suburbs (local answers depend on it) and pick the model.
- * Only the refresh script calls this; billed calls are never retried, same rule as DataForSEO. */
+ * Asking OpenAI directly lets the refresh place the search in the south suburbs (local answers depend on it) and
+ * pick the model. Only the refresh script calls this; billed calls are never retried. */
 
 import { citationsFrom, markdownToText, type ParsedAiAnswer } from './match.ts';
 

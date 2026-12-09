@@ -67,6 +67,16 @@ Parameters:
     Default: ''
     AllowedPattern: '^$|^G-[A-Z0-9]{6,}$'
     Description: Optional GA4 web Measurement ID for server-side Hub lead events.
+  AlertFromAddress:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9._%+-]+@arrhvac\.com$'
+    Description: Optional sender for internal Hub alert email. Must be an @arrhvac.com address verified in SES.
+  AlertRecipients:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^([A-Za-z0-9._%+-]+@arrhvac\.com)(,[A-Za-z0-9._%+-]+@arrhvac\.com)*$'
+    Description: Optional comma-separated @arrhvac.com recipients for internal Hub alerts. The app refuses any other domain too.
   Ga4LeadApiSecretArn:
     Type: String
     Default: ''
@@ -130,11 +140,6 @@ Parameters:
     AllowedValues: ['true', 'false']
     Default: 'false'
     Description: Enable the daily Cloudflare Traffic refresh independently of the SEO schedule.
-  SeoMaxUsd:
-    Type: Number
-    Default: 0
-    MinValue: 0
-    Description: Optional DataForSEO budget per run. Direct AI calls are billed separately.
 Rules:
   Ga4LeadDeliveryConfiguration:
     Assertions:
@@ -157,8 +162,6 @@ Rules:
           - !Not [!Equals [!Ref SeoProviderSecretArn, '']]
           - !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
         AssertDescription: Both provider secret ARNs are required to enable the schedules.
-      - Assert: !Not [!Equals [!Ref SeoMaxUsd, '0']]
-        AssertDescription: Set a positive SEO budget before enabling scheduled full refreshes.
   TrafficScheduleConfiguration:
     RuleCondition: !Equals [!Ref EnableTrafficRefreshSchedule, 'true']
     Assertions:
@@ -208,6 +211,8 @@ Conditions:
   HasWeatherSecret: !Not [!Equals [!Ref WeatherProviderSecretArn, '']]
   HasGoogleMapsSecret: !Not [!Equals [!Ref GoogleMapsSecretArn, '']]
   HasGa4LeadApiSecret: !Not [!Equals [!Ref Ga4LeadApiSecretArn, '']]
+  HasAlertSender: !Not [!Equals [!Ref AlertFromAddress, '']]
+  HasAlertRecipients: !Not [!Equals [!Ref AlertRecipients, '']]
   HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret, !Condition HasGoogleMapsSecret, !Condition HasGa4LeadApiSecret]
   SchedulingEnabled: !Equals [!Ref EnableRefreshSchedules, 'true']
   TrafficSchedulingEnabled: !Or [!Condition SchedulingEnabled, !Equals [!Ref EnableTrafficRefreshSchedule, 'true']]
@@ -238,6 +243,24 @@ Resources:
           Projection:
             ProjectionType: INCLUDE
             NonKeyAttributes: [leaseUntil]
+      SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+  AlertLogTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Logs every internal alert email the Hub attempts (sent, held for quiet hours, refused, failed).
+        must: Keep alert history separate from leads and reporting data; written and read only by the web role.
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: scope, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: scope, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
       SSESpecification: { SSEEnabled: true }
       PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
   SnapshotBucket:
@@ -519,6 +542,16 @@ Resources:
                 Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:ConditionCheckItem', 'dynamodb:UpdateItem', 'dynamodb:Query']
                 Resource: !GetAtt LeadsTable.Arn
               - { Effect: Allow, Action: 'dynamodb:Query', Resource: !Sub '${LeadsTable.Arn}/index/LeadDeliveryIndex' }
+        - PolicyName: InternalAlertEmail
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - { Effect: Allow, Action: ['dynamodb:PutItem', 'dynamodb:Query'], Resource: !GetAtt AlertLogTable.Arn }
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/arrhvac.com'
+                Condition:
+                  StringLike: { 'ses:FromAddress': '*@arrhvac.com' }
         - PolicyName: ReadReports
           PolicyDocument:
             Version: '2012-10-17'
@@ -532,6 +565,9 @@ Resources:
                   - !If [HasGa4Report, !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/analytics/snapshot.json', !Ref 'AWS::NoValue']
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/rybbit/snapshot.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/aeo/snapshot.json'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/listings/snapshot.json'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/watch/snapshot.json'
+                  - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/billing/snapshot.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/current.json'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/cook/releases/*'
                   - !Sub '${SnapshotBucket.Arn}/${EnvironmentName}/permits/naperville/current.json'
@@ -602,11 +638,16 @@ Resources:
             - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
             - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
             - { Name: LEADS_TABLE, Value: !Ref LeadsTable }
+            - { Name: ALERT_LOG_TABLE, Value: !Ref AlertLogTable }
+            - !If [HasAlertSender, { Name: ALERT_FROM, Value: !Ref AlertFromAddress }, !Ref 'AWS::NoValue']
+            - !If [HasAlertRecipients, { Name: ALERT_RECIPIENTS, Value: !Ref AlertRecipients }, !Ref 'AWS::NoValue']
             - !If [HasGa4LeadApiSecret, { Name: GA4_LEAD_MEASUREMENT_ID, Value: !Ref Ga4LeadMeasurementId }, !Ref 'AWS::NoValue']
             - { Name: SEO_DATA_SOURCE, Value: snapshot }
             - { Name: TRAFFIC_DATA_SOURCE, Value: snapshot }
             - !If [HasGa4Report, { Name: ANALYTICS_DATA_SOURCE, Value: snapshot }, !Ref 'AWS::NoValue']
             - { Name: RYBBIT_DATA_SOURCE, Value: snapshot }
+            - { Name: LISTINGS_DATA_SOURCE, Value: snapshot }
+            - { Name: BILLING_DATA_SOURCE, Value: snapshot }
             - { Name: DATA_SOURCE, Value: !If [HasSupabaseSecret, supabase, mock] }
             - !If [HasSupabaseSecret, { Name: SUPABASE_URL, Value: !Ref SupabaseUrl }, !Ref 'AWS::NoValue']
           Secrets: !If
@@ -659,12 +700,9 @@ Resources:
           Environment:
             - { Name: SNAPSHOT_BUCKET, Value: !Ref SnapshotBucket }
             - { Name: SNAPSHOT_ENVIRONMENT, Value: !Ref EnvironmentName }
-            - { Name: SEO_MAX_USD, Value: !Sub '${SeoMaxUsd}' }
           Secrets: !If
             - HasSeoSecret
-            - - { Name: DATAFORSEO_LOGIN, ValueFrom: !Sub '${SeoProviderSecretArn}:DATAFORSEO_LOGIN::' }
-              - { Name: DATAFORSEO_PASSWORD, ValueFrom: !Sub '${SeoProviderSecretArn}:DATAFORSEO_PASSWORD::' }
-              - { Name: GSC_SERVICE_ACCOUNT, ValueFrom: !Sub '${SeoProviderSecretArn}:GSC_SERVICE_ACCOUNT::' }
+            - - { Name: GSC_SERVICE_ACCOUNT, ValueFrom: !Sub '${SeoProviderSecretArn}:GSC_SERVICE_ACCOUNT::' }
               - { Name: OPENAI_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:OPENAI_API_KEY::' }
               - { Name: ANTHROPIC_API_KEY, ValueFrom: !Sub '${SeoProviderSecretArn}:ANTHROPIC_API_KEY::' }
             - !Ref AWS::NoValue

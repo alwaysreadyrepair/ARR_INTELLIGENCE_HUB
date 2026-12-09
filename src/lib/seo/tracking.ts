@@ -3,9 +3,10 @@
  * repository rows, shared by the pages and their CSV exports, so a CSV always matches the table it came from.
  *
  * A "search" (or check) is one keyword × city × device on one date: one RankObservation. Visibility and traffic
- * are estimates from a click-through curve, labelled as such wherever they're shown. */
+ * are estimates from a click-through curve, labelled as such wherever they're shown. A keyword's demand is its Google
+ * impressions from Search Console (see `keywordDemand`), the only search-volume source the Hub uses. */
 
-import type { KeywordMetric, RankObservation, SeoDevice, SeoService, SeoTargets, SerpResult } from '../../domain/seo.ts';
+import type { RankObservation, SeoDevice, SeoService, SeoTargets, SerpResult } from '../../domain/seo.ts';
 
 const DAY = 86_400_000;
 
@@ -32,15 +33,22 @@ export const NOT_RANKED_AS = 100;
 
 // ─── Volume per search ───
 
-/** Monthly searches attributed to one check of each keyword: the Chicago-market volume split evenly over the
- *  cities and devices the keyword is checked in, so summing checks doesn't count a keyword's volume seven times. */
-export function checkVolumes(metrics: KeywordMetric[], t: SeoTargets): Map<string, number> {
+/** Each tracked keyword's monthly demand: the Google impressions Search Console counted for every non-brand search
+ *  term containing the keyword's words, scaled from the Search Console window to 30 days. It only counts searches
+ *  where ARR appeared, so it understates demand for keywords ARR barely ranks for. Empty without Search Console. */
+export function keywordDemand(rows: { keyword: string; impressions: number }[], windowDays: number): Map<string, number> {
+  const scale = windowDays > 0 ? 30 / windowDays : 0;
+  return new Map(rows.map((r) => [r.keyword, Math.round(r.impressions * scale)]));
+}
+
+/** Monthly demand attributed to one check of each keyword: the keyword's demand split evenly over the cities and
+ *  devices it's checked in, so summing checks doesn't count a keyword's demand seven times. */
+export function checkVolumes(demand: Map<string, number>, t: SeoTargets): Map<string, number> {
   const devices = Math.max(1, t.devices?.length ?? 1);
   const out = new Map<string, number>();
   for (const k of t.keywords) {
-    const m = metrics.find((x) => x.keyword.toLowerCase() === k.keyword.toLowerCase());
     const markets = Math.max(1, k.markets?.length ?? t.markets.length);
-    out.set(k.keyword, (m?.searchVolume ?? 0) / (markets * devices));
+    out.set(k.keyword, (demand.get(k.keyword) ?? 0) / (markets * devices));
   }
   return out;
 }
@@ -370,11 +378,11 @@ export interface TagStat {
   keywords: number;
   now: TrackMetrics;
   before: TrackMetrics;
-  /** Chicago-market monthly searches across the tag's keywords. */
+  /** Monthly demand (Search Console impressions) across the tag's keywords. */
   volume: number;
 }
 
-export function tagStats(rows: RankObservation[], p: { from: string; to: string }, t: SeoTargets, kwMetrics: KeywordMetric[], vol: Map<string, number>): TagStat[] {
+export function tagStats(rows: RankObservation[], p: { from: string; to: string }, t: SeoTargets, demand: Map<string, number>, vol: Map<string, number>): TagStat[] {
   return allTags(t).map((tag) => {
     const kws = t.keywords.filter((k) => k.tags?.includes(tag)).map((k) => k.keyword);
     const set = new Set(kws);
@@ -383,7 +391,7 @@ export function tagStats(rows: RankObservation[], p: { from: string; to: string 
       tag, keywords: kws.length,
       now: metrics(mine.filter((r) => r.date === p.to), vol),
       before: metrics(mine.filter((r) => r.date === p.from), vol),
-      volume: kwMetrics.filter((m) => set.has(m.keyword)).reduce((s, m) => s + (m.searchVolume ?? 0), 0)
+      volume: kws.reduce((s, k) => s + (demand.get(k) ?? 0), 0)
     };
   }).sort((a, b) => b.now.visibility - a.now.visibility || a.tag.localeCompare(b.tag));
 }
@@ -444,14 +452,15 @@ export interface SummaryInput {
   p: { from: string; to: string };
   vol: Map<string, number>;
   t: SeoTargets;
-  kwMetrics: KeywordMetric[];
+  /** Monthly demand per keyword, from `keywordDemand`. */
+  demand: Map<string, number>;
   /** Turns ids and dates into readable text. */
   label: { market: (id: string) => string; date: (d: string) => string; keyword: (k: string) => string };
 }
 
 /** Plain sentences about what changed between the two refreshes, most important first. Every number in them can
  *  be found again in one of the reports. */
-export function summarize({ rows, p, vol, t, kwMetrics, label }: SummaryInput): string[] {
+export function summarize({ rows, p, vol, t, demand, label }: SummaryInput): string[] {
   if (p.from === p.to) return [`Only one refresh (${label.date(p.to)}) so far. Changes show from the second refresh on.`];
   const out: string[] = [];
   const at = (d: string) => rows.filter((r) => r.date === d);
@@ -468,7 +477,7 @@ export function summarize({ rows, p, vol, t, kwMetrics, label }: SummaryInput): 
   if (gains.length) out.push(`Biggest gains: ${gains.map((c) => `${where(c)} (${pos(c.from)} → ${pos(c.to)})`).join('; ')}.`);
   const drops = ch.filter((c) => c.visDelta < 0).sort((x, y) => x.visDelta - y.visDelta).slice(0, 2);
   if (drops.length) out.push(`Biggest drops: ${drops.map((c) => `${where(c)} (${pos(c.from)} → ${pos(c.to)})`).join('; ')}.`);
-  const tags = tagStats(rows, p, t, kwMetrics, vol).map((x) => ({ tag: x.tag, d: x.now.visibility - x.before.visibility })).filter((x) => Math.abs(x.d) >= 0.005).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
+  const tags = tagStats(rows, p, t, demand, vol).map((x) => ({ tag: x.tag, d: x.now.visibility - x.before.visibility })).filter((x) => Math.abs(x.d) >= 0.005).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
   if (tags[0]) out.push(`Visibility for the "${tags[0].tag}" tag ${tags[0].d > 0 ? 'rose' : 'fell'} by ${pts(tags[0].d)}.`);
   const pages = pageStats(rows, p, vol).map((x) => ({ ...x, d: x.traffic - x.prevTraffic })).filter((x) => Math.abs(x.d) >= 0.5).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
   if (pages[0]) out.push(`Estimated traffic to ${pages[0].url.replace(/^https?:\/\/(www\.)?/, '')} ${pages[0].d > 0 ? 'grew' : 'fell'} by ${Math.abs(Math.round(pages[0].d))} visits a month, to ${Math.round(pages[0].traffic)}.`);

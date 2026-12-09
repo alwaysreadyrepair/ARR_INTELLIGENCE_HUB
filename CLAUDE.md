@@ -23,9 +23,8 @@ npm run preview    # serve the Node build on the local port
 # One test file, optionally filtered by test name:
 node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-name-pattern="freshness" src/lib/lib.test.ts
 
-npm run seo:refresh -- --dry-run        # SEO & AEO refresh plan and paid-call cost; drop --dry-run to run it (spends money)
+npm run seo:refresh -- --dry-run        # list the free SEO steps (site audit, Search Console) that would run
 npm run seo:refresh -- --only=audit     # free site crawl only, no credentials needed
-npm run seo:refresh -- --sandbox        # DataForSEO's free sandbox: checks credentials and request shapes
 npm run traffic:refresh                 # Cloudflare traffic, Web Analytics, AI crawlers -> .traffic/snapshot.json (free, read-only)
 ```
 
@@ -42,6 +41,7 @@ Env: local Node processes load `.env`. For real report files locally set `SNAPSH
 - Data families stay in separate models and are never copied onto each other: property facts, weather (stored once per `WeatherArea`; a property only carries `weatherAreaId`), Sera demand, SEO, and web traffic.
 - **SEO & AEO.** `SEO_DATA_SOURCE=mock|snapshot` selects local mock data or a snapshot. S3 serves the published report. `npm run seo:refresh` collects the data.
 - **Web Traffic.** `TRAFFIC_DATA_SOURCE=mock|snapshot` selects the traffic snapshot. Cloudflare Analytics measures the public website.
+- **Subscriptions and cost.** `BILLING_DATA_SOURCE=mock|snapshot` selects the billing snapshot (QuickBooks postings + vendor register). The repo is public: real amounts live only in the snapshot, never in mock data or tests.
 - `src/middleware.ts` verifies a Cognito access token and maps Cognito groups to Hub roles. The local `astro dev` stub is for localhost. `src/lib/access.ts` controls public paths and hides mock data in deployed builds. Cognito admins can request a property snapshot refresh through the existing Supabase queue.
 - Charts are server-rendered SVG (`src/components/charts/`), no chart library, with a shared `[data-tip]` tooltip and a "View as table" disclosure on every chart. Tokens in `src/styles/global.css` (README "Visual system"): use the surface ladder, `--fs-*` sizes and `--radius*` tokens rather than raw values; no shadows or gradients on panels; colour only for status, data series, focus and the active-nav bar; IBM Plex Mono (`.label`, `.mono`) for labels, codes and timestamps, Nunito Sans (`--font-display`) for `h1`/`h2`; `Panel feature` (corner brackets) on at most one hero element per page.
 - Sections live in `src/data/sections.ts`, which drives the sidebar, the command palette and the coming-soon catch-all `src/pages/[...soon].astro`. To add an unbuilt section, add an entry with `soon`; to ship it, add the page and drop `soon`. Coming-soon pages show no data, so `canShow` lets them through when mock is hidden.
@@ -51,6 +51,6 @@ Env: local Node processes load `.env`. For real report files locally set `SNAPSH
 - Every data panel footer names its source and the data's age.
 - No composite scores: no opportunity score on Markets, no blended SEO score. Show counts with their inputs and denominators.
 - Weather vs. demand is labelled correlation (Pearson r), not causation, on two charts sharing a time axis, never a dual y-axis.
-- Sale prices are labelled internal-only; traffic figures are labelled as DataForSEO estimates; AI prompts stay unbranded.
+- Sale prices are labelled internal-only; traffic figures are labelled as click-through estimates on Search Console demand; AI prompts stay unbranded.
 
 Anything customer-facing must follow the ARR brand: load the `arr-bible`/`arr-brand` skills.

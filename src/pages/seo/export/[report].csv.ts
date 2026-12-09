@@ -19,6 +19,17 @@ const csvDownload = (name: string, csv: string) => new Response(csv, {
 });
 
 export const GET: APIRoute = async ({ params, url, locals }) => {
+  if (params.report === 'competitor-watch') {
+    const watch = await locals.repos.competitorWatch().catch(() => null);
+    const wanted = [url.searchParams.get('wa'), url.searchParams.get('wb')];
+    const months = (watch?.months ?? []).filter((m) => wanted.includes(m.month));
+    if (!months.length) return new Response('No competitor watch for those months.', { status: 404 });
+    return csvDownload(`arr-competitor-watch-${months.map((m) => m.month).join('-vs-')}`, toCsv(
+      ['Month', 'Competitor', 'Domain', 'Named rival', 'Tracked searches in top 10', 'Tracked searches checked', 'Alongside ARR', 'AI answers naming it', 'AI answers in month', 'Google rating', 'Google reviews', 'Site pages read', 'Offer lines', 'Ad Library'],
+      months.flatMap((m) => m.competitors.map((c) => [m.month, c.name, c.domain, c.named ? 'yes' : 'no', c.searches, c.trackedSearches, c.overlap, c.aiMentions, c.aiAnswered,
+        c.rating, c.reviews, c.pages?.filter((p) => !p.error).length ?? null, c.pages?.flatMap((p) => p.offers).join(' | ') ?? null, c.adLibraryUrl]))
+    ));
+  }
   if (params.report === 'aeo-tracker') {
     const snapshot = await locals.repos.aeoTracker().catch(() => null);
     const run = snapshot?.runs.find((item) => item.date === url.searchParams.get('run') && hasTrackerAnswers(item));
@@ -53,13 +64,13 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     case 'rankings': {
       const q = readRankQuery(url);
       csv = toCsv(
-        ['Keyword', 'City', 'Device', 'Tags', 'Intent', 'Difficulty', `Position ${p.from}`, `Position ${p.to}`, 'Change', 'Status', 'Visibility %', 'Visibility change (pts)', 'Est. traffic', 'Est. traffic change', 'Potential traffic', q.volume === 'national' ? 'US volume' : 'Chicago volume', 'CPC', 'URL', 'Best competitor above', 'Its position', 'SERP features', 'ARR in features'],
-        rankTable(d, q).rows.map((x) => [x.keyword, marketName(x.marketId), deviceText(x.device), x.tags.join(' '), x.intent, x.difficulty, x.from, x.to, x.delta, x.status, r2(x.visibility * 100), r2(x.visDelta * 100), r2(x.traffic), r2(x.trafficDelta), r2(x.potential), x.keywordVolume, x.cpc, x.url, x.ahead?.domain, x.ahead?.position, x.features.join(' '), x.owned.join(' ')])
+        ['Keyword', 'City', 'Device', 'Tags', `Position ${p.from}`, `Position ${p.to}`, 'Change', 'Status', 'Visibility %', 'Visibility change (pts)', 'Est. traffic', 'Est. traffic change', 'Potential traffic', 'Demand (Search Console impressions a month)', 'URL', 'Best competitor above', 'Its position', 'SERP features', 'ARR in features'],
+        rankTable(d, q).rows.map((x) => [x.keyword, marketName(x.marketId), deviceText(x.device), x.tags.join(' '), x.from, x.to, x.delta, x.status, r2(x.visibility * 100), r2(x.visDelta * 100), r2(x.traffic), r2(x.trafficDelta), r2(x.potential), x.keywordVolume == null ? null : r2(x.keywordVolume), x.url, x.ahead?.domain, x.ahead?.position, x.features.join(' '), x.owned.join(' ')])
       );
       break;
     }
     case 'pages':
-      csv = toCsv(['URL', 'Status', 'Tracking URL', 'Searches', 'Searches before', 'Est. traffic', 'Est. traffic before', 'Avg. position', 'Avg. position before', 'Volume'],
+      csv = toCsv(['URL', 'Status', 'Tracking URL', 'Searches', 'Searches before', 'Est. traffic', 'Est. traffic before', 'Avg. position', 'Avg. position before', 'Demand'],
         pageStats(rows, p, vol).map((x) => [x.url, x.status, x.tracking ? 'yes' : 'no', x.searches, x.prevSearches, r2(x.traffic), r2(x.prevTraffic), r2(x.avgPosition), r2(x.prevAvgPosition), r2(x.volume)]));
       break;
     case 'cannibalization':
@@ -67,8 +78,8 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
         cannibalization(latest, vol).affected.flatMap((r) => ourUrls(r).map((u) => [r.keyword, marketName(r.marketId), deviceText(r.device ?? 'desktop'), u.url, u.position])));
       break;
     case 'tags':
-      csv = toCsv(['Tag', 'Keywords', 'Visibility %', 'Visibility before %', 'Est. traffic', 'Est. traffic before', 'Avg. position', 'Avg. position before', 'Chicago volume'],
-        tagStats(rows, p, t, d.kwMetrics, vol).map((x) => [x.tag, x.keywords, r2(x.now.visibility * 100), r2(x.before.visibility * 100), r2(x.now.traffic), r2(x.before.traffic), r2(x.now.avgPosition), r2(x.before.avgPosition), x.volume]));
+      csv = toCsv(['Tag', 'Keywords', 'Visibility %', 'Visibility before %', 'Est. traffic', 'Est. traffic before', 'Avg. position', 'Avg. position before', 'Demand'],
+        tagStats(rows, p, t, d.demand, vol).map((x) => [x.tag, x.keywords, r2(x.now.visibility * 100), r2(x.before.visibility * 100), r2(x.now.traffic), r2(x.before.traffic), r2(x.now.avgPosition), r2(x.before.avgPosition), r2(x.volume)]));
       break;
     case 'locations':
       csv = toCsv(['City', 'Device', 'Visibility %', 'Visibility before %', 'Avg. position', 'Top 3', 'Top 10', 'Searches'],

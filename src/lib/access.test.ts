@@ -8,7 +8,7 @@ import { createAuth, resolveSession, type Auth } from './auth.ts';
 import { ROLES, userFromClaims } from './session.ts';
 import * as callback from '../pages/auth/callback.ts';
 
-const mixed = { base: 'mock', seo: 'snapshot', traffic: 'snapshot' };
+const mixed = { base: 'mock', seo: 'snapshot', traffic: 'snapshot', listings: 'mock', billing: 'snapshot' };
 
 test('only the sign-in routes and health are public', () => {
   for (const p of ['/sign-in', '/sign-in/', '/auth/sign-in', '/auth/callback', '/auth/sign-out', '/api/health']) assert.equal(isPublic(p), true, p);
@@ -35,9 +35,15 @@ test('mock sections are hidden, and landing picks the first real one', () => {
   for (const p of ['/campaigns', '/inbox/', '/settings', '/settings/roles', '/integrations']) assert.equal(canShow(p, mixed, true), true, p);
   for (const p of ['/campaigns/1', '/settings/nope', '/integrationsx']) assert.equal(canShow(p, mixed, true), false, p);
   assert.equal(canShow('/seo', { ...mixed, seo: 'mock' }, true), false);
+  // Listings has its own source: mock listings stay hidden even when the rest of SEO is real.
+  assert.equal(canShow('/seo/listings', mixed, true), false);
+  assert.equal(canShow('/seo/listings', { ...mixed, listings: 'snapshot', seo: 'mock' }, true), true);
+  // Billing has its own source: real billing shows on a mock property build, mock billing is hidden.
+  assert.equal(canShow('/settings/billing', mixed, true), true);
+  assert.equal(canShow('/settings/billing', { ...mixed, billing: 'mock' }, true), false);
   assert.equal(landing(mixed, true), '/seo');
   assert.equal(landing({ ...mixed, seo: 'mock' }, true), '/traffic');
-  assert.equal(landing({ base: 'mock', seo: 'mock', traffic: 'mock' }, true), null);
+  assert.equal(landing({ base: 'mock', seo: 'mock', traffic: 'mock', listings: 'mock', billing: 'mock' }, true), null);
   assert.equal(landing(mixed, false), '/');
 });
 

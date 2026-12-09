@@ -16,8 +16,8 @@ import { metricsTrend, tagStats } from '../../lib/seo/tracking.ts';
 const { repos, now, simulate } = Astro.locals;
 const url = Astro.url;
 const d = await loadTracking(repos.seo, url, { simulate, now });
-const { t, f, rows, dates, p, vol, ranks, kwMetrics, notes } = d;
-const stats = p && t ? tagStats(rows, p, t, kwMetrics, vol) : [];
+const { t, f, rows, dates, p, vol, ranks, demand, notes } = d;
+const stats = p && t ? tagStats(rows, p, t, demand, vol) : [];
 const picked = (url.searchParams.get('tags') ?? '').split(',').filter((x) => stats.some((s) => s.tag === x)).slice(0, 5);
 const chartTags = picked.length ? picked : stats.slice(0, 5).map((s) => s.tag);
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
@@ -48,7 +48,7 @@ const top = stats[0];
   <Panel title="Tags overview" subtitle={`Each tag's keywords across the selected cities and devices, ${periodText(p)}. A keyword can carry several tags.`} result={ranks} source={rankTrackingSource(t)} flush emptyText="No tags yet. Add `tags` to keywords in src/data/seo/targets.ts.">
     <a slot="actions" class="small" href={exportHref('tags', url)} download>CSV</a>
     <div class="table-wrap"><table class="wide">
-      <thead><tr><th>Chart</th><th>Tag</th><th class="num">Keywords</th><th class="num">Visibility</th><th class="num">Change</th><th class="num">Est. traffic</th><th class="num">Change</th><th class="num">Avg. position</th><th class="num">Change</th><th class="num">Volume</th></tr></thead>
+      <thead><tr><th>Chart</th><th>Tag</th><th class="num">Keywords</th><th class="num">Visibility</th><th class="num">Change</th><th class="num">Est. traffic</th><th class="num">Change</th><th class="num">Avg. position</th><th class="num">Change</th><th class="num" title="Google impressions a month for searches containing the tag's keywords, from Search Console">Demand</th></tr></thead>
       <tbody>{stats.map((s) => (
         <tr>
           <td><a href={toggle(s.tag)} aria-label={`${chartTags.includes(s.tag) ? 'Remove' : 'Add'} ${s.tag} ${chartTags.includes(s.tag) ? 'from' : 'to'} the chart`} class:list={['pick', { on: chartTags.includes(s.tag) }]}>{chartTags.includes(s.tag) ? '✓' : '+'}</a></td>

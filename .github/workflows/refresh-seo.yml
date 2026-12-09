@@ -37,12 +37,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # A failed step keeps the previous data for that step, so a partial refresh is still pushed; the job then fails.
       - id: refresh
-        run: npm run seo:refresh -- --max-usd="${MAX_USD:-0}"
+        run: npm run seo:refresh
         continue-on-error: true
         env:
-          MAX_USD: ${{ vars.SEO_MAX_USD }}
-          DATAFORSEO_LOGIN: ${{ secrets.DATAFORSEO_LOGIN }}
-          DATAFORSEO_PASSWORD: ${{ secrets.DATAFORSEO_PASSWORD }}
           GSC_SERVICE_ACCOUNT: ${{ secrets.GSC_SERVICE_ACCOUNT }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

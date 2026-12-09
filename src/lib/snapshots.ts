@@ -4,11 +4,14 @@ import type { SeoSnapshot } from '../domain/seo.ts';
 import type { TrafficSnapshot } from '../domain/traffic.ts';
 import type { AnalyticsSnapshot, AnalyticsSummary } from '../domain/analytics.ts';
 import type { RybbitSnapshot } from '../domain/rybbit.ts';
+import type { ListingsSnapshot } from '../domain/listings.ts';
+import type { CompetitorWatchSnapshot } from '../domain/competitor-watch.ts';
+import { BILLING_CATEGORIES, REPLACEMENT_STAGES, VENDOR_STATUSES, type BillingSnapshot } from '../domain/billing.ts';
 
 import { TRACKER_ENGINES, TRACKER_LANGUAGES, type AeoTrackerSnapshot, type TrackerAnswer } from '../domain/aeo.ts';
 import { trackerCitesArr, trackerSourceUrl, TRACKER_SOURCE_LIMIT } from './seo/aeo-tracker.ts';
 
-type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot };
+type Snapshots = { seo: SeoSnapshot; traffic: TrafficSnapshot; analytics: AnalyticsSnapshot; rybbit: RybbitSnapshot; aeo: AeoTrackerSnapshot; listings: ListingsSnapshot; watch: CompetitorWatchSnapshot; billing: BillingSnapshot };
 export type SnapshotKind = keyof Snapshots;
 export type SnapshotEnvironment = 'staging' | 'production';
 export type ReadSnapshot = (kind: SnapshotKind) => Promise<unknown>;
@@ -17,7 +20,7 @@ export const snapshotFile = (kind: SnapshotKind) => `.${kind}/snapshot.json`;
 export const snapshotKey = (environment: SnapshotEnvironment, kind: SnapshotKind) =>
   `${environment}/${kind}/snapshot.json`;
 export const isSnapshotKind = (value: string | undefined): value is SnapshotKind =>
-  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo';
+  value === 'seo' || value === 'traffic' || value === 'analytics' || value === 'rybbit' || value === 'aeo' || value === 'listings' || value === 'watch' || value === 'billing';
 
 export function snapshotEnvironment(name: string): SnapshotEnvironment {
   if (name === 'staging' || name === 'production') return name;
@@ -38,6 +41,14 @@ function parseSnapshot(raw: string, kind: SnapshotKind): unknown {
 export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown): Snapshots[K] {
   const snapshot = value as Record<string, unknown> | null;
   if (snapshot?.version !== 1) throw new Error(`The ${kind} snapshot version ${String(snapshot?.version)} is unsupported.`);
+  // The watch keeps one takenAt per month instead of one for the file, so it is checked before the shared timestamp rule.
+  if (kind === 'watch') {
+    const months = (value as CompetitorWatchSnapshot).months;
+    if (!Array.isArray(months) || months.some((m) => typeof m?.month !== 'string' || !/^\d{4}-\d{2}$/.test(m.month) ||
+        !Array.isArray(m.competitors) || typeof m.takenAt !== 'string' || !Number.isFinite(Date.parse(m.takenAt))))
+      throw new Error('The watch snapshot is invalid: months are missing or malformed.');
+    return value as Snapshots[K];
+  }
   if (typeof snapshot.takenAt !== 'string' || !Number.isFinite(Date.parse(snapshot.takenAt))) {
     throw new Error(`The ${kind} snapshot has an invalid takenAt timestamp.`);
   }
@@ -56,12 +67,22 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     }
     return value as Snapshots[K];
   }
+  if (kind === 'listings') {
+    const problem = listingsProblem(value as ListingsSnapshot);
+    if (problem) throw new Error(`The listings snapshot is invalid: ${problem}.`);
+    return value as Snapshots[K];
+  }
+  if (kind === 'billing') {
+    const problem = billingProblem(value as BillingSnapshot);
+    if (problem) throw new Error(`The billing snapshot is invalid: ${problem}.`);
+    return value as Snapshots[K];
+  }
   if (kind === 'aeo') {
     if (!validAeoTracker(value as AeoTrackerSnapshot)) throw new Error('The AEO snapshot is missing valid tracker data.');
     return value as Snapshots[K];
   }
   const rows = kind === 'seo'
-    ? ['rankings', 'local', 'ai', 'keywords', 'competitors', 'spend']
+    ? ['rankings', 'local', 'ai', 'spend']
     : ['days', 'crawlers'];
   const target = kind === 'seo'
     ? Array.isArray((snapshot.targets as Record<string, unknown> | undefined)?.keywords)
@@ -70,6 +91,17 @@ export function validateSnapshot<K extends SnapshotKind>(kind: K, value: unknown
     throw new Error(`The ${kind} snapshot is missing required report data.`);
   }
   return value as Snapshots[K];
+}
+
+const DIRECTORY_IDS = new Set(['google', 'yelp', 'bing', 'apple']);
+function listingsProblem(s: ListingsSnapshot): string | null {
+  for (const key of ['listings', 'reviews', 'history', 'competitors'] as const) if (!Array.isArray(s[key])) return `${key} is missing`;
+  const bad = s.listings.findIndex((l) => typeof l?.locationId !== 'string' || !DIRECTORY_IDS.has(l.directory));
+  if (bad >= 0) return `listing ${bad} has no location or an unknown directory`;
+  const review = s.reviews.findIndex((r) => typeof r?.id !== 'string' || !Number.isFinite(r.rating) || !Number.isFinite(Date.parse(r.publishedAt)));
+  if (review >= 0) return `review ${review} has no id, rating or date`;
+  if (typeof s.cost?.searches !== 'number') return 'cost is missing';
+  return null;
 }
 
 const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
@@ -87,6 +119,32 @@ function validTrackerAnswer(row: TrackerAnswer): boolean {
       !Array.isArray(row.sources) || row.sources.length > TRACKER_SOURCE_LIMIT ||
       new Set(row.sources).size !== row.sources.length || !row.sources.every(trackerSourceUrl)) return false;
   return row.engine === 'gemini' ? row.cited === null && row.sources.length === 0 : row.cited === trackerCitesArr(row.sources);
+}
+
+/** The first problem in a billing snapshot, or null when it is valid. Names the record so a bad export is fixable. */
+export function billingProblem(s: BillingSnapshot): string | null {
+  const day = (v: unknown) => typeof v === 'string' && datePattern.test(v);
+  const money = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+  if (!['quickbooks-api', 'quickbooks-csv', 'mock'].includes(s.source)) return `unknown source "${String(s.source)}"`;
+  if (!day(s.coverage?.start) || !day(s.coverage?.end) || s.coverage.start > s.coverage.end) return 'invalid coverage dates';
+  if (!Array.isArray(s.register) || !Array.isArray(s.postings) || !Array.isArray(s.hubCosts)) return 'register, postings or hubCosts is not a list';
+  for (const [i, v] of s.register.entries()) {
+    const bad = !v || !text(v.name) ? 'name' : !Array.isArray(v.qbNames) || !v.qbNames.every(text) ? 'qbNames'
+      : typeof v.purpose !== 'string' ? 'purpose' : !VENDOR_STATUSES.includes(v.status) ? 'status'
+      : v.cycle !== 'monthly' && v.cycle !== 'annual' ? 'cycle' : v.expectedUsd !== null && !money(v.expectedUsd) ? 'expectedUsd'
+      : v.stage !== null && !REPLACEMENT_STAGES.includes(v.stage) ? 'stage' : v.cancelledOn !== null && !day(v.cancelledOn) ? 'cancelledOn' : null;
+    if (bad) return `register vendor ${i + 1} (${v?.name ?? '?'}) has an invalid ${bad}`;
+  }
+  const ids = new Set<string>();
+  for (const p of s.postings) {
+    const bad = !p || !text(p.id) ? 'id' : ids.has(p.id) ? 'id (duplicate)' : !day(p.date) ? 'date'
+      : p.vendor !== null && !text(p.vendor) ? 'vendor' : !BILLING_CATEGORIES.includes(p.category) ? 'category' : !money(p.usd) ? 'amount' : null;
+    if (bad) return `posting ${p?.id ?? '?'} has an invalid ${bad}`;
+    ids.add(p.id);
+  }
+  const h = s.hubCosts.find((h) => !h || !/^\d{4}-\d\d$/.test(h.month) || !text(h.provider) || !money(h.usd));
+  return h ? `Hub cost ${h?.month ?? '?'} ${h?.provider ?? '?'} is invalid` : null;
 }
 
 function validAeoTracker({ runs, access }: AeoTrackerSnapshot) {

@@ -213,6 +213,8 @@ input::placeholder { color: var(--text-3); }
 .chart .legend > span { display: inline-flex; align-items: center; gap: 6px; }
 .chart .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .chart .legend i.line { height: 2px; width: 14px; border-radius: 1px; }
+.chart .legend i.mark { height: 3px; width: 14px; border-radius: 1px; background: var(--warn); }
+.chart .colmark { position: absolute; top: 0; left: 1px; right: 1px; height: 3px; border-radius: 1px; background: var(--warn); }
 .chart .legend i.ref { height: 0; width: 14px; border-top: 1.5px dashed var(--text-1); border-radius: 0; }
 
 .chart .plot { position: relative; margin: 6px calc(var(--end-w, 0px) + 4px) 0 40px; }

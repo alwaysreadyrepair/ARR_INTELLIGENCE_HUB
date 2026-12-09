@@ -1,10 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brandNames, citationsFrom, excerpt, markdownToText, matchAnswer, mentionSpans, ownedDomain } from './match.ts';
-import {
-  credentialsFromEnv, createClient, DataForSeoError, llmTask, parseBacklinks, parseDomainRank, parseLlm, parseMaps, parseModels, parseOrganic,
-  parseSearchVolume, pickModel, unwrap
-} from './dataforseo.ts';
 import { auditPage, parseRobots, parseSitemap, schemaTypes, wordCount } from './audit.ts';
 import { auditIssues, localSummary, mentionTrend, rankBuckets, rankChanges, rankTrend, shareOfVoice, topCitedDomains } from './stats.ts';
 import type { AiAnswer, RankObservation, SeoBrand, SiteAudit } from '../../domain/seo.ts';
@@ -83,113 +79,6 @@ test('excerpt centres on the mention and stays short', () => {
   assert.ok(e.length <= 402);
   assert.ok(e.includes('Always Ready Repair'));
   assert.ok(e.startsWith('…') && e.endsWith('…'));
-});
-
-// ─── dataforseo.ts ───
-
-test('credentialsFromEnv reads login/password or the base64 API key', () => {
-  assert.deepEqual(credentialsFromEnv({ DATAFORSEO_LOGIN: 'a@b.c', DATAFORSEO_PASSWORD: 'p:w' }), { login: 'a@b.c', password: 'p:w' });
-  assert.deepEqual(credentialsFromEnv({ DATAFORSEO_API_KEY: Buffer.from('me@x.y:sec:ret').toString('base64') }), { login: 'me@x.y', password: 'sec:ret' });
-  assert.equal(credentialsFromEnv({}), null);
-});
-
-test('unwrap returns results and cost, treats 40102 as empty, throws on errors', () => {
-  assert.deepEqual(unwrap({ status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ a: 1 }] }] }, '/p'), { result: [{ a: 1 }], cost: 0.002 });
-  assert.deepEqual(unwrap({ status_code: 20000, tasks: [{ status_code: 40102, cost: 0.002, result: null }] }, '/p'), { result: [], cost: 0.002 });
-  assert.throws(() => unwrap({ status_code: 40100, status_message: 'Unauthorized' }, '/p'), /40100: Unauthorized/);
-  assert.throws(() => unwrap({ status_code: 20000, tasks: [{ status_code: 40501, status_message: 'Invalid Field', cost: 0.01 }] }, '/p'), (e: unknown) => e instanceof DataForSeoError && e.cost === 0.01);
-});
-
-test('client posts one task with basic auth and never retries a billed call', async () => {
-  const calls: { url: string; init: RequestInit }[] = [];
-  let status = 500;
-  const fake = (async (url: string, init: RequestInit) => {
-    calls.push({ url, init });
-    return new Response(status === 200 ? JSON.stringify({ status_code: 20000, tasks: [{ status_code: 20000, cost: 0.1, result: [] }] }) : 'boom', { status });
-  }) as unknown as typeof fetch;
-  const client = createClient({ login: 'u', password: 'p' }, { fetch: fake, base: 'https://x' });
-  await assert.rejects(client.post('/v3/a', { keyword: 'k' }), /HTTP 500/);
-  assert.equal(calls.length, 1, 'billed call not retried');
-  assert.equal(new Headers(calls[0]!.init.headers).get('Authorization'), `Basic ${Buffer.from('u:p').toString('base64')}`);
-  assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), [{ keyword: 'k' }]);
-  calls.length = 0;
-  await assert.rejects(client.get('/v3/models'));
-  assert.equal(calls.length, 3, 'free GET retried twice');
-  status = 200;
-  assert.equal((await client.get('/v3/models')).cost, 0.1);
-});
-
-test('parseOrganic finds our position, who is above, features, pack and AI Overview', () => {
-  const result = [{
-    item_types: ['local_pack', 'organic', 'ai_overview', 'people_also_ask'],
-    items: [
-      { type: 'ai_overview', markdown: 'Consider **Always Ready Repair** or Acme Heating [1](https://acmeheating.example/)', references: [{ url: 'https://www.alwaysreadyrepair.com/furnace', title: 'Furnace' }] },
-      { type: 'local_pack', title: 'Acme Heating & Air', domain: 'acmeheating.example', rank_group: 1 },
-      { type: 'local_pack', title: 'ARR Heating + Cooling', domain: 'www.alwaysreadyrepair.com', rank_group: 2 },
-      { type: 'organic', rank_group: 1, rank_absolute: 4, domain: 'www.yelp.com', url: 'https://www.yelp.com/x' },
-      { type: 'organic', rank_group: 2, rank_absolute: 5, domain: 'acmeheating.example', url: 'https://acmeheating.example/' },
-      { type: 'organic', rank_group: 3, rank_absolute: 6, domain: 'www.alwaysreadyrepair.com', url: 'https://www.alwaysreadyrepair.com/furnace' },
-      { type: 'organic', rank_group: 11, rank_absolute: 15, domain: 'far.example', url: 'https://far.example/' }
-    ]
-  }];
-  const p = parseOrganic(result, 'alwaysreadyrepair.com');
-  assert.equal(p.row.position, 3);
-  assert.equal(p.row.url, 'https://www.alwaysreadyrepair.com/furnace');
-  assert.deepEqual(p.row.topCompetitor, { domain: 'yelp.com', position: 1 });
-  assert.deepEqual(p.row.features, ['local_pack', 'ai_overview', 'people_also_ask']);
-  assert.equal(p.row.inLocalPack, true);
-  assert.deepEqual(p.top10, ['yelp.com', 'acmeheating.example', 'alwaysreadyrepair.com']);
-  assert.deepEqual(p.packNames[0], { title: 'Acme Heating & Air', domain: 'acmeheating.example' });
-  assert.ok(p.aiOverview!.text.includes('Always Ready Repair'));
-  assert.equal(p.aiOverview!.citations[0]!.domain, 'alwaysreadyrepair.com');
-
-  const absent = parseOrganic([{ items: [{ type: 'organic', rank_group: 1, domain: 'a.example' }] }], 'alwaysreadyrepair.com');
-  assert.equal(absent.row.position, null);
-  assert.equal(absent.aiOverview, null);
-  assert.deepEqual(parseOrganic([], 'alwaysreadyrepair.com').row.position, null);
-});
-
-test('parseMaps reads our position and the top three with ratings', () => {
-  const m = parseMaps([{ items: [
-    { type: 'maps_search', rank_group: 1, title: 'Acme', domain: 'acmeheating.example', rating: { value: 4.8, votes_count: 210 } },
-    { type: 'maps_search', rank_group: 2, title: 'ARR Heating + Cooling', domain: 'alwaysreadyrepair.com', rating: { value: 4.9, votes_count: 600 } },
-    { type: 'maps_search', rank_group: 3, title: 'No Site Co', domain: null, rating: null },
-    { type: 'maps_search', rank_group: 4, title: 'Fourth', domain: 'four.example' }
-  ] }], 'alwaysreadyrepair.com');
-  assert.equal(m.position, 2);
-  assert.equal(m.topThree.length, 3);
-  assert.deepEqual(m.topThree[2], { title: 'No Site Co', domain: null, rating: null, reviews: null });
-  assert.equal(m.names.length, 4);
-});
-
-test('parseLlm joins message sections and collects annotations', () => {
-  const a = parseLlm([{ items: [
-    { type: 'reasoning', sections: [{ text: 'thinking' }] },
-    { type: 'message', sections: [{ text: 'Call **Always Ready Repair**.', annotations: [{ url: 'https://alwaysreadyrepair.com/', title: 'ARR' }] }, { text: 'Or Acme.' }] }
-  ] }]);
-  assert.equal(a.text, 'Call Always Ready Repair.\n\nOr Acme.');
-  assert.equal(a.citations.length, 1);
-});
-
-test('pickModel takes the newest matching alias', () => {
-  assert.equal(pickModel('chatgpt', ['gpt-5', 'gpt-5.2', 'gpt-5.10', 'gpt-5.5-2026-04-23', 'gpt-5.6-luna', 'gpt-4o']), 'gpt-5.10');
-  assert.equal(pickModel('claude', ['claude-sonnet-4-5', 'claude-sonnet-5', 'claude-opus-5']), 'claude-sonnet-5');
-  assert.equal(pickModel('gemini', ['gemini-2.5-pro']), null);
-  assert.deepEqual(parseModels([{ model_name: 'a' }, { x: 1 }, null]), ['a']);
-});
-
-test('llmTask sets engine-specific search fields', () => {
-  assert.equal(llmTask('claude', 'm', 'q').force_web_search, true);
-  assert.equal('web_search_country_iso_code' in llmTask('gemini', 'm', 'q'), false);
-  assert.equal(llmTask('chatgpt', 'm', 'q').web_search_country_iso_code, 'US');
-});
-
-test('parseSearchVolume, parseDomainRank and parseBacklinks map the fields', () => {
-  const kw = parseSearchVolume([{ keyword: 'furnace repair', search_volume: 1900, cpc: 21.5, competition: 'HIGH', monthly_searches: [{ year: 2026, month: 1, search_volume: 2400 }, { year: 2025, month: 12, search_volume: 2900 }] }]);
-  assert.deepEqual(kw[0], { keyword: 'furnace repair', searchVolume: 1900, cpc: 21.5, competition: 'HIGH', monthly: [{ month: '2025-12', volume: 2900 }, { month: '2026-01', volume: 2400 }] });
-  assert.deepEqual(parseDomainRank([{ items: [{ metrics: { organic: { pos_1: 10, pos_2_3: 15, count: 400, etv: 1830.6 } } }] }]), { organicKeywords: 400, estTraffic: 1831, top3Keywords: 25 });
-  assert.deepEqual(parseDomainRank([]), { organicKeywords: null, estTraffic: null, top3Keywords: null });
-  assert.deepEqual(parseBacklinks([{ referring_domains: 138, backlinks: 2210 }]), { referringDomains: 138, backlinks: 2210 });
 });
 
 // ─── audit.ts ───
@@ -305,6 +194,35 @@ test('parseServiceAccount rejects JSON that is not a service-account key', async
   assert.throws(() => parseServiceAccount('{"installed":{}}'), /client_email/);
 });
 
+test('a saved Google login signs in with its refresh token and has no email to add', async () => {
+  const { accessToken, credentialEmail, parseCredentials, TOKEN_URL } = await import('./gsc.ts');
+  const login = parseCredentials(JSON.stringify({ type: 'authorized_user', client_id: 'cid', client_secret: 'secret', refresh_token: 'rt' }));
+  assert.equal(credentialEmail(login), undefined);
+  let sent: URLSearchParams | undefined;
+  const token = await accessToken(login, (async (url: string, init: RequestInit) => {
+    assert.equal(url, TOKEN_URL);
+    sent = init.body as URLSearchParams;
+    return new Response(JSON.stringify({ access_token: 'at' }));
+  }) as typeof fetch);
+  assert.equal(token, 'at');
+  assert.equal(sent?.get('grant_type'), 'refresh_token');
+  assert.equal(sent?.get('refresh_token'), 'rt');
+  const expired = (async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 })) as typeof fetch;
+  await assert.rejects(accessToken(login, expired), /gsc:login again/);
+  assert.throws(() => parseCredentials('{"type":"authorized_user","client_id":"cid"}'), /refresh_token/);
+});
+
+test('gsc:login asks for offline, read-only access with PKCE from a desktop client', async () => {
+  const { loginUrl, parseOAuthClient, SCOPE } = await import('./gsc.ts');
+  const client = parseOAuthClient(JSON.stringify({ installed: { client_id: 'cid', client_secret: 'secret' } }));
+  const url = new URL(loginUrl(client.client_id, 'http://127.0.0.1:5555', 'chal', 'st'));
+  assert.equal(url.searchParams.get('access_type'), 'offline');
+  assert.equal(url.searchParams.get('scope'), SCOPE);
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.searchParams.get('redirect_uri'), 'http://127.0.0.1:5555');
+  assert.throws(() => parseOAuthClient('{"web":{}}'), /Desktop app/);
+});
+
 test('searchAnalytics posts to the property and explains a 403', async () => {
   const { searchAnalytics } = await import('./gsc.ts');
   let seen = '';
@@ -359,44 +277,6 @@ test('trackedKeywordTraffic matches every word in any order, skipping brand; gsc
   assert.equal(repair!.position, 8);
   const wins = gscOpportunities([...queries, row('ac repair', 500, 2), row('boiler repair', 10, 8), row('hvac company', 300, 25)], ARR);
   assert.deepEqual(wins.map((w) => w.query), ['furnace repair orland park', 'furnace replacement', 'orland park furnace repair near me']);
-});
-
-// ─── grid.ts and the grid roll-ups ───
-
-test('gridPoints covers every market plus the margin, north-west first, each point naming its nearest city', async () => {
-  const { gridPoints, milesBetween } = await import('./grid.ts');
-  const markets = [
-    { id: 'a', city: 'A', locationName: '', lat: 41.6, lon: -87.9 },
-    { id: 'b', city: 'B', locationName: '', lat: 41.5, lon: -87.8 }
-  ];
-  const pts = gridPoints(markets, 2, 1);
-  const rows = Math.max(...pts.map((p) => p.row)) + 1, cols = Math.max(...pts.map((p) => p.col)) + 1;
-  assert.equal(pts.length, rows * cols);
-  assert.ok(pts[0]!.lat > pts.at(-1)!.lat && pts[0]!.lon < pts.at(-1)!.lon, 'row 0 north, col 0 west');
-  // Neighbours are spacing apart.
-  assert.ok(Math.abs(milesBetween(pts[0]!, pts[1]!) - 2) < 0.01);
-  assert.ok(Math.abs(milesBetween(pts[0]!, pts[cols]!) - 2) < 0.01);
-  // Every market sits within half a cell diagonal of some point.
-  for (const m of markets) assert.ok(Math.min(...pts.map((p) => milesBetween(p, m))) <= Math.SQRT2 + 0.01);
-  for (const p of pts) {
-    const nearest = markets.reduce((b, m) => (milesBetween(p, m) < milesBetween(p, b) ? m : b));
-    assert.equal(p.marketId, nearest.id);
-  }
-  assert.deepEqual(gridPoints([], 2, 1), []);
-});
-
-test('grid roll-ups: summary counts unlisted as 21, leaders flag ours, trend and cities use the right refresh', async () => {
-  const { gridSummary, gridLeaders, gridTrend, gridByCity } = await import('./stats.ts');
-  const pt = (row: number, marketId: string, date: string, position: number | null, leader: string) =>
-    ({ row, col: 0, lat: 41.6, lon: -87.8, marketId, date, keyword: 'hvac company', position, leader: { title: leader, domain: leader === 'ARR' ? 'alwaysreadyrepair.com' : `${leader.toLowerCase()}.example` } });
-  const rows = [
-    pt(0, 'a', '2026-11-09', 5, 'Acme'),
-    pt(0, 'a', '2026-11-16', 1, 'ARR'), pt(1, 'a', '2026-11-16', 3, 'Acme'), pt(2, 'b', '2026-11-16', null, 'Acme'), pt(3, 'b', '2026-11-16', 9, 'Bolt')
-  ];
-  assert.deepEqual(gridSummary(rows), { points: 4, top3: 2, listed: 3, avgPosition: (1 + 3 + 21 + 9) / 4 });
-  assert.deepEqual(gridLeaders(rows, 'alwaysreadyrepair.com').map((l) => [l.name, l.points, l.own]), [['Acme', 2, false], ['ARR', 1, true], ['Bolt', 1, false]]);
-  assert.deepEqual(gridTrend(rows), [{ date: '2026-11-09', top3: 0, points: 1 }, { date: '2026-11-16', top3: 2, points: 4 }]);
-  assert.deepEqual(gridByCity(rows), [{ marketId: 'a', top3: 2, points: 2 }, { marketId: 'b', top3: 0, points: 2 }]);
 });
 
 // ─── openai.ts ───

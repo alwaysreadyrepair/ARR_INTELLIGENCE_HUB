@@ -1,11 +1,11 @@
-/* What every position-tracking page loads: targets, rankings, keyword metrics and notes, plus the filter and
+/* What every position-tracking page loads: targets, rankings, keyword demand and notes, plus the filter and
  * comparison period read from the query string. One place, so each page and its CSV export agree. */
 
-import type { KeywordMetric, RankObservation, SeoNote, SeoTargets } from '../../domain/seo.ts';
+import type { RankObservation, SeoNote, SeoTargets } from '../../domain/seo.ts';
 import type { SeoRepository } from '../../repositories/types.ts';
 import { hasData, load, type Loaded, type Simulate } from '../load.ts';
-import { shortDate } from './stats.ts';
-import { checkVolumes, datesOf, period, readTrackingFilter, scope, type TrackingFilter } from './tracking.ts';
+import { shortDate, trackedKeywordTraffic } from './stats.ts';
+import { checkVolumes, datesOf, keywordDemand, period, readTrackingFilter, scope, type TrackingFilter } from './tracking.ts';
 
 export interface TrackingData {
   takenAt: string | null;
@@ -20,7 +20,10 @@ export interface TrackingData {
   /** Refresh dates in the data, oldest first. */
   dates: string[];
   p: { from: string; to: string } | null;
-  kwMetrics: KeywordMetric[];
+  /** Monthly demand per tracked keyword: Search Console impressions scaled to 30 days. Empty without Search Console. */
+  demand: Map<string, number>;
+  /** The Search Console window the demand comes from, for labels; null without Search Console. */
+  demandWindow: { start: string; end: string } | null;
   vol: Map<string, number>;
   notes: SeoNote[];
   marketName: (id: string) => string;
@@ -29,22 +32,23 @@ export interface TrackingData {
 export async function loadTracking(seo: SeoRepository, url: URL, opts: { simulate: Simulate; now: Date }): Promise<TrackingData> {
   const takenAt = await seo.takenAt('rankings').catch(() => null);
   const asOf = () => takenAt;
-  const [targets, ranks, kws, notes] = await Promise.all([
+  const [targets, ranks, sc, notes] = await Promise.all([
     load(() => seo.targets(), opts),
     load(() => seo.rankings(), { ...opts, asOf, staleKind: 'seo' }),
-    load(() => seo.keywords(), opts),
+    seo.searchConsole().catch(() => null),
     seo.notes().catch(() => [] as SeoNote[])
   ]);
   const t = hasData(targets) ? targets.data : null;
   const f = readTrackingFilter(url, t);
   const all = hasData(ranks) ? ranks.data : [];
   const dates = datesOf(all);
-  const kwMetrics = hasData(kws) ? kws.data : [];
+  const demand = t && sc ? keywordDemand(trackedKeywordTraffic(sc.queries, t.keywords, t.brand), sc.period.days) : new Map<string, number>();
   return {
-    takenAt, targets, ranks, t, f, all, dates, notes, kwMetrics,
+    takenAt, targets, ranks, t, f, all, dates, notes, demand,
+    demandWindow: sc ? { start: sc.period.start, end: sc.period.end } : null,
     rows: scope(all, f, t),
     p: period(dates, f.from, f.to),
-    vol: t ? checkVolumes(kwMetrics, t) : new Map(),
+    vol: t ? checkVolumes(demand, t) : new Map(),
     marketName: (id) => t?.markets.find((m) => m.id === id)?.city ?? id
   };
 }
@@ -69,5 +73,5 @@ export const exportHref = (report: string, url: URL) => `/seo/export/${report}.c
 export function rankTrackingSource(targets: SeoTargets | null): string {
   return targets?.trackingProvider === 'serpapi'
     ? 'SerpApi · Google organic results, desktop first page'
-    : 'DataForSEO SERP · Google organic results';
+    : 'Google organic results';
 }
