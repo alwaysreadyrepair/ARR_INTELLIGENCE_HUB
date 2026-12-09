@@ -88,7 +88,7 @@ Phase 1 runs on webhooks only, because no Sera API key is available yet. `api.se
 
 - **Done, live in Supabase:** [crm-hub-layer.sql](../../../infra/supabase/crm-hub-layer.sql): notes, tags, segments, an append-only activity log and `hub_clients_worklist`; `hub_clients_search` filters by tag. A rolled-back dry run checked trimming, tag normalization, duplicate-name rejection and the work-list counts (4 failed payments, 26 quotes over 14 days, 28 members with no visit since the mirror began).
 - **Done, in code:** tags and notes on `/clients/[id]` (operators and admins write; notes hidden from viewers and analysts), tag chips and "Save as segment" on `/clients`, `/segments` (now a real sidebar entry), and `/clients/work`.
-- **Known limits:** "members with no visit in 12 months" counts only visits since 2026-11-20. Notes, tags and segments are not in the vault file yet.
+- **Known limits:** "members with no visit in 12 months" counts only visits since 2026-11-20. Notes, tags, segments and the activity log are in the vault from version 2 (2026-12-09).
 
 ## Open questions
 
