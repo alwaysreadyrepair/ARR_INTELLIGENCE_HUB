@@ -68,7 +68,7 @@ begin
     'public.sera_events', jsonb_build_object('rows', (select count(*) from crm_restore.sera_events),
       'md5', (select md5(coalesce(string_agg(to_jsonb(t)::text, '' order by t.webhook_id), '')) from crm_restore.sera_events t)),
     'public.sera_customers', jsonb_build_object('rows', (select count(*) from crm_restore.sera_customers),
-      'md5', (select md5(coalesce(string_agg(to_jsonb(t)::text, '' order by t.sera_customer_id), '')) from crm_restore.sera_customers t)),
+      'md5', (select md5(coalesce(string_agg(to_jsonb(t)::text, '' order by t.sera_customer_id, t.location_index), '')) from crm_restore.sera_customers t)),
     'crm.hub_notes', jsonb_build_object('rows', (select count(*) from crm_restore.hub_notes),
       'md5', (select md5(coalesce(string_agg(to_jsonb(t)::text, '' order by t.id), '')) from crm_restore.hub_notes t)),
     'crm.hub_tags', jsonb_build_object('rows', (select count(*) from crm_restore.hub_tags),

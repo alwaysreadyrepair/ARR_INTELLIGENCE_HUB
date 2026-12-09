@@ -82,7 +82,7 @@ Phase 1 runs on webhooks only, because no Sera API key is available yet. `api.se
 
 - **Done, live in Supabase:** [crm-clients-analytics.sql](../../../infra/supabase/crm-clients-analytics.sql) with `hub_clients_analytics` (weekly activity, return cohorts by first-visit month, service categories, revenue and quote mix) and `hub_clients_by_zip`. Property matching (`crm.match_export_locations`, daily cron) joins contact-export addresses to the property snapshot by ZIP and normalized street; a dry run matched 2 of 3 test addresses, the third being deliberately fake.
 - **Done, in code:** `/clients/analytics`. Cohort cells stay "not yet" until the window can be observed; the first, partial week is marked.
-- **Known limits:** by-ZIP and home-decade views stay empty until a CustomerContactReport is loaded. Service categories show as Sera IDs until the Sera API provides names.
+- **Known limits:** by-ZIP and home-decade views use the CustomerContactReport of 2026-11-11 (loaded 2026-12-09); reload a newer export with `npm run crm:contacts`. Service categories show as Sera IDs until the Sera API provides names.
 
 ## Phase 4 status (2026-12-08)
 

@@ -266,8 +266,9 @@ BEGIN
       SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', t.webhook_id) ORDER BY t.webhook_id COLLATE "C"), '[]'::jsonb) INTO out
       FROM (SELECT * FROM public.sera_events WHERE webhook_id COLLATE "C" > after COLLATE "C" ORDER BY webhook_id COLLATE "C" LIMIT lim) t;
     WHEN 'public.sera_customers' THEN
-      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', lpad(t.sera_customer_id::text, 20, '0')) ORDER BY t.sera_customer_id), '[]'::jsonb) INTO out
-      FROM (SELECT * FROM public.sera_customers WHERE lpad(sera_customer_id::text, 20, '0') > after ORDER BY sera_customer_id LIMIT lim) t;
+      -- One row per customer location (crm-contact-export.sql).
+      SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', lpad(t.sera_customer_id::text, 20, '0') || ':' || lpad(t.location_index::text, 6, '0')) ORDER BY t.sera_customer_id, t.location_index), '[]'::jsonb) INTO out
+      FROM (SELECT * FROM public.sera_customers WHERE lpad(sera_customer_id::text, 20, '0') || ':' || lpad(location_index::text, 6, '0') > after ORDER BY sera_customer_id, location_index LIMIT lim) t;
     -- The Hub's own layer (crm-hub-layer.sql, applied after this file; plpgsql resolves these at call time).
     WHEN 'crm.hub_notes' THEN
       SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('_key', lpad(t.id::text, 20, '0')) ORDER BY t.id), '[]'::jsonb) INTO out
