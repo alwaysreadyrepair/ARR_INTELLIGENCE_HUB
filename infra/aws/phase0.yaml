@@ -130,6 +130,16 @@ Parameters:
     Type: String
     AllowedValues: ['true', 'false']
     Default: 'false'
+  EnableCrmVaultSchedule:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: Run the free nightly client vault backup. Only takes effect when SupabaseSecretArn is set.
+  EnableTrafficRefreshSchedule:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Enable the daily Cloudflare Traffic refresh independently of the SEO schedule.
 Rules:
   Ga4LeadDeliveryConfiguration:
     Assertions:
@@ -152,6 +162,11 @@ Rules:
           - !Not [!Equals [!Ref SeoProviderSecretArn, '']]
           - !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
         AssertDescription: Both provider secret ARNs are required to enable the schedules.
+  TrafficScheduleConfiguration:
+    RuleCondition: !Equals [!Ref EnableTrafficRefreshSchedule, 'true']
+    Assertions:
+      - Assert: !Not [!Equals [!Ref TrafficProviderSecretArn, '']]
+        AssertDescription: Supply the Cloudflare Traffic provider secret before enabling the Traffic schedule.
   Ga4Configuration:
     RuleCondition: !Or
       - !Not [!Equals [!Ref Ga4ProviderSecretArn, '']]
@@ -200,6 +215,8 @@ Conditions:
   HasAlertRecipients: !Not [!Equals [!Ref AlertRecipients, '']]
   HasWebSecrets: !Or [!Condition HasSupabaseSecret, !Condition HasWeatherSecret, !Condition HasGoogleMapsSecret, !Condition HasGa4LeadApiSecret]
   SchedulingEnabled: !Equals [!Ref EnableRefreshSchedules, 'true']
+  TrafficSchedulingEnabled: !Or [!Condition SchedulingEnabled, !Equals [!Ref EnableTrafficRefreshSchedule, 'true']]
+  CrmVaultSchedulingEnabled: !Equals [!Ref EnableCrmVaultSchedule, 'true']
 Resources:
   LeadsTable:
     Type: AWS::DynamoDB::Table
@@ -835,7 +852,7 @@ Resources:
       TaskRoleArn: !GetAtt CrmVaultRole.Arn
       ContainerDefinitions:
         - Name: vault
-          Image: !Ref ImageUri
+          Image: !If [HasWebImage, !Ref WebImageUri, !Ref ImageUri]
           Essential: true
           Command: [node, --experimental-strip-types, scripts/crm-vault.ts]
           Environment:
@@ -912,7 +929,7 @@ Resources:
     Properties:
       GroupName: !Ref ScheduleGroup
       Name: !If [IsProduction, !Sub '${AWS::StackName}-refresh-traffic', refresh-traffic]
-      State: !If [SchedulingEnabled, ENABLED, DISABLED]
+      State: !If [TrafficSchedulingEnabled, ENABLED, DISABLED]
       ScheduleExpression: 'cron(0 10 * * ? *)'
       ScheduleExpressionTimezone: UTC
       FlexibleTimeWindow: { Mode: 'OFF' }
@@ -952,7 +969,7 @@ Resources:
     Properties:
       GroupName: !Ref ScheduleGroup
       Name: !Sub '${AWS::StackName}-crm-vault'
-      State: !If [SchedulingEnabled, ENABLED, DISABLED]
+      State: !If [CrmVaultSchedulingEnabled, ENABLED, DISABLED]
       ScheduleExpression: 'cron(0 8 * * ? *)'
       ScheduleExpressionTimezone: UTC
       FlexibleTimeWindow: { Mode: 'OFF' }
